@@ -2,7 +2,7 @@
   "profiles": {
     "TheVault": {
       "commandName": "Project",
-      "commandLineArgs": "repl"
+      "commandLineArgs": "repl --path \"test\" --pass \"testuser\""
     }
   }
 }
