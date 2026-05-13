@@ -5,6 +5,7 @@ public partial class MainForm : Form
     private readonly Dictionary<string, VaultDirectoryView> _directoryCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TreeNode> _treeNodesByPath = new(StringComparer.Ordinal);
     private readonly List<OpenedFileSession> _openedFileSessions = new();
+    private readonly HashSet<string> _dragImportPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _temporaryWorkspaceRoot;
     private VaultSessionContext _sessionContext;
     private VaultDirectoryView? _currentDirectoryView;
@@ -360,6 +361,16 @@ public partial class MainForm : Form
         }
     }
 
+    private void FolderTreeView_ItemDrag(object? sender, ItemDragEventArgs e)
+    {
+        if (e.Item is not TreeNode node || node.Tag is not VaultDirectoryNodeTag tag || tag.Path == _rootPath)
+        {
+            return;
+        }
+
+        StartInternalDrag(BuildDragPayloadForPath(tag.Path));
+    }
+
     private void FolderTreeView_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.KeyCode == Keys.F5)
@@ -428,6 +439,17 @@ public partial class MainForm : Form
         }
     }
 
+    private void EntryListView_ItemDrag(object? sender, ItemDragEventArgs e)
+    {
+        VaultEntryView? entry = GetSelectedEntry();
+        if (entry is null)
+        {
+            return;
+        }
+
+        StartInternalDrag(BuildDragPayloadForEntry(entry));
+    }
+
     private void EntryListView_SelectedIndexChanged(object? sender, EventArgs e)
     {
         UpdateActionStates();
@@ -488,6 +510,46 @@ public partial class MainForm : Form
     private void ListContextMenuStrip_Opening(object? sender, CancelEventArgs e)
     {
         UpdateActionStates();
+    }
+
+    private void FolderTreeView_DragEnter(object? sender, DragEventArgs e)
+    {
+        HandleTreeDragOver(e);
+    }
+
+    private void FolderTreeView_DragOver(object? sender, DragEventArgs e)
+    {
+        HandleTreeDragOver(e);
+    }
+
+    private void FolderTreeView_DragDrop(object? sender, DragEventArgs e)
+    {
+        if (!TryResolveTreeDropTargetPath(e, out string targetDirectory))
+        {
+            return;
+        }
+
+        HandleDrop(targetDirectory, e);
+    }
+
+    private void EntryListView_DragEnter(object? sender, DragEventArgs e)
+    {
+        HandleListDragOver(e);
+    }
+
+    private void EntryListView_DragOver(object? sender, DragEventArgs e)
+    {
+        HandleListDragOver(e);
+    }
+
+    private void EntryListView_DragDrop(object? sender, DragEventArgs e)
+    {
+        if (!TryResolveListDropTargetPath(e, out string targetDirectory))
+        {
+            return;
+        }
+
+        HandleDrop(targetDirectory, e);
     }
 
     private bool LoadVaultStructure(string? targetPath)
@@ -879,6 +941,36 @@ public partial class MainForm : Form
         }
     }
 
+    private void ImportDroppedPaths(string targetDirectory, IReadOnlyList<string> paths)
+    {
+        List<string> importPaths = paths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (importPaths.Count == 0)
+        {
+            return;
+        }
+
+        if (!TryGetDirectoryForPath(targetDirectory, out VaultDirectoryView directory) || !directory.CanCreate)
+        {
+            MessageBox.Show(this, "The selected target folder does not allow creating or importing items.", "Drop Not Allowed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (TryRunOperation("Importing Dropped Items", "Encrypting and importing the dropped files and folders...", () =>
+            {
+                foreach (string path in importPaths)
+                {
+                    _sessionContext.Client.Import(path, targetDirectory);
+                }
+            }))
+        {
+            LoadVaultStructure(targetDirectory);
+        }
+    }
+
     private void CreateTextFile(string parentPath)
     {
         if (!TryGetDirectoryForPath(parentPath, out VaultDirectoryView directory) || !directory.CanCreate)
@@ -1044,22 +1136,7 @@ public partial class MainForm : Form
         }
 
         string targetPath = dialog.TargetPath;
-        bool success = mode switch
-        {
-            PathOperationMode.Copy => TryRunOperation("Copying Item", "Copying the selected item inside the vault...", () => _sessionContext.Client.Copy(normalizedSourcePath, targetPath), out VaultNodeDetails _),
-            _ => TryRunOperation("Moving Item", "Moving the selected item inside the vault...", () => _sessionContext.Client.Move(normalizedSourcePath, targetPath), out VaultNodeDetails _)
-        };
-
-        if (!success)
-        {
-            return;
-        }
-
-        string reloadPath = mode == PathOperationMode.Copy
-            ? _currentPath
-            : ComputePathAfterMove(_currentPath, normalizedSourcePath, targetPath);
-
-        LoadVaultStructure(reloadPath);
+        ExecutePathOperation(mode, normalizedSourcePath, targetPath);
     }
 
     private void DeletePath(string path)
@@ -1192,6 +1269,327 @@ public partial class MainForm : Form
         propertiesToolStripButton.Enabled = hasPropertiesTarget;
         treePropertiesToolStripMenuItem.Enabled = selectedTreePath is not null;
         listPropertiesToolStripMenuItem.Enabled = hasPropertiesTarget;
+    }
+
+    private void HandleTreeDragOver(DragEventArgs e)
+    {
+        e.Effect = TryResolveTreeDropTargetPath(e, out string targetDirectory)
+            ? GetDragDropEffect(e, targetDirectory)
+            : DragDropEffects.None;
+    }
+
+    private void HandleListDragOver(DragEventArgs e)
+    {
+        e.Effect = TryResolveListDropTargetPath(e, out string targetDirectory)
+            ? GetDragDropEffect(e, targetDirectory)
+            : DragDropEffects.None;
+    }
+
+    private void HandleDrop(string targetDirectory, DragEventArgs e)
+    {
+        if (TryGetInternalDragPayload(e.Data, out VaultDragPayload? payload) && payload is not null)
+        {
+            PathOperationMode? mode = ResolveDropOperationMode(e, payload);
+            if (!mode.HasValue)
+            {
+                return;
+            }
+
+            string targetPath = VaultPathUtility.Combine(targetDirectory, payload.Name);
+            ExecutePathOperation(mode.Value, payload.SourcePath, targetPath);
+            return;
+        }
+
+        if (TryGetExternalDropPaths(e.Data, out List<string> fileSystemPaths))
+        {
+            ImportDroppedPaths(targetDirectory, fileSystemPaths);
+            return;
+        }
+    }
+
+    private DragDropEffects GetDragDropEffect(DragEventArgs e, string targetDirectory)
+    {
+        if (TryGetInternalDragPayload(e.Data, out VaultDragPayload? payload) && payload is not null)
+        {
+            PathOperationMode? mode = ResolveDropOperationMode(e, payload);
+            if (!mode.HasValue)
+            {
+                return DragDropEffects.None;
+            }
+
+            return IsValidInternalDropTarget(payload, targetDirectory)
+                ? (mode.Value == PathOperationMode.Copy ? DragDropEffects.Copy : DragDropEffects.Move)
+                : DragDropEffects.None;
+        }
+
+        if (TryGetExternalDropPaths(e.Data, out List<string> fileSystemPaths))
+        {
+            return CanImportToDirectory(targetDirectory, fileSystemPaths) ? DragDropEffects.Copy : DragDropEffects.None;
+        }
+
+        return DragDropEffects.None;
+    }
+
+    private bool TryResolveTreeDropTargetPath(DragEventArgs e, out string targetDirectory)
+    {
+        Point clientPoint = folderTreeView.PointToClient(new Point(e.X, e.Y));
+        TreeNode? targetNode = folderTreeView.GetNodeAt(clientPoint);
+        if (targetNode?.Tag is VaultDirectoryNodeTag tag)
+        {
+            targetDirectory = tag.Path;
+            return true;
+        }
+
+        targetDirectory = GetSelectedTreePath() ?? _currentPath;
+        return targetDirectory.Length != 0;
+    }
+
+    private bool TryResolveListDropTargetPath(DragEventArgs e, out string targetDirectory)
+    {
+        Point clientPoint = entryListView.PointToClient(new Point(e.X, e.Y));
+        ListViewItem? hitItem = entryListView.GetItemAt(clientPoint.X, clientPoint.Y);
+        if (hitItem?.Tag is VaultEntryView entry && IsDirectory(entry))
+        {
+            targetDirectory = entry.Path;
+            return true;
+        }
+
+        targetDirectory = _currentPath;
+        return targetDirectory.Length != 0;
+    }
+
+    private bool TryGetInternalDragPayload(IDataObject? dataObject, out VaultDragPayload? payload)
+    {
+        if (dataObject?.GetDataPresent(typeof(VaultDragPayload)) == true)
+        {
+            payload = dataObject.GetData(typeof(VaultDragPayload)) as VaultDragPayload;
+            return payload is not null;
+        }
+
+        payload = null;
+        return false;
+    }
+
+    private bool TryGetExternalDropPaths(IDataObject? dataObject, out List<string> paths)
+    {
+        paths = new List<string>();
+        if (dataObject?.GetDataPresent(DataFormats.FileDrop) != true)
+        {
+            return false;
+        }
+
+        if (dataObject.GetData(DataFormats.FileDrop) is not string[] droppedPaths)
+        {
+            return false;
+        }
+
+        foreach (string path in droppedPaths)
+        {
+            string fullPath = Path.GetFullPath(path);
+            if ((File.Exists(fullPath) || Directory.Exists(fullPath)) && _dragImportPaths.Add(fullPath))
+            {
+                paths.Add(fullPath);
+            }
+        }
+
+        _dragImportPaths.Clear();
+        return paths.Count > 0;
+    }
+
+    private void StartInternalDrag(VaultDragPayload? payload)
+    {
+        if (payload is null)
+        {
+            return;
+        }
+
+        DragDropEffects allowedEffects = DragDropEffects.None;
+        if (payload.CanCopy)
+        {
+            allowedEffects |= DragDropEffects.Copy;
+        }
+
+        if (payload.CanMove)
+        {
+            allowedEffects |= DragDropEffects.Move;
+        }
+
+        if (allowedEffects == DragDropEffects.None)
+        {
+            return;
+        }
+
+        DataObject dataObject = new DataObject();
+        dataObject.SetData(typeof(VaultDragPayload), payload);
+        if (TryPrepareExternalDragPaths(payload, out string[] fileDropPaths))
+        {
+            dataObject.SetData(DataFormats.FileDrop, true, fileDropPaths);
+        }
+
+        DoDragDrop(dataObject, allowedEffects);
+    }
+
+    private bool TryPrepareExternalDragPaths(VaultDragPayload payload, out string[] fileDropPaths)
+    {
+        string stagingRoot = Path.Combine(_temporaryWorkspaceRoot, "DragOut", Guid.NewGuid().ToString("N"));
+        string exportPath = Path.Combine(stagingRoot, SanitizeFileSystemName(payload.Name));
+
+        bool success = TryRunOperation(
+            "Preparing Drag Export",
+            "Exporting the selected vault item to a temporary drag-and-drop location...",
+            () =>
+            {
+                Directory.CreateDirectory(stagingRoot);
+                if (payload.IsDirectory)
+                {
+                    ExportDirectoryRecursively(payload.SourcePath, exportPath);
+                }
+                else
+                {
+                    _sessionContext.Client.ExportFile(payload.SourcePath, exportPath);
+                }
+            });
+
+        if (!success)
+        {
+            fileDropPaths = Array.Empty<string>();
+            return false;
+        }
+
+        fileDropPaths = new[] { exportPath };
+        return true;
+    }
+
+    private VaultDragPayload? BuildDragPayloadForEntry(VaultEntryView entry)
+    {
+        return new VaultDragPayload(
+            VaultPathUtility.Normalize(entry.Path),
+            entry.Name,
+            IsDirectory(entry),
+            CanCopy: true,
+            CanMove: entry.CanDelete);
+    }
+
+    private VaultDragPayload? BuildDragPayloadForPath(string path)
+    {
+        string normalizedPath = VaultPathUtility.Normalize(path);
+        if (normalizedPath == _rootPath)
+        {
+            return null;
+        }
+
+        string name = VaultPathUtility.GetName(normalizedPath);
+        bool canMove = _directoryCache.TryGetValue(normalizedPath, out VaultDirectoryView? directory) ? directory.CanDelete : true;
+        return new VaultDragPayload(
+            normalizedPath,
+            name,
+            IsDirectory: true,
+            CanCopy: true,
+            CanMove: canMove);
+    }
+
+    private PathOperationMode? ResolveDropOperationMode(DragEventArgs e, VaultDragPayload payload)
+    {
+        bool ctrlPressed = (e.KeyState & 8) == 8;
+        if (ctrlPressed && payload.CanCopy)
+        {
+            return PathOperationMode.Copy;
+        }
+
+        if (payload.CanMove)
+        {
+            return PathOperationMode.Move;
+        }
+
+        return payload.CanCopy ? PathOperationMode.Copy : null;
+    }
+
+    private bool CanImportToDirectory(string targetDirectory, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0)
+        {
+            return false;
+        }
+
+        return CanCreateInKnownDirectory(targetDirectory);
+    }
+
+    private bool IsValidInternalDropTarget(VaultDragPayload payload, string targetDirectory)
+    {
+        string normalizedTargetDirectory = VaultPathUtility.Normalize(targetDirectory);
+        if (!CanCreateInKnownDirectory(normalizedTargetDirectory))
+        {
+            return false;
+        }
+
+        if (payload.IsDirectory && VaultPathUtility.IsDescendantOrSelf(payload.SourcePath, normalizedTargetDirectory))
+        {
+            return false;
+        }
+
+        string targetPath = VaultPathUtility.Combine(normalizedTargetDirectory, payload.Name);
+        return !string.Equals(targetPath, payload.SourcePath, StringComparison.Ordinal);
+    }
+
+    private bool CanCreateInKnownDirectory(string path)
+    {
+        string normalizedPath = VaultPathUtility.Normalize(path);
+        if (_currentDirectoryView is not null && normalizedPath == _currentPath)
+        {
+            return _currentDirectoryView.CanCreate;
+        }
+
+        return !_directoryCache.TryGetValue(normalizedPath, out VaultDirectoryView? directory) || directory.CanCreate;
+    }
+
+    private void ExportDirectoryRecursively(string sourcePath, string outputDirectory)
+    {
+        Directory.CreateDirectory(outputDirectory);
+        VaultDirectoryView directory = _sessionContext.Client.BrowseDirectory(sourcePath);
+        foreach (VaultEntryView entry in directory.Entries)
+        {
+            string childOutputPath = Path.Combine(outputDirectory, SanitizeFileSystemName(entry.Name));
+            if (IsDirectory(entry))
+            {
+                ExportDirectoryRecursively(entry.Path, childOutputPath);
+            }
+            else
+            {
+                _sessionContext.Client.ExportFile(entry.Path, childOutputPath);
+            }
+        }
+    }
+
+    private static string SanitizeFileSystemName(string name)
+    {
+        string value = string.IsNullOrWhiteSpace(name) ? "VaultItem" : name.Trim();
+        foreach (char invalidChar in Path.GetInvalidFileNameChars())
+        {
+            value = value.Replace(invalidChar, '_');
+        }
+
+        return value.Length == 0 ? "VaultItem" : value;
+    }
+
+    private bool ExecutePathOperation(PathOperationMode mode, string sourcePath, string targetPath)
+    {
+        bool success = mode switch
+        {
+            PathOperationMode.Copy => TryRunOperation("Copying Item", "Copying the selected item inside the vault...", () => _sessionContext.Client.Copy(sourcePath, targetPath), out VaultNodeDetails _),
+            _ => TryRunOperation("Moving Item", "Moving the selected item inside the vault...", () => _sessionContext.Client.Move(sourcePath, targetPath), out VaultNodeDetails _)
+        };
+
+        if (!success)
+        {
+            return false;
+        }
+
+        string reloadPath = mode == PathOperationMode.Copy
+            ? _currentPath
+            : ComputePathAfterMove(_currentPath, sourcePath, targetPath);
+
+        LoadVaultStructure(reloadPath);
+        return true;
     }
 
     private bool TryGetTreeCreatePermission(string path)
@@ -1405,4 +1803,11 @@ public partial class MainForm : Form
         string TempDirectory,
         string TempFilePath,
         string OriginalHash);
+
+    private sealed record VaultDragPayload(
+        string SourcePath,
+        string Name,
+        bool IsDirectory,
+        bool CanCopy,
+        bool CanMove);
 }

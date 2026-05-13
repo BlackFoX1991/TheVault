@@ -472,6 +472,7 @@ partial class MainForm
         // 
         // folderTreeView
         // 
+        folderTreeView.AllowDrop = true;
         folderTreeView.ContextMenuStrip = treeContextMenuStrip;
         folderTreeView.Dock = DockStyle.Fill;
         folderTreeView.HideSelection = false;
@@ -481,7 +482,11 @@ partial class MainForm
         folderTreeView.TabIndex = 0;
         folderTreeView.BeforeExpand += FolderTreeView_BeforeExpand;
         folderTreeView.AfterSelect += FolderTreeView_AfterSelect;
+        folderTreeView.ItemDrag += FolderTreeView_ItemDrag;
         folderTreeView.NodeMouseClick += FolderTreeView_NodeMouseClick;
+        folderTreeView.DragDrop += FolderTreeView_DragDrop;
+        folderTreeView.DragEnter += FolderTreeView_DragEnter;
+        folderTreeView.DragOver += FolderTreeView_DragOver;
         folderTreeView.KeyDown += FolderTreeView_KeyDown;
         // 
         // treeContextMenuStrip
@@ -563,6 +568,7 @@ partial class MainForm
         // 
         // entryListView
         // 
+        entryListView.AllowDrop = true;
         entryListView.Columns.AddRange(new ColumnHeader[] { nameColumnHeader, typeColumnHeader, sizeColumnHeader, modifiedColumnHeader, accessColumnHeader });
         entryListView.ContextMenuStrip = listContextMenuStrip;
         entryListView.Dock = DockStyle.Fill;
@@ -576,9 +582,13 @@ partial class MainForm
         entryListView.TabIndex = 0;
         entryListView.UseCompatibleStateImageBehavior = false;
         entryListView.View = View.Details;
+        entryListView.ItemDrag += EntryListView_ItemDrag;
         entryListView.ItemActivate += EntryListView_ItemActivate;
         entryListView.SelectedIndexChanged += EntryListView_SelectedIndexChanged;
         entryListView.MouseDown += EntryListView_MouseDown;
+        entryListView.DragDrop += EntryListView_DragDrop;
+        entryListView.DragEnter += EntryListView_DragEnter;
+        entryListView.DragOver += EntryListView_DragOver;
         entryListView.KeyDown += EntryListView_KeyDown;
         // 
         // nameColumnHeader
