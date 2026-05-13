@@ -67,6 +67,85 @@ public partial class MainForm : Form
         MessageBox.Show(this, message, "Session Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
+    private void UsersToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        if (!TryRunOperation("Loading Users", "Loading users known to the vault...", () => _sessionContext.Client.GetUsers(), out IReadOnlyList<VaultUserView> users))
+        {
+            return;
+        }
+
+        using UsersDialog dialog = new UsersDialog(users);
+        dialog.ShowDialog(this);
+    }
+
+    private void GenerateKeyToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        using GenerateKeyDialog dialog = new GenerateKeyDialog();
+        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Request is null)
+        {
+            return;
+        }
+
+        if (!TryRunOperation("Generating Key", "Generating the encrypted key container...", () => _sessionContext.Toolkit.GenerateKey(dialog.Request), out KeyGenerationResult result))
+        {
+            return;
+        }
+
+        MessageBox.Show(
+            this,
+            $"Key container: {result.KeyPath}{Environment.NewLine}" +
+            $"Public key: {result.PublicKeyPath}{Environment.NewLine}" +
+            $"Key ID: {result.KeyId}",
+            "Key Generated",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+    }
+
+    private void ProtectKeyToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        using ProtectKeyDialog dialog = new ProtectKeyDialog();
+        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Request is null)
+        {
+            return;
+        }
+
+        if (!TryRunOperation("Protecting Key", "Creating the protected key container...", () => _sessionContext.Toolkit.ProtectKey(dialog.Request), out ProtectedKeyResult result))
+        {
+            return;
+        }
+
+        MessageBox.Show(
+            this,
+            $"Protected key container: {result.KeyPath}{Environment.NewLine}" +
+            $"Public key: {result.PublicKeyPath}",
+            "Key Protected",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+    }
+
+    private void ExportPublicKeyToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        string? initialKeyPath = _sessionContext.Connection.KeyPath ?? _sessionContext.SessionInfo.KeyPath;
+        using ExportPublicKeyDialog dialog = new ExportPublicKeyDialog(initialKeyPath);
+        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Request is null)
+        {
+            return;
+        }
+
+        if (!TryRunOperation("Exporting Public Key", "Exporting the public key from the key container...", () => _sessionContext.Toolkit.ExportPublicKey(dialog.Request), out PublicKeyExportResult result))
+        {
+            return;
+        }
+
+        MessageBox.Show(
+            this,
+            $"Public key path: {result.OutputPath}{Environment.NewLine}" +
+            $"Key ID: {result.KeyId}",
+            "Public Key Exported",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+    }
+
     private void ExitToolStripMenuItem_Click(object? sender, EventArgs e)
     {
         Close();
@@ -92,6 +171,11 @@ public partial class MainForm : Form
         CreateFolder(_currentPath);
     }
 
+    private void NewTextFileToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        CreateTextFile(_currentPath);
+    }
+
     private void ImportFileToolStripMenuItem_Click(object? sender, EventArgs e)
     {
         ImportFiles(_currentPath);
@@ -110,6 +194,38 @@ public partial class MainForm : Form
     private void ExportToolStripMenuItem_Click(object? sender, EventArgs e)
     {
         ExportSelectedFile();
+    }
+
+    private void EditTextToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        EditSelectedTextFile();
+    }
+
+    private void CopyToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        VaultEntryView? entry = GetSelectedEntry();
+        if (entry is not null)
+        {
+            RunPathOperation(PathOperationMode.Copy, entry.Path);
+        }
+    }
+
+    private void MoveToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        VaultEntryView? entry = GetSelectedEntry();
+        if (entry is not null)
+        {
+            RunPathOperation(PathOperationMode.Move, entry.Path);
+        }
+    }
+
+    private void RenameToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        VaultEntryView? entry = GetSelectedEntry();
+        if (entry is not null)
+        {
+            RunPathOperation(PathOperationMode.Rename, entry.Path);
+        }
     }
 
     private void DeleteToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -142,6 +258,38 @@ public partial class MainForm : Form
     private void TreeImportFolderToolStripMenuItem_Click(object? sender, EventArgs e)
     {
         ImportFolder(GetSelectedTreePath() ?? _currentPath);
+    }
+
+    private void TreeNewTextFileToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        CreateTextFile(GetSelectedTreePath() ?? _currentPath);
+    }
+
+    private void TreeCopyToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        string? path = GetSelectedTreePath();
+        if (path is not null && path != _rootPath)
+        {
+            RunPathOperation(PathOperationMode.Copy, path);
+        }
+    }
+
+    private void TreeMoveToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        string? path = GetSelectedTreePath();
+        if (path is not null && path != _rootPath)
+        {
+            RunPathOperation(PathOperationMode.Move, path);
+        }
+    }
+
+    private void TreeRenameToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        string? path = GetSelectedTreePath();
+        if (path is not null && path != _rootPath)
+        {
+            RunPathOperation(PathOperationMode.Rename, path);
+        }
     }
 
     private void TreeDeleteToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -233,6 +381,18 @@ public partial class MainForm : Form
             return;
         }
 
+        if (e.KeyCode == Keys.F2)
+        {
+            string? treePath = GetSelectedTreePath();
+            if (treePath is not null && treePath != _rootPath)
+            {
+                RunPathOperation(PathOperationMode.Rename, treePath);
+                e.Handled = true;
+            }
+
+            return;
+        }
+
         if (e.Alt && e.KeyCode == Keys.Enter)
         {
             string? treePath = GetSelectedTreePath();
@@ -288,6 +448,18 @@ public partial class MainForm : Form
             if (entry is not null)
             {
                 DeletePath(entry.Path);
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (e.KeyCode == Keys.F2)
+        {
+            VaultEntryView? entry = GetSelectedEntry();
+            if (entry is not null)
+            {
+                RunPathOperation(PathOperationMode.Rename, entry.Path);
                 e.Handled = true;
             }
 
@@ -707,6 +879,34 @@ public partial class MainForm : Form
         }
     }
 
+    private void CreateTextFile(string parentPath)
+    {
+        if (!TryGetDirectoryForPath(parentPath, out VaultDirectoryView directory) || !directory.CanCreate)
+        {
+            return;
+        }
+
+        string suggestedPath = VaultPathUtility.Combine(parentPath, "new-file.txt");
+        using TextFileEditorDialog dialog = new TextFileEditorDialog(
+            "New Text File",
+            "Enter the vault path and the initial text content for the new file.",
+            suggestedPath,
+            string.Empty,
+            allowPathEdit: true,
+            allowSave: true,
+            isText: true);
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        if (TryRunOperation("Writing Text File", "Creating the text file inside the vault...", () => _sessionContext.Client.WriteText(dialog.VaultPath, dialog.ContentText), out VaultNodeDetails _))
+        {
+            LoadVaultStructure(VaultPathUtility.GetParent(dialog.VaultPath));
+        }
+    }
+
     private void ImportFiles(string targetDirectory)
     {
         if (!TryGetDirectoryForPath(targetDirectory, out VaultDirectoryView directory) || !directory.CanCreate)
@@ -786,6 +986,82 @@ public partial class MainForm : Form
         TryRunOperation("Exporting File", "Decrypting and exporting the selected file...", () => _sessionContext.Client.ExportFile(entry.Path, dialog.FileName), out FileExportResult _);
     }
 
+    private void EditSelectedTextFile()
+    {
+        VaultEntryView? entry = GetSelectedEntry();
+        if (entry is null || IsDirectory(entry))
+        {
+            return;
+        }
+
+        if (!TryRunOperation("Loading File", "Reading the file content from the vault...", () => _sessionContext.Client.ReadFileContent(entry.Path), out VaultFileContent content))
+        {
+            return;
+        }
+
+        string title = entry.CanWrite && content.IsText ? "Edit Text File" : "View Text File";
+        string description = content.IsText
+            ? "Review or edit the text content below."
+            : "This file is not text content. The preview is read-only.";
+
+        using TextFileEditorDialog dialog = new TextFileEditorDialog(
+            title,
+            description,
+            entry.Path,
+            content.DisplayText,
+            allowPathEdit: false,
+            allowSave: entry.CanWrite,
+            isText: content.IsText);
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        if (!entry.CanWrite || !content.IsText)
+        {
+            return;
+        }
+
+        if (TryRunOperation("Saving Text File", "Writing the updated text content back to the vault...", () => _sessionContext.Client.WriteText(entry.Path, dialog.ContentText), out VaultNodeDetails _))
+        {
+            LoadVaultStructure(_currentPath);
+        }
+    }
+
+    private void RunPathOperation(PathOperationMode mode, string sourcePath)
+    {
+        string normalizedSourcePath = VaultPathUtility.Normalize(sourcePath);
+        if (normalizedSourcePath == _rootPath)
+        {
+            return;
+        }
+
+        using PathOperationDialog dialog = new PathOperationDialog(mode, normalizedSourcePath);
+        if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dialog.TargetPath))
+        {
+            return;
+        }
+
+        string targetPath = dialog.TargetPath;
+        bool success = mode switch
+        {
+            PathOperationMode.Copy => TryRunOperation("Copying Item", "Copying the selected item inside the vault...", () => _sessionContext.Client.Copy(normalizedSourcePath, targetPath), out VaultNodeDetails _),
+            _ => TryRunOperation("Moving Item", "Moving the selected item inside the vault...", () => _sessionContext.Client.Move(normalizedSourcePath, targetPath), out VaultNodeDetails _)
+        };
+
+        if (!success)
+        {
+            return;
+        }
+
+        string reloadPath = mode == PathOperationMode.Copy
+            ? _currentPath
+            : ComputePathAfterMove(_currentPath, normalizedSourcePath, targetPath);
+
+        LoadVaultStructure(reloadPath);
+    }
+
     private void DeletePath(string path)
     {
         string normalizedPath = VaultPathUtility.Normalize(path);
@@ -853,7 +1129,11 @@ public partial class MainForm : Form
         bool hasEntry = selectedEntry is not null;
         bool entryIsDirectory = hasEntry && IsDirectory(selectedEntry!);
         bool canOpenEntry = hasEntry && (entryIsDirectory || selectedEntry!.CanRead);
+        bool canEditTextEntry = hasEntry && !entryIsDirectory && selectedEntry!.CanRead;
         bool canExportEntry = hasEntry && !entryIsDirectory && selectedEntry!.CanRead;
+        bool canCopyEntry = hasEntry;
+        bool canMoveEntry = hasEntry && selectedEntry!.CanDelete;
+        bool canRenameEntry = canMoveEntry;
         bool canDeleteEntry = hasEntry && selectedEntry!.CanDelete;
         bool canCreate = _currentDirectoryView?.CanCreate == true;
         bool hasPropertiesTarget = hasEntry || folderTreeView.SelectedNode is not null || _currentDirectoryView is not null;
@@ -868,33 +1148,45 @@ public partial class MainForm : Form
 
         newFolderToolStripMenuItem.Enabled = canCreate;
         newFolderToolStripButton.Enabled = canCreate;
+        newTextFileToolStripMenuItem.Enabled = canCreate;
         importFileToolStripMenuItem.Enabled = canCreate;
         importFileToolStripButton.Enabled = canCreate;
         importFolderToolStripMenuItem.Enabled = canCreate;
         importFolderToolStripButton.Enabled = canCreate;
-        treeNewFolderToolStripMenuItem.Enabled = canCreate;
-        treeImportFileToolStripMenuItem.Enabled = canCreate;
-        treeImportFolderToolStripMenuItem.Enabled = canCreate;
         listNewFolderToolStripMenuItem.Enabled = canCreate;
+        listNewTextFileToolStripMenuItem.Enabled = canCreate;
         listImportFileToolStripMenuItem.Enabled = canCreate;
         listImportFolderToolStripMenuItem.Enabled = canCreate;
 
         openToolStripMenuItem.Enabled = canOpenEntry;
         openToolStripButton.Enabled = canOpenEntry;
+        editTextToolStripMenuItem.Enabled = canEditTextEntry;
         exportToolStripMenuItem.Enabled = canExportEntry;
         exportToolStripButton.Enabled = canExportEntry;
+        copyToolStripMenuItem.Enabled = canCopyEntry;
+        moveToolStripMenuItem.Enabled = canMoveEntry;
+        renameToolStripMenuItem.Enabled = canRenameEntry;
         deleteToolStripMenuItem.Enabled = canDeleteEntry;
         listOpenToolStripMenuItem.Enabled = canOpenEntry;
+        listEditTextToolStripMenuItem.Enabled = canEditTextEntry;
         listExportToolStripMenuItem.Enabled = canExportEntry;
+        listCopyToolStripMenuItem.Enabled = canCopyEntry;
+        listMoveToolStripMenuItem.Enabled = canMoveEntry;
+        listRenameToolStripMenuItem.Enabled = canRenameEntry;
         listDeleteToolStripMenuItem.Enabled = canDeleteEntry;
 
         string? selectedTreePath = GetSelectedTreePath();
         bool canCreateTree = selectedTreePath is not null && TryGetTreeCreatePermission(selectedTreePath);
         bool canDeleteTree = selectedTreePath is not null && selectedTreePath != _rootPath && TryGetTreeDeletePermission(selectedTreePath);
+        bool hasMovableTreePath = selectedTreePath is not null && selectedTreePath != _rootPath;
         treeDeleteToolStripMenuItem.Enabled = canDeleteTree;
         treeNewFolderToolStripMenuItem.Enabled = canCreateTree;
+        treeNewTextFileToolStripMenuItem.Enabled = canCreateTree;
         treeImportFileToolStripMenuItem.Enabled = canCreateTree;
         treeImportFolderToolStripMenuItem.Enabled = canCreateTree;
+        treeCopyToolStripMenuItem.Enabled = hasMovableTreePath;
+        treeMoveToolStripMenuItem.Enabled = hasMovableTreePath;
+        treeRenameToolStripMenuItem.Enabled = hasMovableTreePath;
 
         propertiesToolStripMenuItem.Enabled = hasPropertiesTarget;
         propertiesToolStripButton.Enabled = hasPropertiesTarget;
@@ -910,6 +1202,28 @@ public partial class MainForm : Form
     private bool TryGetTreeDeletePermission(string path)
     {
         return _directoryCache.TryGetValue(path, out VaultDirectoryView? directory) ? directory.CanDelete : true;
+    }
+
+    private string ComputePathAfterMove(string currentPath, string sourcePath, string targetPath)
+    {
+        string normalizedCurrentPath = VaultPathUtility.Normalize(currentPath);
+        string normalizedSourcePath = VaultPathUtility.Normalize(sourcePath);
+        string normalizedTargetPath = VaultPathUtility.Normalize(targetPath);
+
+        if (!VaultPathUtility.IsDescendantOrSelf(normalizedSourcePath, normalizedCurrentPath))
+        {
+            return normalizedCurrentPath;
+        }
+
+        if (normalizedCurrentPath == normalizedSourcePath)
+        {
+            return normalizedTargetPath;
+        }
+
+        string relativePath = normalizedCurrentPath[normalizedSourcePath.Length..].TrimStart('/');
+        return relativePath.Length == 0
+            ? normalizedTargetPath
+            : VaultPathUtility.Combine(normalizedTargetPath, relativePath);
     }
 
     private bool TryRunOperation(string title, string message, Action operation)

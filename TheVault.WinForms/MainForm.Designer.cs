@@ -7,18 +7,28 @@ partial class MainForm
     private ToolStripMenuItem sessionToolStripMenuItem = null!;
     private ToolStripMenuItem connectToolStripMenuItem = null!;
     private ToolStripMenuItem sessionInfoToolStripMenuItem = null!;
+    private ToolStripMenuItem usersToolStripMenuItem = null!;
     private ToolStripSeparator sessionMenuToolStripSeparator = null!;
+    private ToolStripMenuItem keyToolsToolStripMenuItem = null!;
+    private ToolStripMenuItem generateKeyToolStripMenuItem = null!;
+    private ToolStripMenuItem protectKeyToolStripMenuItem = null!;
+    private ToolStripMenuItem exportPublicKeyToolStripMenuItem = null!;
     private ToolStripMenuItem exitToolStripMenuItem = null!;
     private ToolStripMenuItem vaultToolStripMenuItem = null!;
     private ToolStripMenuItem refreshToolStripMenuItem = null!;
     private ToolStripMenuItem upToolStripMenuItem = null!;
     private ToolStripSeparator vaultMenuToolStripSeparator1 = null!;
     private ToolStripMenuItem newFolderToolStripMenuItem = null!;
+    private ToolStripMenuItem newTextFileToolStripMenuItem = null!;
     private ToolStripMenuItem importFileToolStripMenuItem = null!;
     private ToolStripMenuItem importFolderToolStripMenuItem = null!;
     private ToolStripSeparator vaultMenuToolStripSeparator2 = null!;
     private ToolStripMenuItem openToolStripMenuItem = null!;
+    private ToolStripMenuItem editTextToolStripMenuItem = null!;
     private ToolStripMenuItem exportToolStripMenuItem = null!;
+    private ToolStripMenuItem copyToolStripMenuItem = null!;
+    private ToolStripMenuItem moveToolStripMenuItem = null!;
+    private ToolStripMenuItem renameToolStripMenuItem = null!;
     private ToolStripMenuItem deleteToolStripMenuItem = null!;
     private ToolStripSeparator vaultMenuToolStripSeparator3 = null!;
     private ToolStripMenuItem propertiesToolStripMenuItem = null!;
@@ -48,17 +58,30 @@ partial class MainForm
     private ContextMenuStrip treeContextMenuStrip = null!;
     private ToolStripMenuItem treeRefreshToolStripMenuItem = null!;
     private ToolStripMenuItem treeNewFolderToolStripMenuItem = null!;
+    private ToolStripMenuItem treeNewTextFileToolStripMenuItem = null!;
     private ToolStripMenuItem treeImportFileToolStripMenuItem = null!;
     private ToolStripMenuItem treeImportFolderToolStripMenuItem = null!;
+    private ToolStripSeparator treeToolStripSeparator1 = null!;
+    private ToolStripMenuItem treeCopyToolStripMenuItem = null!;
+    private ToolStripMenuItem treeMoveToolStripMenuItem = null!;
+    private ToolStripMenuItem treeRenameToolStripMenuItem = null!;
     private ToolStripMenuItem treeDeleteToolStripMenuItem = null!;
+    private ToolStripSeparator treeToolStripSeparator2 = null!;
     private ToolStripMenuItem treePropertiesToolStripMenuItem = null!;
     private ContextMenuStrip listContextMenuStrip = null!;
     private ToolStripMenuItem listOpenToolStripMenuItem = null!;
+    private ToolStripMenuItem listEditTextToolStripMenuItem = null!;
     private ToolStripMenuItem listExportToolStripMenuItem = null!;
     private ToolStripSeparator listToolStripSeparator1 = null!;
+    private ToolStripMenuItem listCopyToolStripMenuItem = null!;
+    private ToolStripMenuItem listMoveToolStripMenuItem = null!;
+    private ToolStripMenuItem listRenameToolStripMenuItem = null!;
+    private ToolStripSeparator listToolStripSeparator2 = null!;
     private ToolStripMenuItem listNewFolderToolStripMenuItem = null!;
+    private ToolStripMenuItem listNewTextFileToolStripMenuItem = null!;
     private ToolStripMenuItem listImportFileToolStripMenuItem = null!;
     private ToolStripMenuItem listImportFolderToolStripMenuItem = null!;
+    private ToolStripSeparator listToolStripSeparator3 = null!;
     private ToolStripMenuItem listDeleteToolStripMenuItem = null!;
     private ToolStripMenuItem listPropertiesToolStripMenuItem = null!;
 
@@ -79,18 +102,28 @@ partial class MainForm
         sessionToolStripMenuItem = new ToolStripMenuItem();
         connectToolStripMenuItem = new ToolStripMenuItem();
         sessionInfoToolStripMenuItem = new ToolStripMenuItem();
+        usersToolStripMenuItem = new ToolStripMenuItem();
         sessionMenuToolStripSeparator = new ToolStripSeparator();
+        keyToolsToolStripMenuItem = new ToolStripMenuItem();
+        generateKeyToolStripMenuItem = new ToolStripMenuItem();
+        protectKeyToolStripMenuItem = new ToolStripMenuItem();
+        exportPublicKeyToolStripMenuItem = new ToolStripMenuItem();
         exitToolStripMenuItem = new ToolStripMenuItem();
         vaultToolStripMenuItem = new ToolStripMenuItem();
         refreshToolStripMenuItem = new ToolStripMenuItem();
         upToolStripMenuItem = new ToolStripMenuItem();
         vaultMenuToolStripSeparator1 = new ToolStripSeparator();
         newFolderToolStripMenuItem = new ToolStripMenuItem();
+        newTextFileToolStripMenuItem = new ToolStripMenuItem();
         importFileToolStripMenuItem = new ToolStripMenuItem();
         importFolderToolStripMenuItem = new ToolStripMenuItem();
         vaultMenuToolStripSeparator2 = new ToolStripSeparator();
         openToolStripMenuItem = new ToolStripMenuItem();
+        editTextToolStripMenuItem = new ToolStripMenuItem();
         exportToolStripMenuItem = new ToolStripMenuItem();
+        copyToolStripMenuItem = new ToolStripMenuItem();
+        moveToolStripMenuItem = new ToolStripMenuItem();
+        renameToolStripMenuItem = new ToolStripMenuItem();
         deleteToolStripMenuItem = new ToolStripMenuItem();
         vaultMenuToolStripSeparator3 = new ToolStripSeparator();
         propertiesToolStripMenuItem = new ToolStripMenuItem();
@@ -111,9 +144,15 @@ partial class MainForm
         treeContextMenuStrip = new ContextMenuStrip(components);
         treeRefreshToolStripMenuItem = new ToolStripMenuItem();
         treeNewFolderToolStripMenuItem = new ToolStripMenuItem();
+        treeNewTextFileToolStripMenuItem = new ToolStripMenuItem();
         treeImportFileToolStripMenuItem = new ToolStripMenuItem();
         treeImportFolderToolStripMenuItem = new ToolStripMenuItem();
+        treeToolStripSeparator1 = new ToolStripSeparator();
+        treeCopyToolStripMenuItem = new ToolStripMenuItem();
+        treeMoveToolStripMenuItem = new ToolStripMenuItem();
+        treeRenameToolStripMenuItem = new ToolStripMenuItem();
         treeDeleteToolStripMenuItem = new ToolStripMenuItem();
+        treeToolStripSeparator2 = new ToolStripSeparator();
         treePropertiesToolStripMenuItem = new ToolStripMenuItem();
         entryListView = new ListView();
         nameColumnHeader = new ColumnHeader();
@@ -123,11 +162,18 @@ partial class MainForm
         accessColumnHeader = new ColumnHeader();
         listContextMenuStrip = new ContextMenuStrip(components);
         listOpenToolStripMenuItem = new ToolStripMenuItem();
+        listEditTextToolStripMenuItem = new ToolStripMenuItem();
         listExportToolStripMenuItem = new ToolStripMenuItem();
         listToolStripSeparator1 = new ToolStripSeparator();
+        listCopyToolStripMenuItem = new ToolStripMenuItem();
+        listMoveToolStripMenuItem = new ToolStripMenuItem();
+        listRenameToolStripMenuItem = new ToolStripMenuItem();
+        listToolStripSeparator2 = new ToolStripSeparator();
         listNewFolderToolStripMenuItem = new ToolStripMenuItem();
+        listNewTextFileToolStripMenuItem = new ToolStripMenuItem();
         listImportFileToolStripMenuItem = new ToolStripMenuItem();
         listImportFolderToolStripMenuItem = new ToolStripMenuItem();
+        listToolStripSeparator3 = new ToolStripSeparator();
         listDeleteToolStripMenuItem = new ToolStripMenuItem();
         listPropertiesToolStripMenuItem = new ToolStripMenuItem();
         statusStrip = new StatusStrip();
@@ -155,7 +201,7 @@ partial class MainForm
         // 
         // sessionToolStripMenuItem
         // 
-        sessionToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { connectToolStripMenuItem, sessionInfoToolStripMenuItem, sessionMenuToolStripSeparator, exitToolStripMenuItem });
+        sessionToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { connectToolStripMenuItem, sessionInfoToolStripMenuItem, usersToolStripMenuItem, sessionMenuToolStripSeparator, keyToolsToolStripMenuItem, exitToolStripMenuItem });
         sessionToolStripMenuItem.Name = "sessionToolStripMenuItem";
         sessionToolStripMenuItem.Size = new Size(58, 20);
         sessionToolStripMenuItem.Text = "Session";
@@ -176,6 +222,41 @@ partial class MainForm
         sessionInfoToolStripMenuItem.Text = "Session Info...";
         sessionInfoToolStripMenuItem.Click += SessionInfoToolStripMenuItem_Click;
         // 
+        // usersToolStripMenuItem
+        // 
+        usersToolStripMenuItem.Name = "usersToolStripMenuItem";
+        usersToolStripMenuItem.Size = new Size(196, 22);
+        usersToolStripMenuItem.Text = "Known Users...";
+        usersToolStripMenuItem.Click += UsersToolStripMenuItem_Click;
+        // 
+        // keyToolsToolStripMenuItem
+        // 
+        keyToolsToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { generateKeyToolStripMenuItem, protectKeyToolStripMenuItem, exportPublicKeyToolStripMenuItem });
+        keyToolsToolStripMenuItem.Name = "keyToolsToolStripMenuItem";
+        keyToolsToolStripMenuItem.Size = new Size(196, 22);
+        keyToolsToolStripMenuItem.Text = "Key Tools";
+        // 
+        // generateKeyToolStripMenuItem
+        // 
+        generateKeyToolStripMenuItem.Name = "generateKeyToolStripMenuItem";
+        generateKeyToolStripMenuItem.Size = new Size(182, 22);
+        generateKeyToolStripMenuItem.Text = "Generate Key...";
+        generateKeyToolStripMenuItem.Click += GenerateKeyToolStripMenuItem_Click;
+        // 
+        // protectKeyToolStripMenuItem
+        // 
+        protectKeyToolStripMenuItem.Name = "protectKeyToolStripMenuItem";
+        protectKeyToolStripMenuItem.Size = new Size(182, 22);
+        protectKeyToolStripMenuItem.Text = "Protect Private Key...";
+        protectKeyToolStripMenuItem.Click += ProtectKeyToolStripMenuItem_Click;
+        // 
+        // exportPublicKeyToolStripMenuItem
+        // 
+        exportPublicKeyToolStripMenuItem.Name = "exportPublicKeyToolStripMenuItem";
+        exportPublicKeyToolStripMenuItem.Size = new Size(182, 22);
+        exportPublicKeyToolStripMenuItem.Text = "Export Public Key...";
+        exportPublicKeyToolStripMenuItem.Click += ExportPublicKeyToolStripMenuItem_Click;
+        // 
         // exitToolStripMenuItem
         // 
         exitToolStripMenuItem.Name = "exitToolStripMenuItem";
@@ -185,7 +266,7 @@ partial class MainForm
         // 
         // vaultToolStripMenuItem
         // 
-        vaultToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { refreshToolStripMenuItem, upToolStripMenuItem, vaultMenuToolStripSeparator1, newFolderToolStripMenuItem, importFileToolStripMenuItem, importFolderToolStripMenuItem, vaultMenuToolStripSeparator2, openToolStripMenuItem, exportToolStripMenuItem, deleteToolStripMenuItem, vaultMenuToolStripSeparator3, propertiesToolStripMenuItem });
+        vaultToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { refreshToolStripMenuItem, upToolStripMenuItem, vaultMenuToolStripSeparator1, newFolderToolStripMenuItem, newTextFileToolStripMenuItem, importFileToolStripMenuItem, importFolderToolStripMenuItem, vaultMenuToolStripSeparator2, openToolStripMenuItem, editTextToolStripMenuItem, exportToolStripMenuItem, copyToolStripMenuItem, moveToolStripMenuItem, renameToolStripMenuItem, deleteToolStripMenuItem, vaultMenuToolStripSeparator3, propertiesToolStripMenuItem });
         vaultToolStripMenuItem.Name = "vaultToolStripMenuItem";
         vaultToolStripMenuItem.Size = new Size(46, 20);
         vaultToolStripMenuItem.Text = "Vault";
@@ -213,6 +294,13 @@ partial class MainForm
         newFolderToolStripMenuItem.Text = "New Folder...";
         newFolderToolStripMenuItem.Click += NewFolderToolStripMenuItem_Click;
         // 
+        // newTextFileToolStripMenuItem
+        // 
+        newTextFileToolStripMenuItem.Name = "newTextFileToolStripMenuItem";
+        newTextFileToolStripMenuItem.Size = new Size(191, 22);
+        newTextFileToolStripMenuItem.Text = "New Text File...";
+        newTextFileToolStripMenuItem.Click += NewTextFileToolStripMenuItem_Click;
+        // 
         // importFileToolStripMenuItem
         // 
         importFileToolStripMenuItem.Name = "importFileToolStripMenuItem";
@@ -235,12 +323,41 @@ partial class MainForm
         openToolStripMenuItem.Text = "Open";
         openToolStripMenuItem.Click += OpenToolStripMenuItem_Click;
         // 
+        // editTextToolStripMenuItem
+        // 
+        editTextToolStripMenuItem.Name = "editTextToolStripMenuItem";
+        editTextToolStripMenuItem.Size = new Size(191, 22);
+        editTextToolStripMenuItem.Text = "Edit Text...";
+        editTextToolStripMenuItem.Click += EditTextToolStripMenuItem_Click;
+        // 
         // exportToolStripMenuItem
         // 
         exportToolStripMenuItem.Name = "exportToolStripMenuItem";
         exportToolStripMenuItem.Size = new Size(191, 22);
         exportToolStripMenuItem.Text = "Export...";
         exportToolStripMenuItem.Click += ExportToolStripMenuItem_Click;
+        // 
+        // copyToolStripMenuItem
+        // 
+        copyToolStripMenuItem.Name = "copyToolStripMenuItem";
+        copyToolStripMenuItem.Size = new Size(191, 22);
+        copyToolStripMenuItem.Text = "Copy To...";
+        copyToolStripMenuItem.Click += CopyToolStripMenuItem_Click;
+        // 
+        // moveToolStripMenuItem
+        // 
+        moveToolStripMenuItem.Name = "moveToolStripMenuItem";
+        moveToolStripMenuItem.Size = new Size(191, 22);
+        moveToolStripMenuItem.Text = "Move To...";
+        moveToolStripMenuItem.Click += MoveToolStripMenuItem_Click;
+        // 
+        // renameToolStripMenuItem
+        // 
+        renameToolStripMenuItem.Name = "renameToolStripMenuItem";
+        renameToolStripMenuItem.ShortcutKeys = Keys.F2;
+        renameToolStripMenuItem.Size = new Size(191, 22);
+        renameToolStripMenuItem.Text = "Rename...";
+        renameToolStripMenuItem.Click += RenameToolStripMenuItem_Click;
         // 
         // deleteToolStripMenuItem
         // 
@@ -369,9 +486,9 @@ partial class MainForm
         // 
         // treeContextMenuStrip
         // 
-        treeContextMenuStrip.Items.AddRange(new ToolStripItem[] { treeRefreshToolStripMenuItem, treeNewFolderToolStripMenuItem, treeImportFileToolStripMenuItem, treeImportFolderToolStripMenuItem, treeDeleteToolStripMenuItem, treePropertiesToolStripMenuItem });
+        treeContextMenuStrip.Items.AddRange(new ToolStripItem[] { treeRefreshToolStripMenuItem, treeNewFolderToolStripMenuItem, treeNewTextFileToolStripMenuItem, treeImportFileToolStripMenuItem, treeImportFolderToolStripMenuItem, treeToolStripSeparator1, treeCopyToolStripMenuItem, treeMoveToolStripMenuItem, treeRenameToolStripMenuItem, treeDeleteToolStripMenuItem, treeToolStripSeparator2, treePropertiesToolStripMenuItem });
         treeContextMenuStrip.Name = "treeContextMenuStrip";
-        treeContextMenuStrip.Size = new Size(148, 136);
+        treeContextMenuStrip.Size = new Size(160, 236);
         treeContextMenuStrip.Opening += TreeContextMenuStrip_Opening;
         // 
         // treeRefreshToolStripMenuItem
@@ -388,31 +505,59 @@ partial class MainForm
         treeNewFolderToolStripMenuItem.Text = "New Folder...";
         treeNewFolderToolStripMenuItem.Click += TreeNewFolderToolStripMenuItem_Click;
         // 
+        // treeNewTextFileToolStripMenuItem
+        // 
+        treeNewTextFileToolStripMenuItem.Name = "treeNewTextFileToolStripMenuItem";
+        treeNewTextFileToolStripMenuItem.Size = new Size(159, 22);
+        treeNewTextFileToolStripMenuItem.Text = "New Text File...";
+        treeNewTextFileToolStripMenuItem.Click += TreeNewTextFileToolStripMenuItem_Click;
+        // 
         // treeImportFileToolStripMenuItem
         // 
         treeImportFileToolStripMenuItem.Name = "treeImportFileToolStripMenuItem";
-        treeImportFileToolStripMenuItem.Size = new Size(147, 22);
+        treeImportFileToolStripMenuItem.Size = new Size(159, 22);
         treeImportFileToolStripMenuItem.Text = "Import File...";
         treeImportFileToolStripMenuItem.Click += TreeImportFileToolStripMenuItem_Click;
         // 
         // treeImportFolderToolStripMenuItem
         // 
         treeImportFolderToolStripMenuItem.Name = "treeImportFolderToolStripMenuItem";
-        treeImportFolderToolStripMenuItem.Size = new Size(147, 22);
+        treeImportFolderToolStripMenuItem.Size = new Size(159, 22);
         treeImportFolderToolStripMenuItem.Text = "Import Folder...";
         treeImportFolderToolStripMenuItem.Click += TreeImportFolderToolStripMenuItem_Click;
+        // 
+        // treeCopyToolStripMenuItem
+        // 
+        treeCopyToolStripMenuItem.Name = "treeCopyToolStripMenuItem";
+        treeCopyToolStripMenuItem.Size = new Size(159, 22);
+        treeCopyToolStripMenuItem.Text = "Copy To...";
+        treeCopyToolStripMenuItem.Click += TreeCopyToolStripMenuItem_Click;
+        // 
+        // treeMoveToolStripMenuItem
+        // 
+        treeMoveToolStripMenuItem.Name = "treeMoveToolStripMenuItem";
+        treeMoveToolStripMenuItem.Size = new Size(159, 22);
+        treeMoveToolStripMenuItem.Text = "Move To...";
+        treeMoveToolStripMenuItem.Click += TreeMoveToolStripMenuItem_Click;
+        // 
+        // treeRenameToolStripMenuItem
+        // 
+        treeRenameToolStripMenuItem.Name = "treeRenameToolStripMenuItem";
+        treeRenameToolStripMenuItem.Size = new Size(159, 22);
+        treeRenameToolStripMenuItem.Text = "Rename...";
+        treeRenameToolStripMenuItem.Click += TreeRenameToolStripMenuItem_Click;
         // 
         // treeDeleteToolStripMenuItem
         // 
         treeDeleteToolStripMenuItem.Name = "treeDeleteToolStripMenuItem";
-        treeDeleteToolStripMenuItem.Size = new Size(147, 22);
+        treeDeleteToolStripMenuItem.Size = new Size(159, 22);
         treeDeleteToolStripMenuItem.Text = "Delete";
         treeDeleteToolStripMenuItem.Click += TreeDeleteToolStripMenuItem_Click;
         // 
         // treePropertiesToolStripMenuItem
         // 
         treePropertiesToolStripMenuItem.Name = "treePropertiesToolStripMenuItem";
-        treePropertiesToolStripMenuItem.Size = new Size(147, 22);
+        treePropertiesToolStripMenuItem.Size = new Size(159, 22);
         treePropertiesToolStripMenuItem.Text = "Properties...";
         treePropertiesToolStripMenuItem.Click += TreePropertiesToolStripMenuItem_Click;
         // 
@@ -463,9 +608,9 @@ partial class MainForm
         // 
         // listContextMenuStrip
         // 
-        listContextMenuStrip.Items.AddRange(new ToolStripItem[] { listOpenToolStripMenuItem, listExportToolStripMenuItem, listToolStripSeparator1, listNewFolderToolStripMenuItem, listImportFileToolStripMenuItem, listImportFolderToolStripMenuItem, listDeleteToolStripMenuItem, listPropertiesToolStripMenuItem });
+        listContextMenuStrip.Items.AddRange(new ToolStripItem[] { listOpenToolStripMenuItem, listEditTextToolStripMenuItem, listExportToolStripMenuItem, listToolStripSeparator1, listCopyToolStripMenuItem, listMoveToolStripMenuItem, listRenameToolStripMenuItem, listToolStripSeparator2, listNewFolderToolStripMenuItem, listNewTextFileToolStripMenuItem, listImportFileToolStripMenuItem, listImportFolderToolStripMenuItem, listToolStripSeparator3, listDeleteToolStripMenuItem, listPropertiesToolStripMenuItem });
         listContextMenuStrip.Name = "listContextMenuStrip";
-        listContextMenuStrip.Size = new Size(148, 164);
+        listContextMenuStrip.Size = new Size(160, 302);
         listContextMenuStrip.Opening += ListContextMenuStrip_Opening;
         // 
         // listOpenToolStripMenuItem
@@ -475,45 +620,80 @@ partial class MainForm
         listOpenToolStripMenuItem.Text = "Open";
         listOpenToolStripMenuItem.Click += OpenToolStripMenuItem_Click;
         // 
+        // listEditTextToolStripMenuItem
+        // 
+        listEditTextToolStripMenuItem.Name = "listEditTextToolStripMenuItem";
+        listEditTextToolStripMenuItem.Size = new Size(159, 22);
+        listEditTextToolStripMenuItem.Text = "Edit Text...";
+        listEditTextToolStripMenuItem.Click += EditTextToolStripMenuItem_Click;
+        // 
         // listExportToolStripMenuItem
         // 
         listExportToolStripMenuItem.Name = "listExportToolStripMenuItem";
-        listExportToolStripMenuItem.Size = new Size(147, 22);
+        listExportToolStripMenuItem.Size = new Size(159, 22);
         listExportToolStripMenuItem.Text = "Export...";
         listExportToolStripMenuItem.Click += ExportToolStripMenuItem_Click;
+        // 
+        // listCopyToolStripMenuItem
+        // 
+        listCopyToolStripMenuItem.Name = "listCopyToolStripMenuItem";
+        listCopyToolStripMenuItem.Size = new Size(159, 22);
+        listCopyToolStripMenuItem.Text = "Copy To...";
+        listCopyToolStripMenuItem.Click += CopyToolStripMenuItem_Click;
+        // 
+        // listMoveToolStripMenuItem
+        // 
+        listMoveToolStripMenuItem.Name = "listMoveToolStripMenuItem";
+        listMoveToolStripMenuItem.Size = new Size(159, 22);
+        listMoveToolStripMenuItem.Text = "Move To...";
+        listMoveToolStripMenuItem.Click += MoveToolStripMenuItem_Click;
+        // 
+        // listRenameToolStripMenuItem
+        // 
+        listRenameToolStripMenuItem.Name = "listRenameToolStripMenuItem";
+        listRenameToolStripMenuItem.Size = new Size(159, 22);
+        listRenameToolStripMenuItem.Text = "Rename...";
+        listRenameToolStripMenuItem.Click += RenameToolStripMenuItem_Click;
         // 
         // listNewFolderToolStripMenuItem
         // 
         listNewFolderToolStripMenuItem.Name = "listNewFolderToolStripMenuItem";
-        listNewFolderToolStripMenuItem.Size = new Size(147, 22);
+        listNewFolderToolStripMenuItem.Size = new Size(159, 22);
         listNewFolderToolStripMenuItem.Text = "New Folder...";
         listNewFolderToolStripMenuItem.Click += NewFolderToolStripMenuItem_Click;
+        // 
+        // listNewTextFileToolStripMenuItem
+        // 
+        listNewTextFileToolStripMenuItem.Name = "listNewTextFileToolStripMenuItem";
+        listNewTextFileToolStripMenuItem.Size = new Size(159, 22);
+        listNewTextFileToolStripMenuItem.Text = "New Text File...";
+        listNewTextFileToolStripMenuItem.Click += NewTextFileToolStripMenuItem_Click;
         // 
         // listImportFileToolStripMenuItem
         // 
         listImportFileToolStripMenuItem.Name = "listImportFileToolStripMenuItem";
-        listImportFileToolStripMenuItem.Size = new Size(147, 22);
+        listImportFileToolStripMenuItem.Size = new Size(159, 22);
         listImportFileToolStripMenuItem.Text = "Import File...";
         listImportFileToolStripMenuItem.Click += ImportFileToolStripMenuItem_Click;
         // 
         // listImportFolderToolStripMenuItem
         // 
         listImportFolderToolStripMenuItem.Name = "listImportFolderToolStripMenuItem";
-        listImportFolderToolStripMenuItem.Size = new Size(147, 22);
+        listImportFolderToolStripMenuItem.Size = new Size(159, 22);
         listImportFolderToolStripMenuItem.Text = "Import Folder...";
         listImportFolderToolStripMenuItem.Click += ImportFolderToolStripMenuItem_Click;
         // 
         // listDeleteToolStripMenuItem
         // 
         listDeleteToolStripMenuItem.Name = "listDeleteToolStripMenuItem";
-        listDeleteToolStripMenuItem.Size = new Size(147, 22);
+        listDeleteToolStripMenuItem.Size = new Size(159, 22);
         listDeleteToolStripMenuItem.Text = "Delete";
         listDeleteToolStripMenuItem.Click += DeleteToolStripMenuItem_Click;
         // 
         // listPropertiesToolStripMenuItem
         // 
         listPropertiesToolStripMenuItem.Name = "listPropertiesToolStripMenuItem";
-        listPropertiesToolStripMenuItem.Size = new Size(147, 22);
+        listPropertiesToolStripMenuItem.Size = new Size(159, 22);
         listPropertiesToolStripMenuItem.Text = "Properties...";
         listPropertiesToolStripMenuItem.Click += PropertiesToolStripMenuItem_Click;
         // 
