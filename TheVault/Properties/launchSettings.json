@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "TheVault": {
+      "commandName": "Project",
+      "commandLineArgs": "repl"
+    }
+  }
+}

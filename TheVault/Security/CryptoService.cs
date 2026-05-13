@@ -1,0 +1,188 @@
+﻿// CryptoVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
+// CryptoVault.CommandLine
+namespace TheVault.Security;
+
+public static class CryptoService
+{
+    public const int AesKeyBytes = 32;
+
+    public const int NonceBytes = 12;
+
+    public const int TagBytes = 16;
+
+    public const int DefaultPbkdf2Iterations = 210000;
+
+    public static byte[] RandomBytes(int count)
+    {
+        byte[] array = new byte[count];
+        RandomNumberGenerator.Fill(array);
+        return array;
+    }
+
+    public static byte[] DeriveKey(string password, KdfInfo kdf)
+    {
+        if (string.IsNullOrEmpty(password))
+        {
+            throw new ArgumentException("Password must not be empty.");
+        }
+        byte[] salt = Convert.FromBase64String(kdf.SaltBase64);
+        return Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, kdf.Iterations, HashAlgorithmName.SHA256, kdf.KeyBytes);
+    }
+
+    public static KdfInfo NewKdf(int iterations = 210000)
+    {
+        return new KdfInfo
+        {
+            Algorithm = "PBKDF2-HMAC-SHA256",
+            Iterations = iterations,
+            SaltBase64 = Convert.ToBase64String(RandomBytes(16)),
+            KeyBytes = 32
+        };
+    }
+
+    public static EncryptedPacket EncryptAesGcm(byte[] key, byte[] plaintext, byte[]? aad = null)
+    {
+        if (key.Length != 32)
+        {
+            throw new ArgumentException("AES key must be 32 bytes.");
+        }
+        byte[] array = RandomBytes(12);
+        byte[] array2 = new byte[plaintext.Length];
+        byte[] array3 = new byte[16];
+        using AesGcm aesGcm = new AesGcm(key, 16);
+        aesGcm.Encrypt(array, plaintext, array2, array3, aad);
+        return new EncryptedPacket
+        {
+            Algorithm = "AES-256-GCM",
+            NonceBase64 = Convert.ToBase64String(array),
+            TagBase64 = Convert.ToBase64String(array3),
+            CipherBase64 = Convert.ToBase64String(array2),
+            AadBase64 = ((aad == null) ? null : Convert.ToBase64String(aad))
+        };
+    }
+
+    public static byte[] DecryptAesGcm(byte[] key, EncryptedPacket packet, byte[]? aad = null)
+    {
+        if (key.Length != 32)
+        {
+            throw new ArgumentException("AES key must be 32 bytes.");
+        }
+        byte[] nonce = Convert.FromBase64String(packet.NonceBase64);
+        byte[] tag = Convert.FromBase64String(packet.TagBase64);
+        byte[] array = Convert.FromBase64String(packet.CipherBase64);
+        byte[] array2 = new byte[array.Length];
+        using AesGcm aesGcm = new AesGcm(key, 16);
+        aesGcm.Decrypt(nonce, array, tag, array2, aad);
+        return array2;
+    }
+
+    public static string Sha256Hex(string text)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(NormalizePemForHash(text)))).ToLowerInvariant();
+    }
+
+    public static string NormalizePemForHash(string pem)
+    {
+        return pem.Replace("\r\n", "\n", StringComparison.Ordinal).Trim() + "\n";
+    }
+
+    public static RSA CreateRsa(int bits = 3072)
+    {
+        return RSA.Create(bits);
+    }
+
+    public static string ExportPublicPem(RSA rsa)
+    {
+        return NormalizePemForHash(rsa.ExportSubjectPublicKeyInfoPem());
+    }
+
+    public static string ExportPrivatePem(RSA rsa)
+    {
+        return NormalizePemForHash(rsa.ExportPkcs8PrivateKeyPem());
+    }
+
+    public static RSA ImportPrivatePem(string pem)
+    {
+        RSA rSA = RSA.Create();
+        rSA.ImportFromPem(pem.AsSpan());
+        return rSA;
+    }
+
+    public static RSA ImportPublicPem(string pem)
+    {
+        RSA rSA = RSA.Create();
+        rSA.ImportFromPem(pem.AsSpan());
+        return rSA;
+    }
+
+    public static void SaveEncryptedPrivateKey(string path, RSA rsa, string password)
+    {
+        string directoryPath = Path.GetDirectoryName(Path.GetFullPath(path)) ?? throw new InvalidOperationException("Unable to determine key output directory.");
+        Directory.CreateDirectory(directoryPath);
+        string s = ExportPrivatePem(rsa);
+        string text = ExportPublicPem(rsa);
+        KdfInfo kdf = NewKdf();
+        EncryptedPacket privateKey = EncryptAesGcm(DeriveKey(password, kdf), Encoding.UTF8.GetBytes(s), Encoding.UTF8.GetBytes("CryptoVault.KeyContainer:v1"));
+        EncryptedKeyContainer value = new EncryptedKeyContainer
+        {
+            PublicPem = text,
+            Kdf = kdf,
+            PrivateKey = privateKey
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8);
+        File.WriteAllText(GetPublicKeySidecarPath(path), text, Encoding.UTF8);
+    }
+
+    public static RSA LoadPrivateKey(string path, string password)
+    {
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("Private key file not found.", path);
+        }
+        string text = File.ReadAllText(path, Encoding.UTF8).Trim();
+        if (text.StartsWith("-----BEGIN", StringComparison.Ordinal))
+        {
+            return ImportPrivatePem(text);
+        }
+        EncryptedKeyContainer encryptedKeyContainer = JsonSerializer.Deserialize<EncryptedKeyContainer>(text, JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid key container JSON.");
+        if (!string.Equals(encryptedKeyContainer.Format, "CryptoVault.KeyContainer", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Unsupported key container format.");
+        }
+        byte[] bytes = DecryptAesGcm(DeriveKey(password, encryptedKeyContainer.Kdf), encryptedKeyContainer.PrivateKey, Encoding.UTF8.GetBytes("CryptoVault.KeyContainer:v1"));
+        return ImportPrivatePem(Encoding.UTF8.GetString(bytes));
+    }
+
+    public static string GetPublicKeySidecarPath(string privateKeyPath)
+    {
+        string? path = Path.GetDirectoryName(privateKeyPath) ?? ".";
+        string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(privateKeyPath);
+        return Path.Combine(path, fileNameWithoutExtension + ".pub.pem");
+    }
+
+    public static byte[] WrapKeyForPublicKey(byte[] fileKey, string publicPem)
+    {
+        using RSA rSA = ImportPublicPem(publicPem);
+        return rSA.Encrypt(fileKey, RSAEncryptionPadding.OaepSHA256);
+    }
+
+    public static byte[] UnwrapKeyWithPrivateKey(string wrappedKeyBase64, RSA privateKey)
+    {
+        byte[] data = Convert.FromBase64String(wrappedKeyBase64);
+        return privateKey.Decrypt(data, RSAEncryptionPadding.OaepSHA256);
+    }
+
+    public static string SignOperation(RSA privateKey, string operationJson)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(operationJson);
+        return Convert.ToBase64String(privateKey.SignData(bytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pss));
+    }
+
+    public static bool VerifyOperation(string publicPem, string operationJson, string signatureBase64)
+    {
+        using RSA rSA = ImportPublicPem(publicPem);
+        byte[] bytes = Encoding.UTF8.GetBytes(operationJson);
+        byte[] signature = Convert.FromBase64String(signatureBase64);
+        return rSA.VerifyData(bytes, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+    }
+}
