@@ -8,6 +8,7 @@ public sealed partial class VaultService
         string vaultPassword = cli.Need("pass");
         string keyPath = FullPath(GetKeyPath(cli, vaultPath));
         string password = cli.Get("key-pass", vaultPassword) ?? vaultPassword;
+        await using IAsyncDisposable access = await VaultAccessCoordinator.AcquireWriteAsync(vaultPath, cancellationToken);
 
         Directory.CreateDirectory(vaultPath);
         Directory.CreateDirectory(Path.Combine(vaultPath, "objects"));
@@ -84,6 +85,7 @@ public sealed partial class VaultService
     public async Task MakeDirectoryAsync(CommandLine cli, VaultExecutionOptions? options = null)
     {
         CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Need("vpath"));
         OperationProgressTracker tracker = new(options, 2, "steps");
@@ -98,6 +100,7 @@ public sealed partial class VaultService
     public async Task ImportFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
     {
         CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string sourcePath = FullPath(cli.Need("src"));
         string requestedVpath = VfsPath.Normalize(cli.Need("vpath"));
@@ -131,9 +134,156 @@ public sealed partial class VaultService
         Console.WriteLine("Imported directory: " + sourcePath + " -> " + directoryDestinationPath + " (directories: " + directories + ", files: " + files + ")");
     }
 
+    public async Task ImportManyAsync(CommandLine cli, IReadOnlyList<string> sourcePaths, VaultExecutionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(sourcePaths);
+
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string requestedVpath = VfsPath.Normalize(cli.Need("vpath"));
+        List<string> normalizedSourcePaths = sourcePaths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(FullPath)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (normalizedSourcePaths.Count == 0)
+        {
+            return;
+        }
+
+        HashSet<string> reservedPaths = new(ctx.Index.Nodes.Keys, StringComparer.Ordinal);
+        List<PreparedBatchFileImport> fileImports = new();
+        List<BatchDirectoryImportJournal> directoryJournals = new();
+
+        foreach (string sourcePath in normalizedSourcePaths)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (File.Exists(sourcePath))
+            {
+                string destinationPath = ResolveBatchImportDestination(ctx, reservedPaths, requestedVpath, sourcePath);
+                reservedPaths.Add(destinationPath);
+                fileImports.Add(new PreparedBatchFileImport(sourcePath, destinationPath, new FileInfo(sourcePath).Length, JournalType: "import"));
+                continue;
+            }
+
+            if (!Directory.Exists(sourcePath))
+            {
+                throw new FileNotFoundException("Source file or directory not found.", sourcePath);
+            }
+
+            string directoryDestinationPath = ResolveBatchImportDestination(ctx, reservedPaths, requestedVpath, sourcePath);
+            (int directoryCount, int fileCount) = PlanDirectoryImport(ctx, sourcePath, directoryDestinationPath, reservedPaths, fileImports, cancellationToken);
+            directoryJournals.Add(new BatchDirectoryImportJournal(sourcePath, directoryDestinationPath, directoryCount, fileCount));
+        }
+
+        if (fileImports.Count == 0)
+        {
+            ReportProgress(options, "Preparing import batch", requestedVpath, 0L, 1L, "items", isIndeterminate: true);
+            foreach (BatchDirectoryImportJournal journal in directoryJournals)
+            {
+                AddJournal(ctx, "import", journal.DestinationPath, new
+                {
+                    type = "import-dir",
+                    source = journal.SourcePath,
+                    path = journal.DestinationPath,
+                    directories = journal.DirectoryCount,
+                    files = journal.FileCount
+                });
+                Console.WriteLine("Imported directory: " + journal.SourcePath + " -> " + journal.DestinationPath + " (directories: " + journal.DirectoryCount + ", files: " + journal.FileCount + ")");
+            }
+
+            await SaveIndexAsync(ctx, cancellationToken);
+            ReportProgress(options, "Import batch completed", requestedVpath, 1L, 1L);
+            return;
+        }
+
+        long totalBytes = fileImports.Sum(item => item.ProgressUnits);
+        VaultBatchProgressReporter progress = new(options, totalBytes, "bytes");
+        progress.Report("Preparing import batch", requestedVpath);
+
+        int maxDegreeOfParallelism = ResolveMaxDegreeOfParallelism(options, fileImports.Count);
+        List<CompletedBatchFileImport> completedImports = new List<CompletedBatchFileImport>(fileImports.Count);
+        if (fileImports.Count > 0)
+        {
+            CompletedBatchFileImport?[] preparedResults = new CompletedBatchFileImport[fileImports.Count];
+            await Parallel.ForEachAsync(Enumerable.Range(0, fileImports.Count), new ParallelOptions
+            {
+                CancellationToken = cancellationToken,
+                MaxDegreeOfParallelism = maxDegreeOfParallelism
+            }, async (index, token) =>
+            {
+                PreparedBatchFileImport item = fileImports[index];
+                string objectName = NewObjectName();
+                string bindingId = VaultObjectStorageService.CreateBindingId();
+                string objectPath = GetObjectFilePath(ctx.VaultPath, objectName);
+                byte[] fileKey = CryptoService.RandomBytes(32);
+                try
+                {
+                    await VaultObjectStorageService.WriteObjectFromFileAsync(
+                        item.SourcePath,
+                        objectPath,
+                        bindingId,
+                        item.DestinationPath,
+                        fileKey,
+                        token,
+                        progress.CreateFileProgressCallback(item.DestinationPath, item.DestinationPath, "Importing file", item.ProgressUnits));
+
+                    VfsNode node = BuildModernFileNode(ctx, item.DestinationPath, item.FileSize, objectName, bindingId, fileKey);
+                    preparedResults[index] = new CompletedBatchFileImport(item, node);
+                    progress.MarkItemCompleted(item.DestinationPath, item.DestinationPath, "Imported file", item.ProgressUnits);
+                }
+                catch
+                {
+                    DeleteObjectIfPresent(ctx.VaultPath, objectName);
+                    throw;
+                }
+            });
+
+            completedImports.AddRange(preparedResults.OfType<CompletedBatchFileImport>());
+        }
+
+        foreach (CompletedBatchFileImport completedImport in completedImports)
+        {
+            ctx.Index.Nodes[completedImport.Node.Path] = completedImport.Node;
+            if (!string.IsNullOrWhiteSpace(completedImport.Source.JournalType))
+            {
+                AddJournal(ctx, completedImport.Source.JournalType, completedImport.Node.Path, new
+                {
+                    type = completedImport.Source.JournalType,
+                    path = completedImport.Node.Path,
+                    objectName = completedImport.Node.ObjectName,
+                    size = completedImport.Node.Size
+                });
+            }
+
+            Console.WriteLine("Imported file: " + completedImport.Source.SourcePath + " -> " + completedImport.Node.Path);
+        }
+
+        foreach (BatchDirectoryImportJournal journal in directoryJournals)
+        {
+            AddJournal(ctx, "import", journal.DestinationPath, new
+            {
+                type = "import-dir",
+                source = journal.SourcePath,
+                path = journal.DestinationPath,
+                directories = journal.DirectoryCount,
+                files = journal.FileCount
+            });
+            Console.WriteLine("Imported directory: " + journal.SourcePath + " -> " + journal.DestinationPath + " (directories: " + journal.DirectoryCount + ", files: " + journal.FileCount + ")");
+        }
+
+        await PromoteVaultVersionForObjectStorageAsync(ctx, cancellationToken);
+        progress.Report("Saving index", ctx.VaultPath);
+        await SaveIndexAsync(ctx, cancellationToken);
+        progress.Report("Import batch completed", requestedVpath);
+    }
+
     public async Task WriteFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
     {
         CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Need("vpath"));
         string? sourcePath = cli.Get("src");
@@ -163,6 +313,7 @@ public sealed partial class VaultService
         ArgumentNullException.ThrowIfNull(content);
 
         CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Need("vpath"));
         HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
@@ -174,6 +325,7 @@ public sealed partial class VaultService
 
     public async Task<byte[]> ReadFileBytesAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string vpath = VfsPath.Normalize(cli.Need("vpath"));
         return await ReadVirtualFileAsync(ctx, vpath, cancellationToken);
@@ -182,6 +334,7 @@ public sealed partial class VaultService
     public async Task ExportFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
     {
         CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string vpath = VfsPath.Normalize(cli.Need("vpath"));
         string outputPath = FullPath(cli.Need("out"));
@@ -193,9 +346,65 @@ public sealed partial class VaultService
         Console.WriteLine("Exported: " + vpath + " -> " + outputPath);
     }
 
+    public async Task ExportManyAsync(CommandLine cli, IReadOnlyList<VaultExportRequest> requests, VaultExecutionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        List<PreparedBatchFileExport> exports = new(requests.Count);
+
+        foreach (VaultExportRequest request in requests)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string sourcePath = VfsPath.Normalize(request.SourcePath);
+            VfsNode node = GetExistingNode(ctx.Index, sourcePath);
+            if (node.Type != "file")
+            {
+                throw new InvalidOperationException("Virtual path is not a file: " + sourcePath);
+            }
+
+            EnsureRight(ctx, sourcePath, "read");
+            exports.Add(new PreparedBatchFileExport(sourcePath, FullPath(request.OutputPath), node, GetFileKeyForActor(ctx, node)));
+        }
+
+        if (exports.Count == 0)
+        {
+            return;
+        }
+
+        long totalBytes = Math.Max(exports.Sum(item => item.ProgressUnits), 1L);
+        VaultBatchProgressReporter progress = new(options, totalBytes, "bytes");
+        progress.Report("Preparing export batch", exports.Count == 1 ? exports[0].SourcePath : exports.Count + " files");
+
+        int maxDegreeOfParallelism = ResolveMaxDegreeOfParallelism(options, exports.Count);
+        await Parallel.ForEachAsync(exports, new ParallelOptions
+        {
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = maxDegreeOfParallelism
+        }, async (item, token) =>
+        {
+            await ExportPreparedFileToPathAsync(
+                ctx.VaultPath,
+                item.Node,
+                item.SourcePath,
+                item.OutputPath,
+                item.FileKey,
+                token,
+                progress.CreateFileProgressCallback(item.SourcePath, item.SourcePath, "Exporting file", item.ProgressUnits));
+
+            progress.MarkItemCompleted(item.SourcePath, item.SourcePath, "Exported file", item.ProgressUnits);
+            Console.WriteLine("Exported: " + item.SourcePath + " -> " + item.OutputPath);
+        });
+
+        progress.Report("Export batch completed", exports.Count == 1 ? exports[0].SourcePath : exports.Count + " files");
+    }
+
     public async Task CopyAsync(CommandLine cli, VaultExecutionOptions? options = null)
     {
         CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string sourcePath = VfsPath.Normalize(cli.Need("from"));
         string destinationPath = VfsPath.Normalize(cli.Need("to"));
@@ -219,6 +428,7 @@ public sealed partial class VaultService
     public async Task MoveAsync(CommandLine cli, VaultExecutionOptions? options = null)
     {
         CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string sourcePath = VfsPath.Normalize(cli.Need("from"));
         string destinationPath = VfsPath.Normalize(cli.Need("to"));
@@ -242,6 +452,7 @@ public sealed partial class VaultService
     public async Task DeleteAsync(CommandLine cli, VaultExecutionOptions? options = null)
     {
         CancellationToken cancellationToken = GetCancellationToken(options);
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Need("vpath"));
         int nodeCount = GetSubtreeSnapshot(ctx.Index, path).Count;
@@ -262,6 +473,7 @@ public sealed partial class VaultService
 
     public async Task<bool> CanEnterDirectoryAsync(CommandLine cli, string vpath, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(vpath);
         EnsureDirectory(vaultContext.Index, path);
@@ -271,6 +483,7 @@ public sealed partial class VaultService
 
     public async Task GrantAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Need("vpath"));
         string userPublicKeyPath = FullPath(cli.Need("user-public"));
@@ -377,6 +590,7 @@ public sealed partial class VaultService
 
     public async Task<VaultSessionInfo> GetSessionInfoAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         UserEntry? value;
         string actorName = ((vaultContext.Index.Users.TryGetValue(vaultContext.ActorId, out value) && !string.IsNullOrWhiteSpace(value.Name)) ? value.Name : Path.GetFileNameWithoutExtension(GetKeyPath(cli, vaultContext.VaultPath)));
@@ -385,6 +599,7 @@ public sealed partial class VaultService
 
     public async Task<VaultOverview> GetOverviewAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string actorName = ResolveUserName(vaultContext.Index, vaultContext.Metadata, vaultContext.ActorId);
         return new VaultOverview(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)), vaultContext.Metadata.Format, vaultContext.Metadata.Version, DescribeContentCompression(vaultContext.Metadata), vaultContext.Metadata.VaultId, vaultContext.Metadata.CreatedUtc, vaultContext.Index.Nodes.Count, vaultContext.Index.Users.Count, vaultContext.Index.Journal.Count);
@@ -392,6 +607,7 @@ public sealed partial class VaultService
 
     public async Task<string> GetPreferredStartDirectoryAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         if (ctx.Index.Nodes.ContainsKey("/root") && HasRight(ctx, "/root", "list"))
         {
@@ -406,6 +622,7 @@ public sealed partial class VaultService
 
     public async Task<VaultDirectoryView> BrowseDirectoryAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Get("vpath", "/"));
         EnsureDirectory(ctx.Index, path);
@@ -420,6 +637,7 @@ public sealed partial class VaultService
 
     public async Task<VaultNodeDetails> GetNodeDetailsAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Need("vpath"));
         if (!vaultContext.Index.Nodes.TryGetValue(path, out VfsNode? value))
@@ -434,6 +652,7 @@ public sealed partial class VaultService
 
     public async Task<List<VaultUserView>> GetUsersViewAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         return (from u in vaultContext.Index.Users.Values.OrderBy((UserEntry u) => u.Name, StringComparer.OrdinalIgnoreCase)
                 select new VaultUserView(u.Id, u.Name)).ToList();
@@ -441,6 +660,7 @@ public sealed partial class VaultService
 
     public async Task<VaultFileContent> ReadFileContentAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string vpath = VfsPath.Normalize(cli.Need("vpath"));
         byte[] bytes = await ReadVirtualFileAsync(ctx, vpath, cancellationToken);
@@ -888,7 +1108,7 @@ public sealed partial class VaultService
         return VaultCompressionService.ReadDecryptedFilePacket(fileKeyForActor, vpath, encryptedPacket);
     }
 
-    private static async Task ExportVirtualFileToPathAsync(VaultContext ctx, string vpath, string outputPath, CancellationToken cancellationToken)
+    private static async Task ExportVirtualFileToPathAsync(VaultContext ctx, string vpath, string outputPath, CancellationToken cancellationToken, Action<long, long>? reportProgress = null)
     {
         if (!ctx.Index.Nodes.TryGetValue(vpath, out VfsNode? value))
         {
@@ -902,16 +1122,23 @@ public sealed partial class VaultService
 
         EnsureRight(ctx, vpath, "read");
         byte[] fileKeyForActor = GetFileKeyForActor(ctx, value);
-        string objectName = value.ObjectName ?? throw new InvalidDataException("File object missing.");
-        if (!string.IsNullOrWhiteSpace(value.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
+        await ExportPreparedFileToPathAsync(ctx.VaultPath, value, vpath, outputPath, fileKeyForActor, cancellationToken, reportProgress);
+    }
+
+    private static async Task ExportPreparedFileToPathAsync(string vaultPath, VfsNode fileNode, string vpath, string outputPath, byte[] fileKeyForActor, CancellationToken cancellationToken, Action<long, long>? reportProgress = null)
+    {
+        string objectName = fileNode.ObjectName ?? throw new InvalidDataException("File object missing.");
+        if (!string.IsNullOrWhiteSpace(fileNode.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
         {
-            await VaultObjectStorageService.ReadObjectToFileAsync(GetObjectFilePath(ctx.VaultPath, objectName), outputPath, value.ObjectBindingId, fileKeyForActor, cancellationToken);
+            await VaultObjectStorageService.ReadObjectToFileAsync(GetObjectFilePath(vaultPath, objectName), outputPath, fileNode.ObjectBindingId, fileKeyForActor, cancellationToken, reportProgress);
             return;
         }
 
-        byte[] bytes = await ReadVirtualFileAsync(ctx, vpath, cancellationToken);
+        EncryptedPacket encryptedPacket = await LoadLegacyObjectAsync(vaultPath, objectName, cancellationToken);
+        byte[] bytes = VaultCompressionService.ReadDecryptedFilePacket(fileKeyForActor, vpath, encryptedPacket);
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? throw new InvalidOperationException("Unable to determine export directory."));
         await File.WriteAllBytesAsync(outputPath, bytes, cancellationToken);
+        reportProgress?.Invoke(Math.Max(fileNode.Size, 0L), Math.Max(fileNode.Size, 0L));
     }
 
     private static async Task EnsureModernObjectBindingAsync(VaultContext ctx, VfsNode node, CancellationToken cancellationToken, ISet<string>? orphanCandidates = null)
@@ -985,6 +1212,76 @@ public sealed partial class VaultService
         }
     }
 
+    private static string ResolveBatchImportDestination(VaultContext ctx, ISet<string> reservedPaths, string requestedVpath, string sourcePath)
+    {
+        string destinationPath = ResolveImportDestination(ctx.Index, requestedVpath, sourcePath);
+        if (reservedPaths.Contains(destinationPath))
+        {
+            throw new InvalidOperationException("Virtual path already exists: " + destinationPath);
+        }
+
+        if (ctx.Index.Nodes.ContainsKey(destinationPath))
+        {
+            throw new InvalidOperationException("Virtual path already exists: " + destinationPath);
+        }
+
+        string parentPath = VfsPath.ParentOf(destinationPath);
+        EnsureDirectory(ctx.Index, parentPath);
+        EnsureRight(ctx, parentPath, "create");
+        return destinationPath;
+    }
+
+    private static (int DirectoryCount, int FileCount) PlanDirectoryImport(
+        VaultContext ctx,
+        string sourceDirectoryPath,
+        string destinationPath,
+        ISet<string> reservedPaths,
+        ICollection<PreparedBatchFileImport> fileImports,
+        CancellationToken cancellationToken)
+    {
+        if (!reservedPaths.Add(destinationPath))
+        {
+            throw new InvalidOperationException("Virtual path already exists: " + destinationPath);
+        }
+
+        CreateDirectoryNode(ctx, destinationPath, null);
+        int directoryCount = 1;
+        int fileCount = 0;
+
+        void Walk(string currentSourceDirectory, string currentDestinationDirectory)
+        {
+            foreach (string childDirectory in Directory.EnumerateDirectories(currentSourceDirectory).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string childDestinationPath = VfsPath.Normalize(currentDestinationDirectory + "/" + Path.GetFileName(childDirectory));
+                if (!reservedPaths.Add(childDestinationPath))
+                {
+                    throw new InvalidOperationException("Virtual path already exists: " + childDestinationPath);
+                }
+
+                CreateDirectoryNode(ctx, childDestinationPath, null);
+                directoryCount++;
+                Walk(childDirectory, childDestinationPath);
+            }
+
+            foreach (string childFile in Directory.EnumerateFiles(currentSourceDirectory).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string childDestinationPath = VfsPath.Normalize(currentDestinationDirectory + "/" + Path.GetFileName(childFile));
+                if (!reservedPaths.Add(childDestinationPath))
+                {
+                    throw new InvalidOperationException("Virtual path already exists: " + childDestinationPath);
+                }
+
+                fileImports.Add(new PreparedBatchFileImport(childFile, childDestinationPath, new FileInfo(childFile).Length, JournalType: null));
+                fileCount++;
+            }
+        }
+
+        Walk(sourceDirectoryPath, destinationPath);
+        return (directoryCount, fileCount);
+    }
+
     private static void DeleteUnreferencedObjects(string vaultPath, VaultIndex index, IEnumerable<string> objectNames)
     {
         HashSet<string> referencedObjects = index.Nodes.Values
@@ -1036,8 +1333,55 @@ public sealed partial class VaultService
         await stream.FlushAsync(cancellationToken);
     }
 
+    private static Task<IAsyncDisposable> AcquireReadAccessAsync(CommandLine cli, CancellationToken cancellationToken)
+    {
+        return VaultAccessCoordinator.AcquireReadAsync(FullPath(cli.Need("path")), cancellationToken);
+    }
+
+    private static Task<IAsyncDisposable> AcquireWriteAccessAsync(CommandLine cli, CancellationToken cancellationToken)
+    {
+        return VaultAccessCoordinator.AcquireWriteAsync(FullPath(cli.Need("path")), cancellationToken);
+    }
+
+    private static int ResolveMaxDegreeOfParallelism(VaultExecutionOptions? options, int itemCount)
+    {
+        if (itemCount <= 1)
+        {
+            return 1;
+        }
+
+        int configuredValue = options?.MaxDegreeOfParallelism ?? Math.Clamp(Environment.ProcessorCount, 2, 4);
+        return Math.Clamp(configuredValue, 1, itemCount);
+    }
+
     private static CancellationToken GetCancellationToken(VaultExecutionOptions? options)
     {
         return options?.CancellationToken ?? CancellationToken.None;
+    }
+
+    private sealed record PreparedBatchFileImport(
+        string SourcePath,
+        string DestinationPath,
+        long FileSize,
+        string? JournalType)
+    {
+        public long ProgressUnits => Math.Max(FileSize, 1L);
+    }
+
+    private sealed record CompletedBatchFileImport(PreparedBatchFileImport Source, VfsNode Node);
+
+    private sealed record BatchDirectoryImportJournal(
+        string SourcePath,
+        string DestinationPath,
+        int DirectoryCount,
+        int FileCount);
+
+    private sealed record PreparedBatchFileExport(
+        string SourcePath,
+        string OutputPath,
+        VfsNode Node,
+        byte[] FileKey)
+    {
+        public long ProgressUnits => Math.Max(Node.Size, 1L);
     }
 }

@@ -182,6 +182,13 @@ public partial class ProgressDialog : Form
             return "Calculating progress...";
         }
 
+        if (string.Equals(progress.UnitName, "bytes", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"{percentage:0.0}% ({FormatByteSize(progress.CompletedUnits)} / {FormatByteSize(progress.TotalUnits)})");
+        }
+
         return string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
             $"{percentage:0.0}% ({progress.CompletedUnits:N0} / {progress.TotalUnits:N0} {progress.UnitName})");
@@ -213,5 +220,21 @@ public partial class ProgressDialog : Form
     private static string FormatDuration(TimeSpan duration)
     {
         return duration.ToString(@"hh\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatByteSize(long bytes)
+    {
+        string[] suffixes = ["B", "KB", "MB", "GB", "TB"];
+        double value = Math.Max(bytes, 0L);
+        int suffixIndex = 0;
+        while (value >= 1024d && suffixIndex < suffixes.Length - 1)
+        {
+            value /= 1024d;
+            suffixIndex++;
+        }
+
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{value:0.0} {suffixes[suffixIndex]}");
     }
 }

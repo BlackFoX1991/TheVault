@@ -28,6 +28,7 @@ public interface IVaultClient
     Task<VaultNodeDetails> CreateDirectoryAsync(string vpath, VaultExecutionOptions? options = null);
     ImportResult Import(string sourcePath, string vpath, VaultExecutionOptions? options = null);
     Task<ImportResult> ImportAsync(string sourcePath, string vpath, VaultExecutionOptions? options = null);
+    Task ImportManyAsync(IReadOnlyList<string> sourcePaths, string vpath, VaultExecutionOptions? options = null);
     VaultNodeDetails WriteText(string vpath, string text, VaultExecutionOptions? options = null);
     Task<VaultNodeDetails> WriteTextAsync(string vpath, string text, VaultExecutionOptions? options = null);
     VaultNodeDetails WriteBytes(string vpath, byte[] content, VaultExecutionOptions? options = null);
@@ -36,6 +37,7 @@ public interface IVaultClient
     Task<VaultNodeDetails> WriteFromFileAsync(string vpath, string sourcePath, VaultExecutionOptions? options = null);
     FileExportResult ExportFile(string vpath, string outputPath, VaultExecutionOptions? options = null);
     Task<FileExportResult> ExportFileAsync(string vpath, string outputPath, VaultExecutionOptions? options = null);
+    Task ExportManyAsync(IReadOnlyList<VaultExportRequest> requests, VaultExecutionOptions? options = null);
     VaultNodeDetails Copy(string from, string to, VaultExecutionOptions? options = null);
     Task<VaultNodeDetails> CopyAsync(string from, string to, VaultExecutionOptions? options = null);
     VaultNodeDetails Move(string from, string to, VaultExecutionOptions? options = null);

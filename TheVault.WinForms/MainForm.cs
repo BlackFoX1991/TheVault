@@ -1566,36 +1566,7 @@ public partial class MainForm : Form
 
     private async Task ImportPathsAsync(IReadOnlyList<string> sourcePaths, string targetDirectory, VaultExecutionOptions options)
     {
-        List<(string SourcePath, long WorkUnits)> workItems = sourcePaths
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .Select(path => (SourcePath: path, WorkUnits: EstimateImportWorkUnits(path)))
-            .ToList();
-
-        long totalUnits = Math.Max(workItems.Sum(item => item.WorkUnits), 1L);
-        long completedUnits = 0L;
-        ReportProgress(options, "Preparing import batch", targetDirectory, 0L, totalUnits);
-
-        foreach ((string sourcePath, long workUnits) in workItems)
-        {
-            options.CancellationToken.ThrowIfCancellationRequested();
-
-            IProgress<VaultOperationProgress> nestedProgress = CreateNestedProgress(
-                options,
-                sourcePath,
-                totalUnits,
-                completedUnits,
-                workUnits);
-
-            VaultExecutionOptions nestedOptions = new VaultExecutionOptions
-            {
-                Progress = nestedProgress,
-                CancellationToken = options.CancellationToken
-            };
-
-            await _sessionContext.Client.ImportAsync(sourcePath, targetDirectory, nestedOptions);
-            completedUnits = Math.Min(completedUnits + workUnits, totalUnits);
-            ReportProgress(options, "Import completed", sourcePath, completedUnits, totalUnits);
-        }
+        await _sessionContext.Client.ImportManyAsync(sourcePaths, targetDirectory, options);
     }
 
     private async Task ExportDragPayloadAsync(VaultDragPayload payload, string stagingRoot, string exportPath, VaultExecutionOptions options)
@@ -1609,38 +1580,21 @@ public partial class MainForm : Form
 
         ReportProgress(options, "Scanning directory structure", payload.SourcePath, 0L, 1L, isIndeterminate: true);
         DirectoryExportPlan plan = await BuildDirectoryExportPlanAsync(payload.SourcePath, exportPath);
-        long totalUnits = Math.Max(plan.Directories.Count + plan.Files.Count * 2L, 1L);
-        long completedUnits = 0L;
 
         foreach (string directoryPath in plan.Directories)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(directoryPath);
-            completedUnits = Math.Min(completedUnits + 1L, totalUnits);
-            ReportProgress(options, "Creating folder", directoryPath, completedUnits, totalUnits);
+            ReportProgress(options, "Creating folder structure", directoryPath, 0L, 1L, isIndeterminate: true);
         }
 
-        foreach (ExportWorkItem file in plan.Files)
+        if (plan.Files.Count == 0)
         {
-            options.CancellationToken.ThrowIfCancellationRequested();
-
-            IProgress<VaultOperationProgress> nestedProgress = CreateNestedProgress(
-                options,
-                file.SourcePath,
-                totalUnits,
-                completedUnits,
-                2L);
-
-            VaultExecutionOptions nestedOptions = new VaultExecutionOptions
-            {
-                Progress = nestedProgress,
-                CancellationToken = options.CancellationToken
-            };
-
-            await _sessionContext.Client.ExportFileAsync(file.SourcePath, file.OutputPath, nestedOptions);
-            completedUnits = Math.Min(completedUnits + 2L, totalUnits);
-            ReportProgress(options, "Export completed", file.SourcePath, completedUnits, totalUnits);
+            ReportProgress(options, "Export completed", payload.SourcePath, 1L, 1L);
+            return;
         }
+
+        await _sessionContext.Client.ExportManyAsync(plan.Files.Select(file => new VaultExportRequest(file.SourcePath, file.OutputPath)).ToArray(), options);
     }
 
     private async Task<DirectoryExportPlan> BuildDirectoryExportPlanAsync(string sourcePath, string outputDirectory)
@@ -1666,61 +1620,6 @@ public partial class MainForm : Form
 
             files.Add(new ExportWorkItem(entry.Path, childOutputPath));
         }
-    }
-
-    private static IProgress<VaultOperationProgress> CreateNestedProgress(
-        VaultExecutionOptions parentOptions,
-        string fallbackItem,
-        long overallTotalUnits,
-        long completedBeforeCurrent,
-        long currentOperationUnits)
-    {
-        return new Progress<VaultOperationProgress>(progress =>
-        {
-            parentOptions.CancellationToken.ThrowIfCancellationRequested();
-            long scaledCompletedUnits = ScaleProgressUnits(progress, currentOperationUnits);
-            string? currentItem = string.IsNullOrWhiteSpace(progress.CurrentItem) ? fallbackItem : progress.CurrentItem;
-            ReportProgress(
-                parentOptions,
-                progress.Status,
-                currentItem,
-                Math.Min(completedBeforeCurrent + scaledCompletedUnits, overallTotalUnits),
-                overallTotalUnits,
-                isIndeterminate: progress.IsIndeterminate);
-        });
-    }
-
-    private static long ScaleProgressUnits(VaultOperationProgress progress, long targetUnits)
-    {
-        if (targetUnits <= 0L)
-        {
-            return 0L;
-        }
-
-        if (progress.TotalUnits <= 0L)
-        {
-            return 0L;
-        }
-
-        double scaledUnits = targetUnits * progress.CompletedUnits / (double)progress.TotalUnits;
-        return Math.Clamp((long)Math.Round(scaledUnits, MidpointRounding.AwayFromZero), 0L, targetUnits);
-    }
-
-    private static long EstimateImportWorkUnits(string sourcePath)
-    {
-        if (File.Exists(sourcePath))
-        {
-            return 3L;
-        }
-
-        if (!Directory.Exists(sourcePath))
-        {
-            return 1L;
-        }
-
-        long directories = Directory.EnumerateDirectories(sourcePath, "*", SearchOption.AllDirectories).LongCount() + 1L;
-        long files = Directory.EnumerateFiles(sourcePath, "*", SearchOption.AllDirectories).LongCount();
-        return directories + files + 2L;
     }
 
     private static void ReportProgress(

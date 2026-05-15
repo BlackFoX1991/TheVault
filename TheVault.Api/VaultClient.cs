@@ -144,6 +144,11 @@ public sealed class VaultClient : IVaultClient
         return ImportInternalAsync(sourcePath, vpath, options);
     }
 
+    public Task ImportManyAsync(IReadOnlyList<string> sourcePaths, string vpath, VaultExecutionOptions? options = null)
+    {
+        return ImportManyInternalAsync(sourcePaths, vpath, options);
+    }
+
     public VaultNodeDetails WriteText(string vpath, string text, VaultExecutionOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -194,6 +199,11 @@ public sealed class VaultClient : IVaultClient
     public Task<FileExportResult> ExportFileAsync(string vpath, string outputPath, VaultExecutionOptions? options = null)
     {
         return ExportFileInternalAsync(vpath, outputPath, options);
+    }
+
+    public Task ExportManyAsync(IReadOnlyList<VaultExportRequest> requests, VaultExecutionOptions? options = null)
+    {
+        return ExportManyInternalAsync(requests, options);
     }
 
     public VaultNodeDetails Copy(string from, string to, VaultExecutionOptions? options = null)
@@ -322,6 +332,14 @@ public sealed class VaultClient : IVaultClient
         return new ImportResult(sourcePath, requestedPath, resolvedPath, isDirectory, importedNode, messages);
     }
 
+    private async Task ImportManyInternalAsync(IReadOnlyList<string> sourcePaths, string vpath, VaultExecutionOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(sourcePaths);
+
+        string requestedPath = VfsPath.Normalize(vpath);
+        await _service.ImportManyAsync(BuildCli("import", ("vpath", requestedPath)), sourcePaths, options);
+    }
+
     private async Task<VaultNodeDetails> WriteBytesInternalAsync(string vpath, byte[] content, VaultExecutionOptions? options)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -345,6 +363,13 @@ public sealed class VaultClient : IVaultClient
         string normalizedPath = VfsPath.Normalize(vpath);
         IReadOnlyList<string> messages = await ConsoleCapture.CaptureAsync(() => _service.ExportFileAsync(BuildCli("export", ("vpath", normalizedPath), ("out", outputPath)), options));
         return new FileExportResult(normalizedPath, Path.GetFullPath(Environment.ExpandEnvironmentVariables(outputPath)), messages);
+    }
+
+    private async Task ExportManyInternalAsync(IReadOnlyList<VaultExportRequest> requests, VaultExecutionOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+
+        await _service.ExportManyAsync(BuildCli("export"), requests, options);
     }
 
     private async Task<VaultNodeDetails> CopyInternalAsync(string from, string to, VaultExecutionOptions? options)

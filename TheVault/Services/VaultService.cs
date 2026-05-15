@@ -1034,7 +1034,7 @@ public sealed partial class VaultService
         SaveMetadata(ctx.VaultPath, ctx.Metadata);
     }
 
-    private static void ReportProgress(
+    internal static void ReportProgress(
         VaultExecutionOptions? options,
         string status,
         string? currentItem,
