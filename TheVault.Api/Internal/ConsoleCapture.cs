@@ -2,7 +2,7 @@ namespace TheVault.Api.Internal;
 
 internal static class ConsoleCapture
 {
-    private static readonly object SyncRoot = new object();
+    private static readonly SemaphoreSlim SyncRoot = new SemaphoreSlim(1, 1);
 
     public static IReadOnlyList<string> Capture(Action action)
     {
@@ -19,7 +19,8 @@ internal static class ConsoleCapture
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        lock (SyncRoot)
+        SyncRoot.Wait();
+        try
         {
             TextWriter originalOut = Console.Out;
             TextWriter originalError = Console.Error;
@@ -38,6 +39,54 @@ internal static class ConsoleCapture
                 Console.SetOut(originalOut);
                 Console.SetError(originalError);
             }
+        }
+        finally
+        {
+            SyncRoot.Release();
+        }
+    }
+
+    public static async Task<IReadOnlyList<string>> CaptureAsync(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        (bool _, IReadOnlyList<string> messages) = await CaptureAsync(async () =>
+        {
+            await action();
+            return true;
+        });
+
+        return messages;
+    }
+
+    public static async Task<(T Result, IReadOnlyList<string> Messages)> CaptureAsync<T>(Func<Task<T>> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        await SyncRoot.WaitAsync();
+        try
+        {
+            TextWriter originalOut = Console.Out;
+            TextWriter originalError = Console.Error;
+            using StringWriter outWriter = new StringWriter();
+            using StringWriter errorWriter = new StringWriter();
+
+            try
+            {
+                Console.SetOut(outWriter);
+                Console.SetError(errorWriter);
+                T result = await action();
+                return (result, CollectMessages(outWriter, errorWriter));
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Console.SetError(originalError);
+            }
+        }
+        finally
+        {
+            SyncRoot.Release();
         }
     }
 

@@ -1,0 +1,1043 @@
+namespace TheVault.Services;
+
+public sealed partial class VaultService
+{
+    public async Task InitAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        string vaultPath = FullPath(cli.Need("path"));
+        string vaultPassword = cli.Need("pass");
+        string keyPath = FullPath(GetKeyPath(cli, vaultPath));
+        string password = cli.Get("key-pass", vaultPassword) ?? vaultPassword;
+
+        Directory.CreateDirectory(vaultPath);
+        Directory.CreateDirectory(Path.Combine(vaultPath, "objects"));
+        Directory.CreateDirectory(Path.Combine(vaultPath, "keys"));
+        Directory.CreateDirectory(Path.Combine(vaultPath, "journal"));
+        if (File.Exists(Path.Combine(vaultPath, "vault.json")) && !cli.Has("force"))
+        {
+            throw new InvalidOperationException("Vault already exists. Use --force to overwrite metadata and encrypted index.");
+        }
+
+        RSA rsa;
+        if (File.Exists(keyPath))
+        {
+            rsa = await CryptoService.LoadPrivateKeyAsync(keyPath, password, cancellationToken);
+            Console.WriteLine("Loaded existing owner key: " + keyPath);
+        }
+        else
+        {
+            rsa = CryptoService.CreateRsa();
+            await CryptoService.SaveEncryptedPrivateKeyAsync(keyPath, rsa, password, cancellationToken);
+            Console.WriteLine("Created encrypted owner key: " + keyPath);
+            Console.WriteLine("Created public key: " + CryptoService.GetPublicKeySidecarPath(keyPath));
+        }
+
+        using (rsa)
+        {
+            string publicPem = CryptoService.ExportPublicPem(rsa);
+            string ownerId = CryptoService.Sha256Hex(publicPem);
+            VaultMetadata metadata = new VaultMetadata
+            {
+                VaultId = Guid.NewGuid().ToString("N"),
+                Version = CurrentVaultVersion,
+                CreatedUtc = DateTimeOffset.UtcNow.ToString("O"),
+                OwnerId = ownerId,
+                OwnerPublicPem = publicPem,
+                Kdf = CryptoService.NewKdf()
+            };
+
+            VaultIndex vaultIndex = new VaultIndex();
+            vaultIndex.Users[ownerId] = new UserEntry
+            {
+                Id = ownerId,
+                Name = "owner",
+                PublicPem = publicPem
+            };
+
+            vaultIndex.Nodes["/"] = new VfsNode
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Type = "dir",
+                Name = "/",
+                Path = "/",
+                ParentPath = "/",
+                Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [ownerId] = AllRights.ToList() }
+            };
+
+            vaultIndex.Nodes["/root"] = new VfsNode
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Type = "dir",
+                Name = "root",
+                Path = "/root",
+                ParentPath = "/",
+                Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [ownerId] = AllRights.ToList() }
+            };
+
+            await SaveMetadataAsync(vaultPath, metadata, cancellationToken);
+            await SaveIndexAsync(vaultPath, metadata, vaultIndex, vaultPassword, cancellationToken);
+            Console.WriteLine("Initialized vault: " + vaultPath);
+            Console.WriteLine("Owner id: " + ownerId);
+        }
+    }
+
+    public async Task MakeDirectoryAsync(CommandLine cli, VaultExecutionOptions? options = null)
+    {
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(cli.Need("vpath"));
+        OperationProgressTracker tracker = new(options, 2, "steps");
+        tracker.Report("Preparing folder creation", path);
+        CreateDirectoryNode(ctx, path, "mkdir");
+        tracker.Advance("Creating folder", path);
+        await SaveIndexAsync(ctx, cancellationToken);
+        tracker.Advance("Saving index", ctx.VaultPath);
+        Console.WriteLine("Created directory: " + path);
+    }
+
+    public async Task ImportFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
+    {
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        string sourcePath = FullPath(cli.Need("src"));
+        string requestedVpath = VfsPath.Normalize(cli.Need("vpath"));
+        HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
+        if (File.Exists(sourcePath))
+        {
+            string destinationPath = ResolveImportDestination(vaultContext.Index, requestedVpath, sourcePath);
+            OperationProgressTracker tracker = new(options, 3, "steps");
+            tracker.Report("Preparing file import", destinationPath);
+            await ImportRealFileAsync(vaultContext, sourcePath, destinationPath, "import", cancellationToken, orphanCandidates);
+            tracker.Advance("Encrypting and storing file", destinationPath);
+            await SaveIndexAsync(vaultContext, cancellationToken);
+            DeleteUnreferencedObjects(vaultContext.VaultPath, vaultContext.Index, orphanCandidates);
+            tracker.Advance("Saving index", vaultContext.VaultPath);
+            tracker.Advance("Import completed", destinationPath);
+            Console.WriteLine("Imported file: " + sourcePath + " -> " + destinationPath);
+            return;
+        }
+
+        if (!Directory.Exists(sourcePath))
+        {
+            throw new FileNotFoundException("Source file or directory not found.", sourcePath);
+        }
+
+        string directoryDestinationPath = ResolveImportDestination(vaultContext.Index, requestedVpath, sourcePath);
+        (int directories, int files) = await ImportRealDirectoryAsync(vaultContext, sourcePath, directoryDestinationPath, options, orphanCandidates);
+        await SaveIndexAsync(vaultContext, cancellationToken);
+        DeleteUnreferencedObjects(vaultContext.VaultPath, vaultContext.Index, orphanCandidates);
+        long totalUnits = directories + files + 1L;
+        ReportProgress(options, "Saving index", vaultContext.VaultPath, totalUnits, totalUnits, "items");
+        Console.WriteLine("Imported directory: " + sourcePath + " -> " + directoryDestinationPath + " (directories: " + directories + ", files: " + files + ")");
+    }
+
+    public async Task WriteFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
+    {
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(cli.Need("vpath"));
+        string? sourcePath = cli.Get("src");
+        string? text = cli.Get("text");
+        HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
+        OperationProgressTracker tracker = new(options, string.IsNullOrWhiteSpace(sourcePath) ? 2 : 3, "steps");
+        tracker.Report("Preparing file write", path);
+        if (!string.IsNullOrWhiteSpace(sourcePath))
+        {
+            tracker.Advance("Reading source file", sourcePath);
+            await WriteFileFromSourceAsync(vaultContext, path, FullPath(sourcePath), cancellationToken, tracker, orphanCandidates);
+        }
+        else
+        {
+            if (text == null)
+            {
+                throw new ArgumentException("Missing --text or --src.");
+            }
+
+            await WriteFileBytesInternalAsync(vaultContext, path, Encoding.UTF8.GetBytes(text), cancellationToken, tracker, orphanCandidates);
+        }
+        DeleteUnreferencedObjects(vaultContext.VaultPath, vaultContext.Index, orphanCandidates);
+    }
+
+    public async Task WriteFileBytesAsync(CommandLine cli, byte[] content, VaultExecutionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(cli.Need("vpath"));
+        HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
+        OperationProgressTracker tracker = new(options, 2, "steps");
+        tracker.Report("Preparing file write", path);
+        await WriteFileBytesInternalAsync(vaultContext, path, content, cancellationToken, tracker, orphanCandidates);
+        DeleteUnreferencedObjects(vaultContext.VaultPath, vaultContext.Index, orphanCandidates);
+    }
+
+    public async Task<byte[]> ReadFileBytesAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string vpath = VfsPath.Normalize(cli.Need("vpath"));
+        return await ReadVirtualFileAsync(ctx, vpath, cancellationToken);
+    }
+
+    public async Task ExportFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
+    {
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string vpath = VfsPath.Normalize(cli.Need("vpath"));
+        string outputPath = FullPath(cli.Need("out"));
+        OperationProgressTracker tracker = new(options, 2, "steps");
+        tracker.Report("Preparing export", vpath);
+        await ExportVirtualFileToPathAsync(ctx, vpath, outputPath, cancellationToken);
+        tracker.Advance("Decrypting and writing file", vpath);
+        tracker.Advance("Writing output file", outputPath);
+        Console.WriteLine("Exported: " + vpath + " -> " + outputPath);
+    }
+
+    public async Task CopyAsync(CommandLine cli, VaultExecutionOptions? options = null)
+    {
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string sourcePath = VfsPath.Normalize(cli.Need("from"));
+        string destinationPath = VfsPath.Normalize(cli.Need("to"));
+        int nodeCount = GetSubtreeSnapshot(ctx.Index, sourcePath).Count;
+        OperationProgressTracker tracker = new(options, nodeCount + 1, "items");
+        tracker.Report("Preparing copy", sourcePath);
+        HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
+        await CopyNodeAsync(ctx, sourcePath, destinationPath, cancellationToken, tracker, orphanCandidates);
+        AddJournal(ctx, "copy", destinationPath, new
+        {
+            type = "copy",
+            from = sourcePath,
+            to = destinationPath
+        });
+        await SaveIndexAsync(ctx, cancellationToken);
+        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphanCandidates);
+        tracker.Advance("Saving index", ctx.VaultPath);
+        Console.WriteLine("Copied: " + sourcePath + " -> " + destinationPath);
+    }
+
+    public async Task MoveAsync(CommandLine cli, VaultExecutionOptions? options = null)
+    {
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string sourcePath = VfsPath.Normalize(cli.Need("from"));
+        string destinationPath = VfsPath.Normalize(cli.Need("to"));
+        int nodeCount = GetSubtreeSnapshot(ctx.Index, sourcePath).Count;
+        OperationProgressTracker tracker = new(options, nodeCount + 1, "items");
+        tracker.Report("Preparing move", sourcePath);
+        HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
+        await MoveNodeAsync(ctx, sourcePath, destinationPath, cancellationToken, tracker, orphanCandidates);
+        AddJournal(ctx, "move", destinationPath, new
+        {
+            type = "move",
+            from = sourcePath,
+            to = destinationPath
+        });
+        await SaveIndexAsync(ctx, cancellationToken);
+        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphanCandidates);
+        tracker.Advance("Saving index", ctx.VaultPath);
+        Console.WriteLine("Moved: " + sourcePath + " -> " + destinationPath);
+    }
+
+    public async Task DeleteAsync(CommandLine cli, VaultExecutionOptions? options = null)
+    {
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(cli.Need("vpath"));
+        int nodeCount = GetSubtreeSnapshot(ctx.Index, path).Count;
+        OperationProgressTracker tracker = new(options, nodeCount + 1, "items");
+        tracker.Report("Preparing delete", path);
+        HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
+        await DeleteNodeAsync(ctx, path, requireRights: true, cancellationToken, tracker, orphanCandidates);
+        AddJournal(ctx, "delete", path, new
+        {
+            type = "delete",
+            path = path
+        });
+        await SaveIndexAsync(ctx, cancellationToken);
+        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphanCandidates);
+        tracker.Advance("Saving index", ctx.VaultPath);
+        Console.WriteLine("Deleted: " + path);
+    }
+
+    public async Task<bool> CanEnterDirectoryAsync(CommandLine cli, string vpath, CancellationToken cancellationToken = default)
+    {
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(vpath);
+        EnsureDirectory(vaultContext.Index, path);
+        EnsureRight(vaultContext, path, "list");
+        return true;
+    }
+
+    public async Task GrantAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(cli.Need("vpath"));
+        string userPublicKeyPath = FullPath(cli.Need("user-public"));
+        List<string> rights = ParseRights(cli.Get("rights", "read"));
+        string defaultName = Path.GetFileNameWithoutExtension(userPublicKeyPath);
+        string name = cli.Get("name", defaultName) ?? defaultName;
+        if (!File.Exists(userPublicKeyPath))
+        {
+            throw new FileNotFoundException("User public key not found.", userPublicKeyPath);
+        }
+
+        EnsureRight(vaultContext, path, "admin");
+        if (!vaultContext.Index.Nodes.TryGetValue(path, out VfsNode? value))
+        {
+            throw new InvalidOperationException("Virtual path not found: " + path);
+        }
+
+        string publicPem = CryptoService.NormalizePemForHash(await File.ReadAllTextAsync(userPublicKeyPath, Encoding.UTF8, cancellationToken));
+        string userId = CryptoService.Sha256Hex(publicPem);
+        vaultContext.Index.Users[userId] = new UserEntry
+        {
+            Id = userId,
+            Name = name,
+            PublicPem = publicPem
+        };
+
+        if (value.Type == "file")
+        {
+            byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
+            UpsertFileKeySlot(value, userId, publicPem, rights, fileKeyForActor);
+        }
+        else
+        {
+            value.Acl[userId] = rights;
+            PropagateDirectoryGrantToDescendantFiles(vaultContext, value.Path, userId, publicPem);
+        }
+
+        value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        AddJournal(vaultContext, "grant", path, new
+        {
+            type = "grant",
+            path = path,
+            userId,
+            rights
+        });
+        await SaveIndexAsync(vaultContext, cancellationToken);
+        Console.WriteLine("Granted " + string.Join(',', rights) + " on " + path + " to " + userId);
+    }
+
+    public async Task ProtectKeyAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        string path = FullPath(cli.Need("key"));
+        string outputPath = FullPath(cli.Need("out"));
+        string? password = cli.Get("key-pass", cli.Get("pass"));
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            throw new ArgumentException("Missing --pass or --key-pass.");
+        }
+
+        using RSA rsa = CryptoService.ImportPrivatePem(await File.ReadAllTextAsync(path, Encoding.UTF8, cancellationToken));
+        await CryptoService.SaveEncryptedPrivateKeyAsync(outputPath, rsa, password, cancellationToken);
+        Console.WriteLine("Protected key written: " + outputPath);
+        Console.WriteLine("Public key written: " + CryptoService.GetPublicKeySidecarPath(outputPath));
+    }
+
+    public async Task KeyGenAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        string keyPath = FullPath(cli.Need("key"));
+        string? password = cli.Get("key-pass", cli.Get("pass"));
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            throw new ArgumentException("Missing --pass or --key-pass.");
+        }
+
+        if (!int.TryParse(cli.Get("bits", "3072"), out int bits) || bits < 2048)
+        {
+            throw new ArgumentException("--bits must be an integer >= 2048.");
+        }
+
+        using RSA rsa = CryptoService.CreateRsa(bits);
+        await CryptoService.SaveEncryptedPrivateKeyAsync(keyPath, rsa, password, cancellationToken);
+        Console.WriteLine("Created encrypted key: " + keyPath);
+        Console.WriteLine("Created public key: " + CryptoService.GetPublicKeySidecarPath(keyPath));
+        Console.WriteLine("Key id: " + CryptoService.Sha256Hex(CryptoService.ExportPublicPem(rsa)));
+    }
+
+    public async Task ExportPublicKeyAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        string? password = cli.Get("key-pass", cli.Get("pass"));
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            throw new ArgumentException("Missing --pass or --key-pass.");
+        }
+
+        string keyPath = FullPath(cli.Need("key"));
+        string outputPath = FullPath(cli.Get("out", CryptoService.GetPublicKeySidecarPath(keyPath)));
+        using RSA rsa = await CryptoService.LoadPrivateKeyAsync(keyPath, password, cancellationToken);
+        string publicPem = CryptoService.ExportPublicPem(rsa);
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? throw new InvalidOperationException("Unable to determine public key output directory."));
+        await File.WriteAllTextAsync(outputPath, publicPem, Encoding.UTF8, cancellationToken);
+        Console.WriteLine("Public key written: " + outputPath);
+        Console.WriteLine("Key id: " + CryptoService.Sha256Hex(publicPem));
+    }
+
+    public async Task<VaultSessionInfo> GetSessionInfoAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        UserEntry? value;
+        string actorName = ((vaultContext.Index.Users.TryGetValue(vaultContext.ActorId, out value) && !string.IsNullOrWhiteSpace(value.Name)) ? value.Name : Path.GetFileNameWithoutExtension(GetKeyPath(cli, vaultContext.VaultPath)));
+        return new VaultSessionInfo(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)));
+    }
+
+    public async Task<VaultOverview> GetOverviewAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        string actorName = ResolveUserName(vaultContext.Index, vaultContext.Metadata, vaultContext.ActorId);
+        return new VaultOverview(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)), vaultContext.Metadata.Format, vaultContext.Metadata.Version, DescribeContentCompression(vaultContext.Metadata), vaultContext.Metadata.VaultId, vaultContext.Metadata.CreatedUtc, vaultContext.Index.Nodes.Count, vaultContext.Index.Users.Count, vaultContext.Index.Journal.Count);
+    }
+
+    public async Task<string> GetPreferredStartDirectoryAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        if (ctx.Index.Nodes.ContainsKey("/root") && HasRight(ctx, "/root", "list"))
+        {
+            return "/root";
+        }
+
+        return (from n in ctx.Index.Nodes.Values
+                where n.Type == "dir"
+                orderby n.Path.Count((char ch) => ch == '/')
+                select n).ThenBy((VfsNode n) => n.Path, StringComparer.Ordinal).FirstOrDefault((VfsNode n) => HasRight(ctx, n.Path, "list"))?.Path ?? throw new UnauthorizedAccessException("No accessible directory was found for the current key.");
+    }
+
+    public async Task<VaultDirectoryView> BrowseDirectoryAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(cli.Get("vpath", "/"));
+        EnsureDirectory(ctx.Index, path);
+        EnsureRight(ctx, path, "list");
+        List<VaultEntryView> entries = (from n in (from n in ctx.Index.Nodes.Values
+                                                   where n.Path != "/" && string.Equals(n.ParentPath, path, StringComparison.Ordinal)
+                                                   orderby n.Type == "dir" descending
+                                                   select n).ThenBy((VfsNode n) => n.Name, StringComparer.OrdinalIgnoreCase)
+                                        select new VaultEntryView(n.Path, n.Name, n.Type, n.Size, n.ModifiedUtc, n.Type == "file" && HasRight(ctx, n.Path, "read"), n.Type == "file" && HasRight(ctx, n.Path, "write"), n.Type == "dir" && HasRight(ctx, n.Path, "list"), HasRight(ctx, n.Path, "admin"), HasRight(ctx, n.Path, "delete"))).ToList();
+        return new VaultDirectoryView(path, entries, HasRight(ctx, path, "create"), HasRight(ctx, path, "admin"), HasRight(ctx, path, "delete"));
+    }
+
+    public async Task<VaultNodeDetails> GetNodeDetailsAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(cli.Need("vpath"));
+        if (!vaultContext.Index.Nodes.TryGetValue(path, out VfsNode? value))
+        {
+            throw new InvalidOperationException("Virtual path not found: " + path);
+        }
+
+        List<VaultPermissionView> directPermissions = BuildDirectPermissionViews(vaultContext.Index, vaultContext.Metadata, value);
+        List<VaultPermissionView> inheritedPermissions = BuildInheritedPermissionViews(vaultContext.Index, vaultContext.Metadata, path);
+        return new VaultNodeDetails(value.Path, value.Name, value.Type, value.ParentPath, value.Size, value.CreatedUtc, value.ModifiedUtc, directPermissions, inheritedPermissions, (value.Type == "file") ? HasRight(vaultContext, path, "read") : HasRight(vaultContext, path, "list"), (value.Type == "file") ? HasRight(vaultContext, path, "write") : HasRight(vaultContext, path, "create"), value.Type == "dir" && HasRight(vaultContext, path, "list"), HasRight(vaultContext, path, "admin"), HasRight(vaultContext, path, "delete"));
+    }
+
+    public async Task<List<VaultUserView>> GetUsersViewAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
+        return (from u in vaultContext.Index.Users.Values.OrderBy((UserEntry u) => u.Name, StringComparer.OrdinalIgnoreCase)
+                select new VaultUserView(u.Id, u.Name)).ToList();
+    }
+
+    public async Task<VaultFileContent> ReadFileContentAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string vpath = VfsPath.Normalize(cli.Need("vpath"));
+        byte[] bytes = await ReadVirtualFileAsync(ctx, vpath, cancellationToken);
+        try
+        {
+            string displayText = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes);
+            return new VaultFileContent(IsText: true, displayText, bytes.LongLength);
+        }
+        catch (DecoderFallbackException)
+        {
+            return new VaultFileContent(IsText: false, "Binary file preview is not available. Use Export to save the decrypted file.", bytes.LongLength);
+        }
+    }
+
+    private async Task<VaultContext> LoadContextAsync(CommandLine cli, CancellationToken cancellationToken)
+    {
+        string vaultPath = FullPath(cli.Need("path"));
+        string vaultPassword = cli.Need("pass");
+        string keyPath = FullPath(GetKeyPath(cli, vaultPath));
+        string password = cli.Get("key-pass", vaultPassword) ?? vaultPassword;
+        VaultMetadata metadata = await LoadMetadataAsync(vaultPath, cancellationToken);
+        VaultIndex vaultIndex = await LoadIndexAsync(vaultPath, metadata, vaultPassword, cancellationToken);
+        RSA rsa = await CryptoService.LoadPrivateKeyAsync(keyPath, password, cancellationToken);
+        string publicPem = CryptoService.ExportPublicPem(rsa);
+        string actorId = CryptoService.Sha256Hex(publicPem);
+        if (!vaultIndex.Users.ContainsKey(actorId))
+        {
+            vaultIndex.Users[actorId] = new UserEntry
+            {
+                Id = actorId,
+                Name = Path.GetFileNameWithoutExtension(keyPath),
+                PublicPem = publicPem
+            };
+        }
+
+        return new VaultContext(vaultPath, metadata, vaultIndex, rsa, actorId, vaultPassword);
+    }
+
+    private static async Task<VaultMetadata> LoadMetadataAsync(string vaultPath, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(vaultPath, "vault.json");
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("vault.json not found. Run init first.", path);
+        }
+
+        VaultMetadata metadata = await ReadJsonFileAsync<VaultMetadata>(path, cancellationToken) ?? throw new InvalidDataException("Invalid vault metadata.");
+        if (!string.Equals(metadata.Format, "TheVault", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Unsupported vault format.");
+        }
+
+        if (metadata.Version is < 1 or > CurrentVaultVersion)
+        {
+            throw new InvalidDataException($"Unsupported vault version: {metadata.Version}");
+        }
+
+        return metadata;
+    }
+
+    private static async Task SaveMetadataAsync(string vaultPath, VaultMetadata metadata, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(vaultPath);
+        await WriteJsonFileAsync(Path.Combine(vaultPath, "vault.json"), metadata, cancellationToken);
+    }
+
+    private static async Task<VaultIndex> LoadIndexAsync(string vaultPath, VaultMetadata metadata, string pass, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(vaultPath, metadata.IndexFile);
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("Encrypted index not found.", path);
+        }
+
+        EncryptedPacket packet = await ReadJsonFileAsync<EncryptedPacket>(path, cancellationToken) ?? throw new InvalidDataException("Invalid encrypted index packet.");
+        byte[] key = CryptoService.DeriveKey(pass, metadata.Kdf);
+        byte[] aad = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
+        VaultIndex? index = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptAesGcm(key, packet, aad), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
+        index.Nodes = new Dictionary<string, VfsNode>(index.Nodes, StringComparer.Ordinal);
+        index.Users = new Dictionary<string, UserEntry>(index.Users, StringComparer.OrdinalIgnoreCase);
+        return index;
+    }
+
+    private static Task SaveIndexAsync(VaultContext ctx, CancellationToken cancellationToken)
+    {
+        return SaveIndexAsync(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultPassword, cancellationToken);
+    }
+
+    private static async Task SaveIndexAsync(string vaultPath, VaultMetadata metadata, VaultIndex index, string pass, CancellationToken cancellationToken)
+    {
+        byte[] key = CryptoService.DeriveKey(pass, metadata.Kdf);
+        byte[] aad = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
+        byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(index, JsonOptions.Pretty);
+        EncryptedPacket packet = CryptoService.EncryptAesGcm(key, plaintext, aad);
+        await WriteJsonFileAsync(Path.Combine(vaultPath, metadata.IndexFile), packet, cancellationToken);
+    }
+
+    private static Task SaveLegacyObjectAsync(string vaultPath, string objectName, EncryptedPacket packet, CancellationToken cancellationToken)
+    {
+        return WriteJsonFileAsync(GetObjectFilePath(vaultPath, objectName), packet, cancellationToken);
+    }
+
+    private static async Task<EncryptedPacket> LoadLegacyObjectAsync(string vaultPath, string objectName, CancellationToken cancellationToken)
+    {
+        string path = GetObjectFilePath(vaultPath, objectName);
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("Encrypted object not found.", path);
+        }
+
+        return await ReadJsonFileAsync<EncryptedPacket>(path, cancellationToken) ?? throw new InvalidDataException("Invalid encrypted object packet.");
+    }
+
+    private static async Task ImportRealFileAsync(VaultContext ctx, string sourcePath, string destinationPath, string? journalType, CancellationToken cancellationToken, ISet<string>? orphanCandidates = null)
+    {
+        if (!File.Exists(sourcePath))
+        {
+            throw new FileNotFoundException("Source file not found.", sourcePath);
+        }
+
+        EnsureDestinationAvailable(ctx, destinationPath);
+        await CreateEncryptedFileFromFileAsync(ctx, sourcePath, destinationPath, journalType, cancellationToken, orphanCandidates);
+    }
+
+    private static async Task<(int Directories, int Files)> ImportRealDirectoryAsync(VaultContext ctx, string sourceDirectoryPath, string destinationPath, VaultExecutionOptions? options = null, ISet<string>? orphanCandidates = null)
+    {
+        CancellationToken cancellationToken = GetCancellationToken(options);
+        int directoryCount = checked((int)Directory.EnumerateDirectories(sourceDirectoryPath, "*", SearchOption.AllDirectories).LongCount() + 1);
+        int fileCount = checked((int)Directory.EnumerateFiles(sourceDirectoryPath, "*", SearchOption.AllDirectories).LongCount());
+        OperationProgressTracker tracker = new(options, directoryCount + fileCount + 1, "items");
+        tracker.Report("Preparing directory import", destinationPath);
+        CreateDirectoryNode(ctx, destinationPath, null);
+        tracker.Advance("Creating folder", destinationPath);
+
+        async Task WalkAsync(string currentSourceDirectory, string currentDestinationDirectory)
+        {
+            foreach (string childDirectory in Directory.EnumerateDirectories(currentSourceDirectory).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string directoryName = Path.GetFileName(childDirectory);
+                string childDestinationPath = VfsPath.Normalize(currentDestinationDirectory + "/" + directoryName);
+                CreateDirectoryNode(ctx, childDestinationPath, null);
+                tracker.Advance("Creating folder", childDestinationPath);
+                await WalkAsync(childDirectory, childDestinationPath);
+            }
+
+            foreach (string childFile in Directory.EnumerateFiles(currentSourceDirectory).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string fileDestinationPath = VfsPath.Normalize(currentDestinationDirectory + "/" + Path.GetFileName(childFile));
+                await ImportRealFileAsync(ctx, childFile, fileDestinationPath, null, cancellationToken, orphanCandidates);
+                tracker.Advance("Importing file", fileDestinationPath);
+            }
+        }
+
+        await WalkAsync(sourceDirectoryPath, destinationPath);
+
+        AddJournal(ctx, "import", destinationPath, new
+        {
+            type = "import-dir",
+            source = sourceDirectoryPath,
+            path = destinationPath,
+            directories = directoryCount,
+            files = fileCount
+        });
+        return (directoryCount, fileCount);
+    }
+
+    private static async Task CreateEncryptedFileFromFileAsync(VaultContext ctx, string sourcePath, string vpath, string? journalType, CancellationToken cancellationToken, ISet<string>? orphanCandidates = null)
+    {
+        byte[] fileKey = CryptoService.RandomBytes(32);
+        string objectName = NewObjectName();
+        string bindingId = VaultObjectStorageService.CreateBindingId();
+        string objectPath = GetObjectFilePath(ctx.VaultPath, objectName);
+        await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, objectPath, bindingId, vpath, fileKey, cancellationToken);
+        await PromoteVaultVersionForObjectStorageAsync(ctx, cancellationToken);
+        VfsNode value = BuildModernFileNode(ctx, vpath, new FileInfo(sourcePath).Length, objectName, bindingId, fileKey);
+        ctx.Index.Nodes[vpath] = value;
+        if (!string.IsNullOrWhiteSpace(journalType))
+        {
+            AddJournal(ctx, journalType, vpath, new
+            {
+                type = journalType,
+                path = vpath,
+                objectName,
+                size = value.Size
+            });
+        }
+    }
+
+    private static async Task CreateEncryptedFileFromBytesAsync(VaultContext ctx, string vpath, byte[] data, string? journalType, CancellationToken cancellationToken)
+    {
+        byte[] fileKey = CryptoService.RandomBytes(32);
+        string objectName = NewObjectName();
+        string bindingId = VaultObjectStorageService.CreateBindingId();
+        await VaultObjectStorageService.WriteObjectFromBytesAsync(data, GetObjectFilePath(ctx.VaultPath, objectName), bindingId, vpath, fileKey, cancellationToken);
+        await PromoteVaultVersionForObjectStorageAsync(ctx, cancellationToken);
+        VfsNode value = BuildModernFileNode(ctx, vpath, data.LongLength, objectName, bindingId, fileKey);
+        ctx.Index.Nodes[vpath] = value;
+        if (!string.IsNullOrWhiteSpace(journalType))
+        {
+            AddJournal(ctx, journalType, vpath, new
+            {
+                type = journalType,
+                path = vpath,
+                objectName,
+                size = data.LongLength
+            });
+        }
+    }
+
+    private static async Task WriteFileFromSourceAsync(VaultContext vaultContext, string path, string sourcePath, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
+    {
+        if (!File.Exists(sourcePath))
+        {
+            throw new FileNotFoundException("Source file not found.", sourcePath);
+        }
+
+        if (!vaultContext.Index.Nodes.TryGetValue(path, out VfsNode? value))
+        {
+            string parentPath = VfsPath.ParentOf(path);
+            EnsureDirectory(vaultContext.Index, parentPath);
+            EnsureRight(vaultContext, parentPath, "create");
+            await CreateEncryptedFileFromFileAsync(vaultContext, sourcePath, path, "write-create", cancellationToken, orphanCandidates);
+            tracker?.Advance("Encrypting and storing file", path);
+            await SaveIndexAsync(vaultContext, cancellationToken);
+            tracker?.Advance("Saving index", vaultContext.VaultPath);
+            Console.WriteLine("Created file: " + path);
+            return;
+        }
+
+        if (value.Type != "file")
+        {
+            throw new InvalidOperationException("Virtual path is not a file: " + path);
+        }
+
+        EnsureRight(vaultContext, path, "write");
+        string? oldObjectName = value.ObjectName;
+        byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
+        string objectName = NewObjectName();
+        string bindingId = VaultObjectStorageService.CreateBindingId();
+        await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, GetObjectFilePath(vaultContext.VaultPath, objectName), bindingId, path, fileKeyForActor, cancellationToken);
+        value.ObjectName = objectName;
+        value.ObjectBindingId = bindingId;
+        value.Size = new FileInfo(sourcePath).Length;
+        value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        await PromoteVaultVersionForObjectStorageAsync(vaultContext, cancellationToken);
+        tracker?.Advance("Encrypting and storing file", path);
+        AddJournal(vaultContext, "write", path, new
+        {
+            type = "write",
+            path,
+            objectName,
+            size = value.Size
+        });
+        await SaveIndexAsync(vaultContext, cancellationToken);
+        TrackOrphanCandidate(orphanCandidates, oldObjectName);
+        tracker?.Advance("Saving index", vaultContext.VaultPath);
+        Console.WriteLine("Written: " + path);
+    }
+
+    private static async Task WriteFileBytesInternalAsync(VaultContext vaultContext, string path, byte[] content, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
+    {
+        if (!vaultContext.Index.Nodes.TryGetValue(path, out VfsNode? value))
+        {
+            string parentPath = VfsPath.ParentOf(path);
+            EnsureDirectory(vaultContext.Index, parentPath);
+            EnsureRight(vaultContext, parentPath, "create");
+            await CreateEncryptedFileFromBytesAsync(vaultContext, path, content, "write-create", cancellationToken);
+            tracker?.Advance("Encrypting and storing file", path);
+            await SaveIndexAsync(vaultContext, cancellationToken);
+            tracker?.Advance("Saving index", vaultContext.VaultPath);
+            Console.WriteLine("Created file: " + path);
+            return;
+        }
+
+        if (value.Type != "file")
+        {
+            throw new InvalidOperationException("Virtual path is not a file: " + path);
+        }
+
+        EnsureRight(vaultContext, path, "write");
+        string? oldObjectName = value.ObjectName;
+        byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
+        string objectName = NewObjectName();
+        string bindingId = VaultObjectStorageService.CreateBindingId();
+        await VaultObjectStorageService.WriteObjectFromBytesAsync(content, GetObjectFilePath(vaultContext.VaultPath, objectName), bindingId, path, fileKeyForActor, cancellationToken);
+        value.ObjectName = objectName;
+        value.ObjectBindingId = bindingId;
+        value.Size = content.LongLength;
+        value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        await PromoteVaultVersionForObjectStorageAsync(vaultContext, cancellationToken);
+        tracker?.Advance("Encrypting and storing file", path);
+        AddJournal(vaultContext, "write", path, new
+        {
+            type = "write",
+            path,
+            objectName,
+            size = content.LongLength
+        });
+        await SaveIndexAsync(vaultContext, cancellationToken);
+        TrackOrphanCandidate(orphanCandidates, oldObjectName);
+        tracker?.Advance("Saving index", vaultContext.VaultPath);
+        Console.WriteLine("Written: " + path);
+    }
+
+    private static async Task CopyNodeAsync(VaultContext ctx, string sourcePath, string destinationPath, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
+    {
+        VfsNode existingNode = GetExistingNode(ctx.Index, sourcePath);
+        EnsurePathMutationAllowed(sourcePath, destinationPath, "copy");
+        EnsureDestinationAvailable(ctx, destinationPath);
+        if (existingNode.Type == "file")
+        {
+            await CopyFileNodeAsync(ctx, existingNode, destinationPath, cancellationToken, orphanCandidates);
+            tracker?.Advance("Copying file", destinationPath);
+            return;
+        }
+
+        EnsureRight(ctx, sourcePath, "list");
+        await CopyDirectoryNodeAsync(ctx, sourcePath, destinationPath, cancellationToken, tracker, orphanCandidates);
+    }
+
+    private static async Task MoveNodeAsync(VaultContext ctx, string sourcePath, string destinationPath, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
+    {
+        VfsNode existingNode = GetExistingNode(ctx.Index, sourcePath);
+        EnsurePathMutationAllowed(sourcePath, destinationPath, "move");
+        if (VfsPath.IsChildOf(destinationPath, sourcePath))
+        {
+            throw new InvalidOperationException("A directory cannot be moved into one of its descendants.");
+        }
+
+        EnsureDestinationAvailable(ctx, destinationPath);
+        EnsureRight(ctx, sourcePath, "delete");
+        if (existingNode.Type == "file")
+        {
+            await EnsureModernObjectBindingAsync(ctx, existingNode, cancellationToken, orphanCandidates);
+            ctx.Index.Nodes.Remove(sourcePath);
+            ApplyMovedPath(existingNode, destinationPath);
+            ctx.Index.Nodes[destinationPath] = existingNode;
+            tracker?.Advance("Moving file", destinationPath);
+            return;
+        }
+
+        EnsureRight(ctx, sourcePath, "list");
+        foreach (VfsNode fileNode in GetSubtreeSnapshot(ctx.Index, sourcePath).Where(node => node.Type == "file"))
+        {
+            await EnsureModernObjectBindingAsync(ctx, fileNode, cancellationToken, orphanCandidates);
+        }
+
+        List<(VfsNode Node, string OriginalPath, string NewPath)> movedNodes = GetSubtreeSnapshot(ctx.Index, sourcePath)
+            .Select(node => (Node: node, OriginalPath: node.Path, NewPath: RebasePath(node.Path, sourcePath, destinationPath)))
+            .ToList();
+
+        foreach ((VfsNode node, string originalPath, _) in movedNodes.OrderByDescending(item => PathDepth(item.OriginalPath)))
+        {
+            ctx.Index.Nodes.Remove(originalPath);
+        }
+
+        foreach ((VfsNode node, _, string newPath) in movedNodes.OrderBy(item => PathDepth(item.NewPath)))
+        {
+            ApplyMovedPath(node, newPath);
+            ctx.Index.Nodes[newPath] = node;
+            tracker?.Advance(node.Type == "dir" ? "Moving folder" : "Moving file", newPath);
+        }
+    }
+
+    private static Task DeleteNodeAsync(VaultContext ctx, string path, bool requireRights, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
+    {
+        VfsNode existingNode = GetExistingNode(ctx.Index, path);
+        if (path == "/")
+        {
+            throw new InvalidOperationException("The virtual root cannot be deleted.");
+        }
+
+        if (requireRights)
+        {
+            EnsureRight(ctx, path, "delete");
+            if (existingNode.Type == "dir")
+            {
+                EnsureRight(ctx, path, "list");
+            }
+        }
+
+        foreach (VfsNode item in (from n in GetSubtreeSnapshot(ctx.Index, path)
+                                  orderby PathDepth(n.Path) descending
+                                  select n).ThenByDescending((VfsNode n) => n.Path, StringComparer.Ordinal).ToList())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            TrackOrphanCandidate(orphanCandidates, item.ObjectName);
+            ctx.Index.Nodes.Remove(item.Path);
+            tracker?.Advance("Deleting item", item.Path);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static async Task CopyDirectoryNodeAsync(VaultContext ctx, string sourcePath, string destinationPath, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
+    {
+        foreach (VfsNode item in GetSubtreeSnapshot(ctx.Index, sourcePath))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string path = RebasePath(item.Path, sourcePath, destinationPath);
+            if (item.Type == "dir")
+            {
+                EnsureRight(ctx, item.Path, "list");
+                ctx.Index.Nodes[path] = CloneDirectoryNode(item, path);
+                tracker?.Advance("Copying folder", path);
+            }
+            else
+            {
+                await CopyFileNodeAsync(ctx, item, path, cancellationToken, orphanCandidates);
+                tracker?.Advance("Copying file", path);
+            }
+        }
+    }
+
+    private static async Task CopyFileNodeAsync(VaultContext ctx, VfsNode sourceNode, string destinationPath, CancellationToken cancellationToken, ISet<string>? orphanCandidates = null)
+    {
+        EnsureRight(ctx, sourceNode.Path, "read");
+        await EnsureModernObjectBindingAsync(ctx, sourceNode, cancellationToken, orphanCandidates);
+        ctx.Index.Nodes[destinationPath] = CloneFileReferenceNode(sourceNode, destinationPath);
+    }
+
+    private static async Task<byte[]> ReadVirtualFileAsync(VaultContext ctx, string vpath, CancellationToken cancellationToken)
+    {
+        if (!ctx.Index.Nodes.TryGetValue(vpath, out VfsNode? value))
+        {
+            throw new InvalidOperationException("Virtual file not found: " + vpath);
+        }
+
+        if (value.Type != "file")
+        {
+            throw new InvalidOperationException("Virtual path is not a file: " + vpath);
+        }
+
+        EnsureRight(ctx, vpath, "read");
+        byte[] fileKeyForActor = GetFileKeyForActor(ctx, value);
+        string objectName = value.ObjectName ?? throw new InvalidDataException("File object missing.");
+        if (!string.IsNullOrWhiteSpace(value.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
+        {
+            return await VaultObjectStorageService.ReadObjectBytesAsync(GetObjectFilePath(ctx.VaultPath, objectName), value.ObjectBindingId, fileKeyForActor, cancellationToken);
+        }
+
+        EncryptedPacket encryptedPacket = await LoadLegacyObjectAsync(ctx.VaultPath, objectName, cancellationToken);
+        return VaultCompressionService.ReadDecryptedFilePacket(fileKeyForActor, vpath, encryptedPacket);
+    }
+
+    private static async Task ExportVirtualFileToPathAsync(VaultContext ctx, string vpath, string outputPath, CancellationToken cancellationToken)
+    {
+        if (!ctx.Index.Nodes.TryGetValue(vpath, out VfsNode? value))
+        {
+            throw new InvalidOperationException("Virtual file not found: " + vpath);
+        }
+
+        if (value.Type != "file")
+        {
+            throw new InvalidOperationException("Virtual path is not a file: " + vpath);
+        }
+
+        EnsureRight(ctx, vpath, "read");
+        byte[] fileKeyForActor = GetFileKeyForActor(ctx, value);
+        string objectName = value.ObjectName ?? throw new InvalidDataException("File object missing.");
+        if (!string.IsNullOrWhiteSpace(value.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
+        {
+            await VaultObjectStorageService.ReadObjectToFileAsync(GetObjectFilePath(ctx.VaultPath, objectName), outputPath, value.ObjectBindingId, fileKeyForActor, cancellationToken);
+            return;
+        }
+
+        byte[] bytes = await ReadVirtualFileAsync(ctx, vpath, cancellationToken);
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? throw new InvalidOperationException("Unable to determine export directory."));
+        await File.WriteAllBytesAsync(outputPath, bytes, cancellationToken);
+    }
+
+    private static async Task EnsureModernObjectBindingAsync(VaultContext ctx, VfsNode node, CancellationToken cancellationToken, ISet<string>? orphanCandidates = null)
+    {
+        if (node.Type != "file")
+        {
+            return;
+        }
+
+        string? currentObjectName = node.ObjectName;
+        if (!string.IsNullOrWhiteSpace(node.ObjectBindingId) && !string.IsNullOrWhiteSpace(currentObjectName) && !VaultObjectStorageService.IsLegacyObjectName(currentObjectName))
+        {
+            return;
+        }
+
+        byte[] fileContent = await ReadVirtualFileAsync(ctx, node.Path, cancellationToken);
+        byte[] fileKeyForActor = GetFileKeyForActor(ctx, node);
+        string newObjectName = NewObjectName();
+        string newBindingId = VaultObjectStorageService.CreateBindingId();
+        await VaultObjectStorageService.WriteObjectFromBytesAsync(fileContent, GetObjectFilePath(ctx.VaultPath, newObjectName), newBindingId, node.Path, fileKeyForActor, cancellationToken);
+        TrackOrphanCandidate(orphanCandidates, currentObjectName);
+        node.ObjectName = newObjectName;
+        node.ObjectBindingId = newBindingId;
+        node.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        await PromoteVaultVersionForObjectStorageAsync(ctx, cancellationToken);
+    }
+
+    private static VfsNode BuildModernFileNode(VaultContext ctx, string vpath, long size, string objectName, string objectBindingId, byte[] fileKey)
+    {
+        return new VfsNode
+        {
+            Type = "file",
+            Name = VfsPath.NameOf(vpath),
+            Path = vpath,
+            ParentPath = VfsPath.ParentOf(vpath),
+            ObjectName = objectName,
+            ObjectBindingId = objectBindingId,
+            Size = size,
+            KeySlots = BuildInitialFileKeySlots(ctx, vpath, fileKey)
+        };
+    }
+
+    private static VfsNode CloneFileReferenceNode(VfsNode sourceNode, string destinationPath)
+    {
+        return new VfsNode
+        {
+            Type = "file",
+            Name = VfsPath.NameOf(destinationPath),
+            Path = destinationPath,
+            ParentPath = VfsPath.ParentOf(destinationPath),
+            ObjectName = sourceNode.ObjectName,
+            ObjectBindingId = sourceNode.ObjectBindingId,
+            Size = sourceNode.Size,
+            KeySlots = CloneKeySlots(sourceNode.KeySlots)
+        };
+    }
+
+    private static void ApplyMovedPath(VfsNode node, string destinationPath)
+    {
+        node.Path = destinationPath;
+        node.Name = VfsPath.NameOf(destinationPath);
+        node.ParentPath = VfsPath.ParentOf(destinationPath);
+        node.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+    }
+
+    private static void TrackOrphanCandidate(ISet<string>? orphanCandidates, string? objectName)
+    {
+        if (orphanCandidates is not null && !string.IsNullOrWhiteSpace(objectName))
+        {
+            orphanCandidates.Add(objectName);
+        }
+    }
+
+    private static void DeleteUnreferencedObjects(string vaultPath, VaultIndex index, IEnumerable<string> objectNames)
+    {
+        HashSet<string> referencedObjects = index.Nodes.Values
+            .Where(node => node.Type == "file" && !string.IsNullOrWhiteSpace(node.ObjectName))
+            .Select(node => node.ObjectName!)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (string objectName in objectNames.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.Ordinal))
+        {
+            if (!referencedObjects.Contains(objectName))
+            {
+                DeleteObjectIfPresent(vaultPath, objectName);
+            }
+        }
+    }
+
+    private static string GetObjectFilePath(string vaultPath, string objectName)
+    {
+        return Path.Combine(vaultPath, "objects", objectName);
+    }
+
+    private static async Task PromoteVaultVersionForObjectStorageAsync(VaultContext ctx, CancellationToken cancellationToken)
+    {
+        if (ctx.Metadata.Version >= CurrentVaultVersion)
+        {
+            return;
+        }
+
+        ctx.Metadata.Version = CurrentVaultVersion;
+        await SaveMetadataAsync(ctx.VaultPath, ctx.Metadata, cancellationToken);
+    }
+
+    private static async Task<T?> ReadJsonFileAsync<T>(string path, CancellationToken cancellationToken)
+    {
+        await using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions.Pretty, cancellationToken);
+    }
+
+    private static async Task WriteJsonFileAsync<T>(string path, T value, CancellationToken cancellationToken)
+    {
+        string? directoryPath = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(directoryPath))
+        {
+            Directory.CreateDirectory(directoryPath);
+        }
+
+        await using FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
+        await JsonSerializer.SerializeAsync(stream, value, JsonOptions.Pretty, cancellationToken);
+        await stream.FlushAsync(cancellationToken);
+    }
+
+    private static CancellationToken GetCancellationToken(VaultExecutionOptions? options)
+    {
+        return options?.CancellationToken ?? CancellationToken.None;
+    }
+}

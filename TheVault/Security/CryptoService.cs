@@ -2,7 +2,7 @@
 // TheVault.CommandLine
 namespace TheVault.Security;
 
-public static class CryptoService
+public static partial class CryptoService
 {
     public const int AesKeyBytes = 32;
 
@@ -42,38 +42,53 @@ public static class CryptoService
 
     public static EncryptedPacket EncryptAesGcm(byte[] key, byte[] plaintext, byte[]? aad = null)
     {
-        if (key.Length != 32)
-        {
-            throw new ArgumentException("AES key must be 32 bytes.");
-        }
-        byte[] array = RandomBytes(12);
-        byte[] array2 = new byte[plaintext.Length];
-        byte[] array3 = new byte[16];
-        using AesGcm aesGcm = new AesGcm(key, 16);
-        aesGcm.Encrypt(array, plaintext, array2, array3, aad);
+        EncryptedBuffer encrypted = EncryptAesGcmRaw(key, plaintext, aad);
         return new EncryptedPacket
         {
             Algorithm = "AES-256-GCM",
-            NonceBase64 = Convert.ToBase64String(array),
-            TagBase64 = Convert.ToBase64String(array3),
-            CipherBase64 = Convert.ToBase64String(array2),
+            NonceBase64 = Convert.ToBase64String(encrypted.Nonce),
+            TagBase64 = Convert.ToBase64String(encrypted.Tag),
+            CipherBase64 = Convert.ToBase64String(encrypted.Ciphertext),
             AadBase64 = ((aad == null) ? null : Convert.ToBase64String(aad))
         };
     }
 
     public static byte[] DecryptAesGcm(byte[] key, EncryptedPacket packet, byte[]? aad = null)
     {
+        return DecryptAesGcmRaw(
+            key,
+            Convert.FromBase64String(packet.NonceBase64),
+            Convert.FromBase64String(packet.CipherBase64),
+            Convert.FromBase64String(packet.TagBase64),
+            aad);
+    }
+
+    public static EncryptedBuffer EncryptAesGcmRaw(byte[] key, byte[] plaintext, byte[]? aad = null)
+    {
         if (key.Length != 32)
         {
             throw new ArgumentException("AES key must be 32 bytes.");
         }
-        byte[] nonce = Convert.FromBase64String(packet.NonceBase64);
-        byte[] tag = Convert.FromBase64String(packet.TagBase64);
-        byte[] array = Convert.FromBase64String(packet.CipherBase64);
-        byte[] array2 = new byte[array.Length];
+
+        byte[] nonce = RandomBytes(12);
+        byte[] ciphertext = new byte[plaintext.Length];
+        byte[] tag = new byte[16];
         using AesGcm aesGcm = new AesGcm(key, 16);
-        aesGcm.Decrypt(nonce, array, tag, array2, aad);
-        return array2;
+        aesGcm.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+        return new EncryptedBuffer(nonce, ciphertext, tag);
+    }
+
+    public static byte[] DecryptAesGcmRaw(byte[] key, byte[] nonce, byte[] ciphertext, byte[] tag, byte[]? aad = null)
+    {
+        if (key.Length != 32)
+        {
+            throw new ArgumentException("AES key must be 32 bytes.");
+        }
+
+        byte[] plaintext = new byte[ciphertext.Length];
+        using AesGcm aesGcm = new AesGcm(key, 16);
+        aesGcm.Decrypt(nonce, ciphertext, tag, plaintext, aad);
+        return plaintext;
     }
 
     public static string Sha256Hex(string text)
@@ -185,4 +200,6 @@ public static class CryptoService
         byte[] signature = Convert.FromBase64String(signatureBase64);
         return rSA.VerifyData(bytes, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
     }
+
+    public readonly record struct EncryptedBuffer(byte[] Nonce, byte[] Ciphertext, byte[] Tag);
 }

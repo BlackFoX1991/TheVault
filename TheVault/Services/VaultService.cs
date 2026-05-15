@@ -2,79 +2,14 @@
 // TheVault.CommandLine
 namespace TheVault.Services;
 
-public sealed class VaultService
+public sealed partial class VaultService
 {
+    private const int CurrentVaultVersion = 3;
     private static readonly string[] AllRights = new string[7] { "read", "write", "create", "delete", "list", "admin", "owner" };
 
     public void Init(CommandLine cli)
     {
-        string text = FullPath(cli.Need("path"));
-        string text2 = cli.Need("pass");
-        string text3 = FullPath(GetKeyPath(cli, text));
-        string password = cli.Get("key-pass", text2) ?? text2;
-        Directory.CreateDirectory(text);
-        Directory.CreateDirectory(Path.Combine(text, "objects"));
-        Directory.CreateDirectory(Path.Combine(text, "keys"));
-        Directory.CreateDirectory(Path.Combine(text, "journal"));
-        if (File.Exists(Path.Combine(text, "vault.json")) && !cli.Has("force"))
-        {
-            throw new InvalidOperationException("Vault already exists. Use --force to overwrite metadata and encrypted index.");
-        }
-        RSA rSA;
-        if (File.Exists(text3))
-        {
-            rSA = CryptoService.LoadPrivateKey(text3, password);
-            Console.WriteLine("Loaded existing owner key: " + text3);
-        }
-        else
-        {
-            rSA = CryptoService.CreateRsa();
-            CryptoService.SaveEncryptedPrivateKey(text3, rSA, password);
-            Console.WriteLine("Created encrypted owner key: " + text3);
-            Console.WriteLine("Created public key: " + CryptoService.GetPublicKeySidecarPath(text3));
-        }
-        using (rSA)
-        {
-            string text4 = CryptoService.ExportPublicPem(rSA);
-            string text5 = CryptoService.Sha256Hex(text4);
-            VaultMetadata metadata = new VaultMetadata
-            {
-                VaultId = Guid.NewGuid().ToString("N"),
-                CreatedUtc = DateTimeOffset.UtcNow.ToString("O"),
-                OwnerId = text5,
-                OwnerPublicPem = text4,
-                Kdf = CryptoService.NewKdf()
-            };
-            VaultIndex vaultIndex = new VaultIndex();
-            vaultIndex.Users[text5] = new UserEntry
-            {
-                Id = text5,
-                Name = "owner",
-                PublicPem = text4
-            };
-            vaultIndex.Nodes["/"] = new VfsNode
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                Type = "dir",
-                Name = "/",
-                Path = "/",
-                ParentPath = "/",
-                Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [text5] = AllRights.ToList() }
-            };
-            vaultIndex.Nodes["/root"] = new VfsNode
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                Type = "dir",
-                Name = "root",
-                Path = "/root",
-                ParentPath = "/",
-                Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [text5] = AllRights.ToList() }
-            };
-            SaveMetadata(text, metadata);
-            SaveIndex(text, metadata, vaultIndex, text2);
-            Console.WriteLine("Initialized vault: " + text);
-            Console.WriteLine("Owner id: " + text5);
-        }
+        InitAsync(cli).GetAwaiter().GetResult();
     }
 
     public void Info(CommandLine cli)
@@ -98,77 +33,32 @@ public sealed class VaultService
         }
     }
 
-    public void MakeDirectory(CommandLine cli)
+    public void MakeDirectory(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("vpath"));
-        CreateDirectoryNode(ctx, text, "mkdir");
-        SaveIndex(ctx);
-        Console.WriteLine("Created directory: " + text);
+        MakeDirectoryAsync(cli, options).GetAwaiter().GetResult();
     }
 
-    public void ImportFile(CommandLine cli)
+    public void ImportFile(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        using VaultContext vaultContext = LoadContext(cli);
-        string text = FullPath(cli.Need("src"));
-        string requestedVpath = VfsPath.Normalize(cli.Need("vpath"));
-        if (File.Exists(text))
-        {
-            string text2 = ResolveImportDestination(vaultContext.Index, requestedVpath, text);
-            ImportRealFile(vaultContext, text, text2, "import");
-            SaveIndex(vaultContext);
-            Console.WriteLine("Imported file: " + text + " -> " + text2);
-            return;
-        }
-        if (!Directory.Exists(text))
-        {
-            throw new FileNotFoundException("Source file or directory not found.", text);
-        }
-        string text3 = ResolveImportDestination(vaultContext.Index, requestedVpath, text);
-        (int, int) tuple = ImportRealDirectory(vaultContext, text, text3);
-        SaveIndex(vaultContext);
-        Console.WriteLine("Imported directory: " + text + " -> " + text3 + " (directories: " + tuple.Item1 + ", files: " + tuple.Item2 + ")");
+        ImportFileAsync(cli, options).GetAwaiter().GetResult();
     }
 
-    public void WriteFile(CommandLine cli)
+    public void WriteFile(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        using VaultContext vaultContext = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("vpath"));
-        string? text2 = cli.Get("src");
-        string? text3 = cli.Get("text");
-        byte[] array;
-        if (!string.IsNullOrWhiteSpace(text2))
-        {
-            array = File.ReadAllBytes(FullPath(text2));
-        }
-        else
-        {
-            if (text3 == null)
-            {
-                throw new ArgumentException("Missing --text or --src.");
-            }
-            array = Encoding.UTF8.GetBytes(text3);
-        }
-        WriteFileBytesInternal(vaultContext, text, array);
+        WriteFileAsync(cli, options).GetAwaiter().GetResult();
     }
 
-    public void WriteFileBytes(CommandLine cli, byte[] content)
+    public void WriteFileBytes(CommandLine cli, byte[] content, VaultExecutionOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(content);
-
-        using VaultContext vaultContext = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("vpath"));
-        WriteFileBytesInternal(vaultContext, text, content);
+        WriteFileBytesAsync(cli, content, options).GetAwaiter().GetResult();
     }
 
     public byte[] ReadFileBytes(CommandLine cli)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string vpath = VfsPath.Normalize(cli.Need("vpath"));
-        return ReadVirtualFile(ctx, vpath);
+        return ReadFileBytesAsync(cli).GetAwaiter().GetResult();
     }
 
-    private static void WriteFileBytesInternal(VaultContext vaultContext, string path, byte[] content)
+    private static void WriteFileBytesInternal(VaultContext vaultContext, string path, byte[] content, OperationProgressTracker? tracker = null)
     {
         if (!vaultContext.Index.Nodes.TryGetValue(path, out VfsNode? value))
         {
@@ -176,7 +66,9 @@ public sealed class VaultService
             EnsureDirectory(vaultContext.Index, parentPath);
             EnsureRight(vaultContext, parentPath, "create");
             CreateEncryptedFile(vaultContext, path, content, "write-create");
+            tracker?.Advance("Encrypting and storing file", path);
             SaveIndex(vaultContext);
+            tracker?.Advance("Saving index", vaultContext.VaultPath);
             Console.WriteLine("Created file: " + path);
             return;
         }
@@ -186,12 +78,14 @@ public sealed class VaultService
         }
         EnsureRight(vaultContext, path, "write");
         byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
-        EncryptedPacket packet = EncryptFilePayload(path, fileKeyForActor, content);
+        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(path, fileKeyForActor, content);
         string objectName = NewObjectName();
         SaveObject(vaultContext.VaultPath, objectName, packet);
         value.ObjectName = objectName;
         value.Size = content.LongLength;
         value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        PromoteVaultVersionForCompressedPayload(vaultContext, packet);
+        tracker?.Advance("Encrypting and storing file", path);
         AddJournal(vaultContext, "write", path, new
         {
             type = "write",
@@ -200,72 +94,33 @@ public sealed class VaultService
             size = content.LongLength
         });
         SaveIndex(vaultContext);
+        tracker?.Advance("Saving index", vaultContext.VaultPath);
         Console.WriteLine("Written: " + path);
     }
 
     public void Cat(CommandLine cli)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string vpath = VfsPath.Normalize(cli.Need("vpath"));
-        byte[] bytes = ReadVirtualFile(ctx, vpath);
-        Console.WriteLine(Encoding.UTF8.GetString(bytes));
+        Console.WriteLine(Encoding.UTF8.GetString(ReadFileBytes(cli)));
     }
 
-    public void ExportFile(CommandLine cli)
+    public void ExportFile(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("vpath"));
-        string text2 = FullPath(cli.Need("out"));
-        byte[] bytes = ReadVirtualFile(ctx, text);
-        Directory.CreateDirectory(Path.GetDirectoryName(text2) ?? throw new InvalidOperationException("Unable to determine export directory."));
-        File.WriteAllBytes(text2, bytes);
-        Console.WriteLine("Exported: " + text + " -> " + text2);
+        ExportFileAsync(cli, options).GetAwaiter().GetResult();
     }
 
-    public void Copy(CommandLine cli)
+    public void Copy(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("from"));
-        string text2 = VfsPath.Normalize(cli.Need("to"));
-        CopyNode(ctx, text, text2);
-        AddJournal(ctx, "copy", text2, new
-        {
-            type = "copy",
-            from = text,
-            to = text2
-        });
-        SaveIndex(ctx);
-        Console.WriteLine("Copied: " + text + " -> " + text2);
+        CopyAsync(cli, options).GetAwaiter().GetResult();
     }
 
-    public void Move(CommandLine cli)
+    public void Move(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("from"));
-        string text2 = VfsPath.Normalize(cli.Need("to"));
-        MoveNode(ctx, text, text2);
-        AddJournal(ctx, "move", text2, new
-        {
-            type = "move",
-            from = text,
-            to = text2
-        });
-        SaveIndex(ctx);
-        Console.WriteLine("Moved: " + text + " -> " + text2);
+        MoveAsync(cli, options).GetAwaiter().GetResult();
     }
 
-    public void Delete(CommandLine cli)
+    public void Delete(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("vpath"));
-        DeleteNode(ctx, text, requireRights: true);
-        AddJournal(ctx, "delete", text, new
-        {
-            type = "delete",
-            path = text
-        });
-        SaveIndex(ctx);
-        Console.WriteLine("Deleted: " + text);
+        DeleteAsync(cli, options).GetAwaiter().GetResult();
     }
 
     public void List(CommandLine cli)
@@ -294,58 +149,12 @@ public sealed class VaultService
 
     public bool CanEnterDirectory(CommandLine cli, string vpath)
     {
-        using VaultContext vaultContext = LoadContext(cli);
-        string path = VfsPath.Normalize(vpath);
-        EnsureDirectory(vaultContext.Index, path);
-        EnsureRight(vaultContext, path, "list");
-        return true;
+        return CanEnterDirectoryAsync(cli, vpath).GetAwaiter().GetResult();
     }
 
     public void Grant(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("vpath"));
-        string text2 = FullPath(cli.Need("user-public"));
-        List<string> list = ParseRights(cli.Get("rights", "read"));
-        string defaultName = Path.GetFileNameWithoutExtension(text2);
-        string name = cli.Get("name", defaultName) ?? defaultName;
-        if (!File.Exists(text2))
-        {
-            throw new FileNotFoundException("User public key not found.", text2);
-        }
-        EnsureRight(vaultContext, text, "admin");
-        if (!vaultContext.Index.Nodes.TryGetValue(text, out VfsNode? value))
-        {
-            throw new InvalidOperationException("Virtual path not found: " + text);
-        }
-        string text3 = CryptoService.NormalizePemForHash(File.ReadAllText(text2, Encoding.UTF8));
-        string text4 = CryptoService.Sha256Hex(text3);
-        vaultContext.Index.Users[text4] = new UserEntry
-        {
-            Id = text4,
-            Name = name,
-            PublicPem = text3
-        };
-        if (value.Type == "file")
-        {
-            byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
-            UpsertFileKeySlot(value, text4, text3, list, fileKeyForActor);
-        }
-        else
-        {
-            value.Acl[text4] = list;
-            PropagateDirectoryGrantToDescendantFiles(vaultContext, value.Path, text4, text3);
-        }
-        value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
-        AddJournal(vaultContext, "grant", text, new
-        {
-            type = "grant",
-            path = text,
-            userId = text4,
-            rights = list
-        });
-        SaveIndex(vaultContext);
-        Console.WriteLine("Granted " + string.Join(',', list) + " on " + text + " to " + text4);
+        GrantAsync(cli).GetAwaiter().GetResult();
     }
 
     public void Users(CommandLine cli)
@@ -359,131 +168,52 @@ public sealed class VaultService
 
     public void ProtectKey(CommandLine cli)
     {
-        string path = FullPath(cli.Need("key"));
-        string text = FullPath(cli.Need("out"));
-        string? text2 = cli.Get("key-pass", cli.Get("pass"));
-        if (string.IsNullOrWhiteSpace(text2))
-        {
-            throw new ArgumentException("Missing --pass or --key-pass.");
-        }
-        using RSA rsa = CryptoService.ImportPrivatePem(File.ReadAllText(path, Encoding.UTF8));
-        CryptoService.SaveEncryptedPrivateKey(text, rsa, text2);
-        Console.WriteLine("Protected key written: " + text);
-        Console.WriteLine("Public key written: " + CryptoService.GetPublicKeySidecarPath(text));
+        ProtectKeyAsync(cli).GetAwaiter().GetResult();
     }
 
     public void KeyGen(CommandLine cli)
     {
-        string text = FullPath(cli.Need("key"));
-        string? text2 = cli.Get("key-pass", cli.Get("pass"));
-        if (string.IsNullOrWhiteSpace(text2))
-        {
-            throw new ArgumentException("Missing --pass or --key-pass.");
-        }
-        if (!int.TryParse(cli.Get("bits", "3072"), out var result) || result < 2048)
-        {
-            throw new ArgumentException("--bits must be an integer >= 2048.");
-        }
-        using RSA rsa = CryptoService.CreateRsa(result);
-        CryptoService.SaveEncryptedPrivateKey(text, rsa, text2);
-        Console.WriteLine("Created encrypted key: " + text);
-        Console.WriteLine("Created public key: " + CryptoService.GetPublicKeySidecarPath(text));
-        Console.WriteLine("Key id: " + CryptoService.Sha256Hex(CryptoService.ExportPublicPem(rsa)));
+        KeyGenAsync(cli).GetAwaiter().GetResult();
     }
 
     public void ExportPublicKey(CommandLine cli)
     {
-        string? text = cli.Get("key-pass", cli.Get("pass"));
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            throw new ArgumentException("Missing --pass or --key-pass.");
-        }
-        string text2 = FullPath(cli.Need("key"));
-        string text3 = FullPath(cli.Get("out", CryptoService.GetPublicKeySidecarPath(text2)));
-        using RSA rsa = CryptoService.LoadPrivateKey(text2, text);
-        string text4 = CryptoService.ExportPublicPem(rsa);
-        Directory.CreateDirectory(Path.GetDirectoryName(text3) ?? throw new InvalidOperationException("Unable to determine public key output directory."));
-        File.WriteAllText(text3, text4, Encoding.UTF8);
-        Console.WriteLine("Public key written: " + text3);
-        Console.WriteLine("Key id: " + CryptoService.Sha256Hex(text4));
+        ExportPublicKeyAsync(cli).GetAwaiter().GetResult();
     }
 
     public VaultSessionInfo GetSessionInfo(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
-        UserEntry? value;
-        string actorName = ((vaultContext.Index.Users.TryGetValue(vaultContext.ActorId, out value) && !string.IsNullOrWhiteSpace(value.Name)) ? value.Name : Path.GetFileNameWithoutExtension(GetKeyPath(cli, vaultContext.VaultPath)));
-        return new VaultSessionInfo(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)));
+        return GetSessionInfoAsync(cli).GetAwaiter().GetResult();
     }
 
     public VaultOverview GetOverview(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
-        string actorName = ResolveUserName(vaultContext.Index, vaultContext.Metadata, vaultContext.ActorId);
-        return new VaultOverview(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)), vaultContext.Metadata.Format, vaultContext.Metadata.Version, vaultContext.Metadata.VaultId, vaultContext.Metadata.CreatedUtc, vaultContext.Index.Nodes.Count, vaultContext.Index.Users.Count, vaultContext.Index.Journal.Count);
+        return GetOverviewAsync(cli).GetAwaiter().GetResult();
     }
 
     public string GetPreferredStartDirectory(CommandLine cli)
     {
-        using VaultContext ctx = LoadContext(cli);
-        if (ctx.Index.Nodes.ContainsKey("/root") && HasRight(ctx, "/root", "list"))
-        {
-            return "/root";
-        }
-        return (from n in ctx.Index.Nodes.Values
-                where n.Type == "dir"
-                orderby n.Path.Count((char ch) => ch == '/')
-                select n).ThenBy<VfsNode, string>((VfsNode n) => n.Path, StringComparer.Ordinal).FirstOrDefault((VfsNode n) => HasRight(ctx, n.Path, "list"))?.Path ?? throw new UnauthorizedAccessException("No accessible directory was found for the current key.");
+        return GetPreferredStartDirectoryAsync(cli).GetAwaiter().GetResult();
     }
 
     public VaultDirectoryView BrowseDirectory(CommandLine cli)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string path = VfsPath.Normalize(cli.Get("vpath", "/"));
-        EnsureDirectory(ctx.Index, path);
-        EnsureRight(ctx, path, "list");
-        List<VaultEntryView> entries = (from n in (from n in ctx.Index.Nodes.Values
-                                                   where n.Path != "/" && string.Equals(n.ParentPath, path, StringComparison.Ordinal)
-                                                   orderby n.Type == "dir" descending
-                                                   select n).ThenBy<VfsNode, string>((VfsNode n) => n.Name, StringComparer.OrdinalIgnoreCase)
-                                        select new VaultEntryView(n.Path, n.Name, n.Type, n.Size, n.ModifiedUtc, n.Type == "file" && HasRight(ctx, n.Path, "read"), n.Type == "file" && HasRight(ctx, n.Path, "write"), n.Type == "dir" && HasRight(ctx, n.Path, "list"), HasRight(ctx, n.Path, "admin"), HasRight(ctx, n.Path, "delete"))).ToList();
-        return new VaultDirectoryView(path, entries, HasRight(ctx, path, "create"), HasRight(ctx, path, "admin"), HasRight(ctx, path, "delete"));
+        return BrowseDirectoryAsync(cli).GetAwaiter().GetResult();
     }
 
     public VaultNodeDetails GetNodeDetails(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
-        string text = VfsPath.Normalize(cli.Need("vpath"));
-        if (!vaultContext.Index.Nodes.TryGetValue(text, out VfsNode? value))
-        {
-            throw new InvalidOperationException("Virtual path not found: " + text);
-        }
-        List<VaultPermissionView> directPermissions = BuildDirectPermissionViews(vaultContext.Index, vaultContext.Metadata, value);
-        List<VaultPermissionView> inheritedPermissions = BuildInheritedPermissionViews(vaultContext.Index, vaultContext.Metadata, text);
-        return new VaultNodeDetails(value.Path, value.Name, value.Type, value.ParentPath, value.Size, value.CreatedUtc, value.ModifiedUtc, directPermissions, inheritedPermissions, (value.Type == "file") ? HasRight(vaultContext, text, "read") : HasRight(vaultContext, text, "list"), (value.Type == "file") ? HasRight(vaultContext, text, "write") : HasRight(vaultContext, text, "create"), value.Type == "dir" && HasRight(vaultContext, text, "list"), HasRight(vaultContext, text, "admin"), HasRight(vaultContext, text, "delete"));
+        return GetNodeDetailsAsync(cli).GetAwaiter().GetResult();
     }
 
     public List<VaultUserView> GetUsersView(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
-        return (from u in vaultContext.Index.Users.Values.OrderBy<UserEntry, string>((UserEntry u) => u.Name, StringComparer.OrdinalIgnoreCase)
-                select new VaultUserView(u.Id, u.Name)).ToList();
+        return GetUsersViewAsync(cli).GetAwaiter().GetResult();
     }
 
     public VaultFileContent ReadFileContent(CommandLine cli)
     {
-        using VaultContext ctx = LoadContext(cli);
-        string vpath = VfsPath.Normalize(cli.Need("vpath"));
-        byte[] array = ReadVirtualFile(ctx, vpath);
-        try
-        {
-            string displayText = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(array);
-            return new VaultFileContent(IsText: true, displayText, array.LongLength);
-        }
-        catch (DecoderFallbackException)
-        {
-            return new VaultFileContent(IsText: false, "Binary file preview is not available. Use Export to save the decrypted file.", array.LongLength);
-        }
+        return ReadFileContentAsync(cli).GetAwaiter().GetResult();
     }
 
     private static void CreateDirectoryNode(VaultContext ctx, string path, string? journalType)
@@ -522,12 +252,20 @@ public sealed class VaultService
         CreateEncryptedFile(ctx, destinationPath, data, journalType);
     }
 
-    private static (int Directories, int Files) ImportRealDirectory(VaultContext ctx, string sourceDirectoryPath, string destinationPath)
+    private static (int Directories, int Files) ImportRealDirectory(VaultContext ctx, string sourceDirectoryPath, string destinationPath, VaultExecutionOptions? options = null)
     {
+        List<string> directories = (from text in Directory.GetDirectories(sourceDirectoryPath, "*", SearchOption.AllDirectories)
+                                    select text).ToList();
+        List<string> files = (from text in Directory.GetFiles(sourceDirectoryPath, "*", SearchOption.AllDirectories)
+                              select text).ToList();
+
+        OperationProgressTracker tracker = new(options, directories.Count + files.Count + 2, "items");
+        tracker.Report("Preparing directory import", destinationPath);
         CreateDirectoryNode(ctx, destinationPath, null);
+        tracker.Advance("Creating folder", destinationPath);
         int num = 1;
         int num2 = 0;
-        foreach (var item in (from text in Directory.GetDirectories(sourceDirectoryPath, "*", SearchOption.AllDirectories)
+        foreach (var item in (from text in directories
                               select new
                               {
                                   SourcePath = text,
@@ -539,8 +277,9 @@ public sealed class VaultService
             string path = VfsPath.Normalize(destinationPath + "/" + item.RelativePath);
             CreateDirectoryNode(ctx, path, null);
             num++;
+            tracker.Advance("Creating folder", path);
         }
-        foreach (var item2 in (from text in Directory.GetFiles(sourceDirectoryPath, "*", SearchOption.AllDirectories)
+        foreach (var item2 in (from text in files
                                select new
                                {
                                    SourcePath = text,
@@ -550,6 +289,7 @@ public sealed class VaultService
             string destinationPath2 = VfsPath.Normalize(destinationPath + "/" + item2.RelativePath);
             ImportRealFile(ctx, item2.SourcePath, destinationPath2, null);
             num2++;
+            tracker.Advance("Importing file", destinationPath2);
         }
         AddJournal(ctx, "import", destinationPath, new
         {
@@ -593,9 +333,10 @@ public sealed class VaultService
     private static void CreateEncryptedFile(VaultContext ctx, string vpath, byte[] data, string? journalType)
     {
         byte[] fileKey = CryptoService.RandomBytes(32);
-        EncryptedPacket packet = EncryptFilePayload(vpath, fileKey, data);
+        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(vpath, fileKey, data);
         string objectName = NewObjectName();
         SaveObject(ctx.VaultPath, objectName, packet);
+        PromoteVaultVersionForCompressedPayload(ctx, packet);
         VfsNode value = new VfsNode
         {
             Type = "file",
@@ -619,7 +360,7 @@ public sealed class VaultService
         }
     }
 
-    private static void CopyNode(VaultContext ctx, string sourcePath, string destinationPath)
+    private static void CopyNode(VaultContext ctx, string sourcePath, string destinationPath, OperationProgressTracker? tracker = null)
     {
         VfsNode existingNode = GetExistingNode(ctx.Index, sourcePath);
         EnsurePathMutationAllowed(sourcePath, destinationPath, "copy");
@@ -627,13 +368,14 @@ public sealed class VaultService
         if (existingNode.Type == "file")
         {
             CopyFileNode(ctx, existingNode, destinationPath);
+            tracker?.Advance("Copying file", destinationPath);
             return;
         }
         EnsureRight(ctx, sourcePath, "list");
-        CopyDirectoryNode(ctx, sourcePath, destinationPath);
+        CopyDirectoryNode(ctx, sourcePath, destinationPath, tracker);
     }
 
-    private static void MoveNode(VaultContext ctx, string sourcePath, string destinationPath)
+    private static void MoveNode(VaultContext ctx, string sourcePath, string destinationPath, OperationProgressTracker? tracker = null)
     {
         VfsNode existingNode = GetExistingNode(ctx.Index, sourcePath);
         EnsurePathMutationAllowed(sourcePath, destinationPath, "move");
@@ -646,17 +388,18 @@ public sealed class VaultService
         if (existingNode.Type == "file")
         {
             CopyFileNode(ctx, existingNode, destinationPath);
-            DeleteNode(ctx, sourcePath, requireRights: false);
+            tracker?.Advance("Copying file", destinationPath);
+            DeleteNode(ctx, sourcePath, requireRights: false, tracker);
         }
         else
         {
             EnsureRight(ctx, sourcePath, "list");
-            CopyDirectoryNode(ctx, sourcePath, destinationPath);
-            DeleteNode(ctx, sourcePath, requireRights: false);
+            CopyDirectoryNode(ctx, sourcePath, destinationPath, tracker);
+            DeleteNode(ctx, sourcePath, requireRights: false, tracker);
         }
     }
 
-    private static void DeleteNode(VaultContext ctx, string path, bool requireRights)
+    private static void DeleteNode(VaultContext ctx, string path, bool requireRights, OperationProgressTracker? tracker = null)
     {
         VfsNode existingNode = GetExistingNode(ctx.Index, path);
         if (path == "/")
@@ -677,10 +420,11 @@ public sealed class VaultService
         {
             DeleteObjectIfPresent(ctx.VaultPath, item.ObjectName);
             ctx.Index.Nodes.Remove(item.Path);
+            tracker?.Advance("Deleting item", item.Path);
         }
     }
 
-    private static void CopyDirectoryNode(VaultContext ctx, string sourcePath, string destinationPath)
+    private static void CopyDirectoryNode(VaultContext ctx, string sourcePath, string destinationPath, OperationProgressTracker? tracker = null)
     {
         foreach (VfsNode item in GetSubtreeSnapshot(ctx.Index, sourcePath))
         {
@@ -689,10 +433,12 @@ public sealed class VaultService
             {
                 EnsureRight(ctx, item.Path, "list");
                 ctx.Index.Nodes[text] = CloneDirectoryNode(item, text);
+                tracker?.Advance("Copying folder", text);
             }
             else
             {
                 CopyFileNode(ctx, item, text);
+                tracker?.Advance("Copying file", text);
             }
         }
     }
@@ -702,9 +448,10 @@ public sealed class VaultService
         EnsureRight(ctx, sourceNode.Path, "read");
         byte[] array = ReadVirtualFile(ctx, sourceNode.Path);
         byte[] fileKeyForActor = GetFileKeyForActor(ctx, sourceNode);
-        EncryptedPacket packet = EncryptFilePayload(destinationPath, fileKeyForActor, array);
+        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(destinationPath, fileKeyForActor, array);
         string objectName = NewObjectName();
         SaveObject(ctx.VaultPath, objectName, packet);
+        PromoteVaultVersionForCompressedPayload(ctx, packet);
         ctx.Index.Nodes[destinationPath] = new VfsNode
         {
             Type = "file",
@@ -730,18 +477,7 @@ public sealed class VaultService
         EnsureRight(ctx, vpath, "read");
         byte[] fileKeyForActor = GetFileKeyForActor(ctx, value);
         EncryptedPacket encryptedPacket = LoadObject(ctx.VaultPath, value.ObjectName ?? throw new InvalidDataException("File object missing."));
-        byte[] bytes = Encoding.UTF8.GetBytes(vpath);
-        if (encryptedPacket.AadBase64 != Convert.ToBase64String(bytes))
-        {
-            throw new CryptographicException("AAD/path binding mismatch. Refusing to decrypt.");
-        }
-        return CryptoService.DecryptAesGcm(fileKeyForActor, encryptedPacket, bytes);
-    }
-
-    private static EncryptedPacket EncryptFilePayload(string vpath, byte[] fileKey, byte[] data)
-    {
-        byte[] bytes = Encoding.UTF8.GetBytes(VfsPath.Normalize(vpath));
-        return CryptoService.EncryptAesGcm(fileKey, data, bytes);
+        return VaultCompressionService.ReadDecryptedFilePacket(fileKeyForActor, vpath, encryptedPacket);
     }
 
     private static byte[] GetFileKeyForActor(VaultContext ctx, VfsNode node)
@@ -1205,7 +941,18 @@ public sealed class VaultService
         {
             throw new FileNotFoundException("vault.json not found. Run init first.", text);
         }
-        return JsonSerializer.Deserialize<VaultMetadata>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid vault metadata.");
+        VaultMetadata metadata = JsonSerializer.Deserialize<VaultMetadata>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid vault metadata.");
+        if (!string.Equals(metadata.Format, "TheVault", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Unsupported vault format.");
+        }
+
+        if (metadata.Version is < 1 or > CurrentVaultVersion)
+        {
+            throw new InvalidDataException($"Unsupported vault version: {metadata.Version}");
+        }
+
+        return metadata;
     }
 
     private static void SaveMetadata(string vaultPath, VaultMetadata metadata)
@@ -1261,7 +1008,71 @@ public sealed class VaultService
 
     private static string NewObjectName()
     {
-        return Guid.NewGuid().ToString("N") + ".blob.json";
+        return VaultObjectStorageService.CreateObjectName();
+    }
+
+    private static string DescribeContentCompression(VaultMetadata metadata)
+    {
+        return metadata.Version >= 2
+            ? "LZMA2 (adaptive)"
+            : "None";
+    }
+
+    private static void PromoteVaultVersionForCompressedPayload(VaultContext ctx, EncryptedPacket packet)
+    {
+        if (string.Equals(packet.CompressionAlgorithm, VaultCompressionService.NoCompression, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (ctx.Metadata.Version >= CurrentVaultVersion)
+        {
+            return;
+        }
+
+        ctx.Metadata.Version = CurrentVaultVersion;
+        SaveMetadata(ctx.VaultPath, ctx.Metadata);
+    }
+
+    private static void ReportProgress(
+        VaultExecutionOptions? options,
+        string status,
+        string? currentItem,
+        long completedUnits,
+        long totalUnits,
+        string unitName = "items",
+        bool isIndeterminate = false)
+    {
+        options?.CancellationToken.ThrowIfCancellationRequested();
+        options?.Progress?.Report(new VaultOperationProgress(status, currentItem, completedUnits, totalUnits, unitName, isIndeterminate));
+    }
+
+    private sealed class OperationProgressTracker
+    {
+        private readonly VaultExecutionOptions? _options;
+        private long _completedUnits;
+
+        public OperationProgressTracker(VaultExecutionOptions? options, long totalUnits, string unitName)
+        {
+            _options = options;
+            TotalUnits = Math.Max(totalUnits, 1);
+            UnitName = unitName;
+        }
+
+        public long TotalUnits { get; }
+
+        public string UnitName { get; }
+
+        public void Report(string status, string? currentItem)
+        {
+            ReportProgress(_options, status, currentItem, _completedUnits, TotalUnits, UnitName);
+        }
+
+        public void Advance(string status, string? currentItem)
+        {
+            _completedUnits = Math.Min(_completedUnits + 1, TotalUnits);
+            ReportProgress(_options, status, currentItem, _completedUnits, TotalUnits, UnitName);
+        }
     }
 
     private static string GetKeyPath(CommandLine cli, string vaultPath)

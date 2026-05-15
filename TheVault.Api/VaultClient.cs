@@ -20,9 +20,19 @@ public sealed class VaultClient : IVaultClient
         return _service.GetOverview(BuildCli("info"));
     }
 
+    public Task<VaultOverview> GetOverviewAsync(CancellationToken cancellationToken = default)
+    {
+        return _service.GetOverviewAsync(BuildCli("info"), cancellationToken);
+    }
+
     public VaultSessionInfo GetSessionInfo()
     {
         return _service.GetSessionInfo(BuildCli("info"));
+    }
+
+    public Task<VaultSessionInfo> GetSessionInfoAsync(CancellationToken cancellationToken = default)
+    {
+        return _service.GetSessionInfoAsync(BuildCli("info"), cancellationToken);
     }
 
     public string GetPreferredStartDirectory()
@@ -30,9 +40,19 @@ public sealed class VaultClient : IVaultClient
         return _service.GetPreferredStartDirectory(BuildCli("info"));
     }
 
+    public Task<string> GetPreferredStartDirectoryAsync(CancellationToken cancellationToken = default)
+    {
+        return _service.GetPreferredStartDirectoryAsync(BuildCli("info"), cancellationToken);
+    }
+
     public bool CanEnterDirectory(string vpath)
     {
         return _service.CanEnterDirectory(BuildCli("ls"), vpath);
+    }
+
+    public Task<bool> CanEnterDirectoryAsync(string vpath, CancellationToken cancellationToken = default)
+    {
+        return _service.CanEnterDirectoryAsync(BuildCli("ls"), vpath, cancellationToken);
     }
 
     public VaultDirectoryView BrowseDirectory(string vpath = "/")
@@ -40,9 +60,19 @@ public sealed class VaultClient : IVaultClient
         return _service.BrowseDirectory(BuildCli("ls", ("vpath", vpath)));
     }
 
+    public Task<VaultDirectoryView> BrowseDirectoryAsync(string vpath = "/", CancellationToken cancellationToken = default)
+    {
+        return _service.BrowseDirectoryAsync(BuildCli("ls", ("vpath", vpath)), cancellationToken);
+    }
+
     public VaultTreeNode GetTree(string vpath = "/")
     {
         return BuildTree(VfsPath.Normalize(vpath));
+    }
+
+    public Task<VaultTreeNode> GetTreeAsync(string vpath = "/", CancellationToken cancellationToken = default)
+    {
+        return BuildTreeAsync(VfsPath.Normalize(vpath), cancellationToken);
     }
 
     public VaultNodeDetails GetNodeDetails(string vpath)
@@ -50,9 +80,19 @@ public sealed class VaultClient : IVaultClient
         return _service.GetNodeDetails(BuildCli("info", ("vpath", vpath)));
     }
 
+    public Task<VaultNodeDetails> GetNodeDetailsAsync(string vpath, CancellationToken cancellationToken = default)
+    {
+        return _service.GetNodeDetailsAsync(BuildCli("info", ("vpath", vpath)), cancellationToken);
+    }
+
     public VaultFileContent ReadFileContent(string vpath)
     {
         return _service.ReadFileContent(BuildCli("cat", ("vpath", vpath)));
+    }
+
+    public Task<VaultFileContent> ReadFileContentAsync(string vpath, CancellationToken cancellationToken = default)
+    {
+        return _service.ReadFileContentAsync(BuildCli("cat", ("vpath", vpath)), cancellationToken);
     }
 
     public byte[] ReadFileBytes(string vpath)
@@ -60,78 +100,134 @@ public sealed class VaultClient : IVaultClient
         return _service.ReadFileBytes(BuildCli("cat", ("vpath", vpath)));
     }
 
+    public Task<byte[]> ReadFileBytesAsync(string vpath, CancellationToken cancellationToken = default)
+    {
+        return _service.ReadFileBytesAsync(BuildCli("cat", ("vpath", vpath)), cancellationToken);
+    }
+
     public IReadOnlyList<VaultUserView> GetUsers()
     {
         return _service.GetUsersView(BuildCli("users"));
     }
 
-    public VaultNodeDetails CreateDirectory(string vpath)
+    public Task<IReadOnlyList<VaultUserView>> GetUsersAsync(CancellationToken cancellationToken = default)
+    {
+        return GetUsersInternalAsync(cancellationToken);
+    }
+
+    public VaultNodeDetails CreateDirectory(string vpath, VaultExecutionOptions? options = null)
     {
         string normalizedPath = VfsPath.Normalize(vpath);
-        ConsoleCapture.Capture(() => _service.MakeDirectory(BuildCli("mkdir", ("vpath", normalizedPath))));
+        ConsoleCapture.Capture(() => _service.MakeDirectory(BuildCli("mkdir", ("vpath", normalizedPath)), options));
         return GetNodeDetails(normalizedPath);
     }
 
-    public ImportResult Import(string sourcePath, string vpath)
+    public Task<VaultNodeDetails> CreateDirectoryAsync(string vpath, VaultExecutionOptions? options = null)
+    {
+        return CreateDirectoryInternalAsync(vpath, options);
+    }
+
+    public ImportResult Import(string sourcePath, string vpath, VaultExecutionOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
 
         string requestedPath = VfsPath.Normalize(vpath);
-        IReadOnlyList<string> messages = ConsoleCapture.Capture(() => _service.ImportFile(BuildCli("import", ("src", sourcePath), ("vpath", requestedPath))));
+        IReadOnlyList<string> messages = ConsoleCapture.Capture(() => _service.ImportFile(BuildCli("import", ("src", sourcePath), ("vpath", requestedPath)), options));
         string resolvedPath = ParseResolvedImportPath(messages, requestedPath);
         bool isDirectory = Directory.Exists(Path.GetFullPath(Environment.ExpandEnvironmentVariables(sourcePath)));
         VaultNodeDetails importedNode = GetNodeDetails(resolvedPath);
         return new ImportResult(sourcePath, requestedPath, resolvedPath, isDirectory, importedNode, messages);
     }
 
-    public VaultNodeDetails WriteText(string vpath, string text)
+    public Task<ImportResult> ImportAsync(string sourcePath, string vpath, VaultExecutionOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        return WriteBytes(vpath, Encoding.UTF8.GetBytes(text));
+        return ImportInternalAsync(sourcePath, vpath, options);
     }
 
-    public VaultNodeDetails WriteBytes(string vpath, byte[] content)
+    public VaultNodeDetails WriteText(string vpath, string text, VaultExecutionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return WriteBytes(vpath, Encoding.UTF8.GetBytes(text), options);
+    }
+
+    public Task<VaultNodeDetails> WriteTextAsync(string vpath, string text, VaultExecutionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return WriteBytesAsync(vpath, Encoding.UTF8.GetBytes(text), options);
+    }
+
+    public VaultNodeDetails WriteBytes(string vpath, byte[] content, VaultExecutionOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(content);
 
         string normalizedPath = VfsPath.Normalize(vpath);
-        ConsoleCapture.Capture(() => _service.WriteFileBytes(BuildCli("write", ("vpath", normalizedPath)), content));
+        ConsoleCapture.Capture(() => _service.WriteFileBytes(BuildCli("write", ("vpath", normalizedPath)), content, options));
         return GetNodeDetails(normalizedPath);
     }
 
-    public VaultNodeDetails WriteFromFile(string vpath, string sourcePath)
+    public Task<VaultNodeDetails> WriteBytesAsync(string vpath, byte[] content, VaultExecutionOptions? options = null)
+    {
+        return WriteBytesInternalAsync(vpath, content, options);
+    }
+
+    public VaultNodeDetails WriteFromFile(string vpath, string sourcePath, VaultExecutionOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
 
         string normalizedPath = VfsPath.Normalize(vpath);
-        ConsoleCapture.Capture(() => _service.WriteFile(BuildCli("write", ("vpath", normalizedPath), ("src", sourcePath))));
+        ConsoleCapture.Capture(() => _service.WriteFile(BuildCli("write", ("vpath", normalizedPath), ("src", sourcePath)), options));
         return GetNodeDetails(normalizedPath);
     }
 
-    public FileExportResult ExportFile(string vpath, string outputPath)
+    public Task<VaultNodeDetails> WriteFromFileAsync(string vpath, string sourcePath, VaultExecutionOptions? options = null)
+    {
+        return WriteFromFileInternalAsync(vpath, sourcePath, options);
+    }
+
+    public FileExportResult ExportFile(string vpath, string outputPath, VaultExecutionOptions? options = null)
     {
         string normalizedPath = VfsPath.Normalize(vpath);
-        IReadOnlyList<string> messages = ConsoleCapture.Capture(() => _service.ExportFile(BuildCli("export", ("vpath", normalizedPath), ("out", outputPath))));
+        IReadOnlyList<string> messages = ConsoleCapture.Capture(() => _service.ExportFile(BuildCli("export", ("vpath", normalizedPath), ("out", outputPath)), options));
         return new FileExportResult(normalizedPath, Path.GetFullPath(Environment.ExpandEnvironmentVariables(outputPath)), messages);
     }
 
-    public VaultNodeDetails Copy(string from, string to)
+    public Task<FileExportResult> ExportFileAsync(string vpath, string outputPath, VaultExecutionOptions? options = null)
+    {
+        return ExportFileInternalAsync(vpath, outputPath, options);
+    }
+
+    public VaultNodeDetails Copy(string from, string to, VaultExecutionOptions? options = null)
     {
         string normalizedTarget = VfsPath.Normalize(to);
-        ConsoleCapture.Capture(() => _service.Copy(BuildCli("copy", ("from", from), ("to", normalizedTarget))));
+        ConsoleCapture.Capture(() => _service.Copy(BuildCli("copy", ("from", from), ("to", normalizedTarget)), options));
         return GetNodeDetails(normalizedTarget);
     }
 
-    public VaultNodeDetails Move(string from, string to)
+    public Task<VaultNodeDetails> CopyAsync(string from, string to, VaultExecutionOptions? options = null)
+    {
+        return CopyInternalAsync(from, to, options);
+    }
+
+    public VaultNodeDetails Move(string from, string to, VaultExecutionOptions? options = null)
     {
         string normalizedTarget = VfsPath.Normalize(to);
-        ConsoleCapture.Capture(() => _service.Move(BuildCli("move", ("from", from), ("to", normalizedTarget))));
+        ConsoleCapture.Capture(() => _service.Move(BuildCli("move", ("from", from), ("to", normalizedTarget)), options));
         return GetNodeDetails(normalizedTarget);
     }
 
-    public void Delete(string vpath)
+    public Task<VaultNodeDetails> MoveAsync(string from, string to, VaultExecutionOptions? options = null)
     {
-        ConsoleCapture.Capture(() => _service.Delete(BuildCli("delete", ("vpath", vpath))));
+        return MoveInternalAsync(from, to, options);
+    }
+
+    public void Delete(string vpath, VaultExecutionOptions? options = null)
+    {
+        ConsoleCapture.Capture(() => _service.Delete(BuildCli("delete", ("vpath", vpath)), options));
+    }
+
+    public Task DeleteAsync(string vpath, VaultExecutionOptions? options = null)
+    {
+        return DeleteInternalAsync(vpath, options);
     }
 
     public VaultNodeDetails Grant(string vpath, string userPublicKeyPath, string rights = "read", string? name = null)
@@ -139,6 +235,11 @@ public sealed class VaultClient : IVaultClient
         string normalizedPath = VfsPath.Normalize(vpath);
         ConsoleCapture.Capture(() => _service.Grant(BuildCli("grant", ("vpath", normalizedPath), ("user-public", userPublicKeyPath), ("rights", rights), ("name", name))));
         return GetNodeDetails(normalizedPath);
+    }
+
+    public Task<VaultNodeDetails> GrantAsync(string vpath, string userPublicKeyPath, string rights = "read", string? name = null, CancellationToken cancellationToken = default)
+    {
+        return GrantInternalAsync(vpath, userPublicKeyPath, rights, name, cancellationToken);
     }
 
     private CommandLine BuildCli(string command, params (string Key, string? Value)[] options)
@@ -195,5 +296,110 @@ public sealed class VaultClient : IVaultClient
         }
 
         return fallbackPath;
+    }
+
+    private async Task<IReadOnlyList<VaultUserView>> GetUsersInternalAsync(CancellationToken cancellationToken)
+    {
+        return await _service.GetUsersViewAsync(BuildCli("users"), cancellationToken);
+    }
+
+    private async Task<VaultNodeDetails> CreateDirectoryInternalAsync(string vpath, VaultExecutionOptions? options)
+    {
+        string normalizedPath = VfsPath.Normalize(vpath);
+        await ConsoleCapture.CaptureAsync(() => _service.MakeDirectoryAsync(BuildCli("mkdir", ("vpath", normalizedPath)), options));
+        return await GetNodeDetailsAsync(normalizedPath, GetCancellationToken(options));
+    }
+
+    private async Task<ImportResult> ImportInternalAsync(string sourcePath, string vpath, VaultExecutionOptions? options)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+
+        string requestedPath = VfsPath.Normalize(vpath);
+        IReadOnlyList<string> messages = await ConsoleCapture.CaptureAsync(() => _service.ImportFileAsync(BuildCli("import", ("src", sourcePath), ("vpath", requestedPath)), options));
+        string resolvedPath = ParseResolvedImportPath(messages, requestedPath);
+        bool isDirectory = Directory.Exists(Path.GetFullPath(Environment.ExpandEnvironmentVariables(sourcePath)));
+        VaultNodeDetails importedNode = await GetNodeDetailsAsync(resolvedPath, GetCancellationToken(options));
+        return new ImportResult(sourcePath, requestedPath, resolvedPath, isDirectory, importedNode, messages);
+    }
+
+    private async Task<VaultNodeDetails> WriteBytesInternalAsync(string vpath, byte[] content, VaultExecutionOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        string normalizedPath = VfsPath.Normalize(vpath);
+        await ConsoleCapture.CaptureAsync(() => _service.WriteFileBytesAsync(BuildCli("write", ("vpath", normalizedPath)), content, options));
+        return await GetNodeDetailsAsync(normalizedPath, GetCancellationToken(options));
+    }
+
+    private async Task<VaultNodeDetails> WriteFromFileInternalAsync(string vpath, string sourcePath, VaultExecutionOptions? options)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+
+        string normalizedPath = VfsPath.Normalize(vpath);
+        await ConsoleCapture.CaptureAsync(() => _service.WriteFileAsync(BuildCli("write", ("vpath", normalizedPath), ("src", sourcePath)), options));
+        return await GetNodeDetailsAsync(normalizedPath, GetCancellationToken(options));
+    }
+
+    private async Task<FileExportResult> ExportFileInternalAsync(string vpath, string outputPath, VaultExecutionOptions? options)
+    {
+        string normalizedPath = VfsPath.Normalize(vpath);
+        IReadOnlyList<string> messages = await ConsoleCapture.CaptureAsync(() => _service.ExportFileAsync(BuildCli("export", ("vpath", normalizedPath), ("out", outputPath)), options));
+        return new FileExportResult(normalizedPath, Path.GetFullPath(Environment.ExpandEnvironmentVariables(outputPath)), messages);
+    }
+
+    private async Task<VaultNodeDetails> CopyInternalAsync(string from, string to, VaultExecutionOptions? options)
+    {
+        string normalizedTarget = VfsPath.Normalize(to);
+        await ConsoleCapture.CaptureAsync(() => _service.CopyAsync(BuildCli("copy", ("from", from), ("to", normalizedTarget)), options));
+        return await GetNodeDetailsAsync(normalizedTarget, GetCancellationToken(options));
+    }
+
+    private async Task<VaultNodeDetails> MoveInternalAsync(string from, string to, VaultExecutionOptions? options)
+    {
+        string normalizedTarget = VfsPath.Normalize(to);
+        await ConsoleCapture.CaptureAsync(() => _service.MoveAsync(BuildCli("move", ("from", from), ("to", normalizedTarget)), options));
+        return await GetNodeDetailsAsync(normalizedTarget, GetCancellationToken(options));
+    }
+
+    private async Task DeleteInternalAsync(string vpath, VaultExecutionOptions? options)
+    {
+        await ConsoleCapture.CaptureAsync(() => _service.DeleteAsync(BuildCli("delete", ("vpath", vpath)), options));
+    }
+
+    private async Task<VaultNodeDetails> GrantInternalAsync(string vpath, string userPublicKeyPath, string rights, string? name, CancellationToken cancellationToken)
+    {
+        string normalizedPath = VfsPath.Normalize(vpath);
+        await ConsoleCapture.CaptureAsync(() => _service.GrantAsync(BuildCli("grant", ("vpath", normalizedPath), ("user-public", userPublicKeyPath), ("rights", rights), ("name", name)), cancellationToken));
+        return await GetNodeDetailsAsync(normalizedPath, cancellationToken);
+    }
+
+    private async Task<VaultTreeNode> BuildTreeAsync(string path, CancellationToken cancellationToken)
+    {
+        VaultNodeDetails node = await GetNodeDetailsAsync(path, cancellationToken);
+        if (node.Type != "dir")
+        {
+            return new VaultTreeNode(node.Path, node.Name, node.Type, node.Size, node.ModifiedUtc, Array.Empty<VaultTreeNode>());
+        }
+
+        List<VaultTreeNode> children = new List<VaultTreeNode>();
+        VaultDirectoryView directory = await BrowseDirectoryAsync(path, cancellationToken);
+        foreach (VaultEntryView entry in directory.Entries)
+        {
+            if (entry.Type == "dir")
+            {
+                children.Add(await BuildTreeAsync(entry.Path, cancellationToken));
+            }
+            else
+            {
+                children.Add(new VaultTreeNode(entry.Path, entry.Name, entry.Type, entry.Size, entry.ModifiedUtc, Array.Empty<VaultTreeNode>()));
+            }
+        }
+
+        return new VaultTreeNode(node.Path, node.Name, node.Type, node.Size, node.ModifiedUtc, children);
+    }
+
+    private static CancellationToken GetCancellationToken(VaultExecutionOptions? options)
+    {
+        return options?.CancellationToken ?? CancellationToken.None;
     }
 }

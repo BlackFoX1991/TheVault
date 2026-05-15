@@ -1,0 +1,369 @@
+using FastLZMA2Net;
+
+namespace TheVault.Services;
+
+internal static class VaultObjectStorageService
+{
+    public const string BinaryObjectExtension = ".blob";
+
+    private const int ChunkPlaintextBytes = 4 * 1024 * 1024;
+    private const int MinimumCompressionBytes = 8 * 1024;
+    private const byte FormatVersion = 1;
+    private const byte CompressionNone = 0;
+    private const byte CompressionLzma2 = 1;
+    private const int CompressionLevel = 4;
+
+    private static readonly byte[] Magic = "TVOB"u8.ToArray();
+
+    private static readonly HashSet<string> PrecompressedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".7z", ".avi", ".bz2", ".cab", ".docx", ".epub", ".gif", ".gz", ".heic", ".jpeg", ".jpg", ".m4a", ".m4v",
+        ".mkv", ".mov", ".mp3", ".mp4", ".odt", ".ogg", ".ogv", ".opus", ".pdf", ".png", ".pptx", ".rar", ".svgz",
+        ".tgz", ".vsix", ".webm", ".webp", ".xlsx", ".xz", ".zip"
+    };
+
+    public static string CreateObjectName()
+    {
+        return Guid.NewGuid().ToString("N") + BinaryObjectExtension;
+    }
+
+    public static string CreateBindingId()
+    {
+        return Guid.NewGuid().ToString("N");
+    }
+
+    public static bool IsLegacyObjectName(string objectName)
+    {
+        return objectName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static async Task WriteObjectFromFileAsync(
+        string sourcePath,
+        string objectPath,
+        string bindingId,
+        string virtualPath,
+        byte[] fileKey,
+        CancellationToken cancellationToken,
+        Action<long, long>? reportProgress = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(virtualPath);
+        ArgumentNullException.ThrowIfNull(fileKey);
+
+        await using FileStream sourceStream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using FileStream destinationStream = new FileStream(objectPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 128, FileOptions.Asynchronous);
+        long totalBytes = sourceStream.Length;
+        int chunkCount = ComputeChunkCount(totalBytes);
+        await WriteHeaderAsync(destinationStream, totalBytes, chunkCount, cancellationToken);
+
+        long processedBytes = 0L;
+        byte[] buffer = GC.AllocateUninitializedArray<byte>(ChunkPlaintextBytes);
+        for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
+        {
+            int bytesRead = await ReadAtLeastAsync(sourceStream, buffer, cancellationToken);
+            if (bytesRead <= 0)
+            {
+                break;
+            }
+
+            byte[] plaintextChunk = buffer.AsSpan(0, bytesRead).ToArray();
+            StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, fileKey);
+            await WriteChunkAsync(destinationStream, chunk, cancellationToken);
+            processedBytes += bytesRead;
+            reportProgress?.Invoke(processedBytes, totalBytes);
+        }
+    }
+
+    public static async Task WriteObjectFromBytesAsync(
+        byte[] content,
+        string objectPath,
+        string bindingId,
+        string virtualPath,
+        byte[] fileKey,
+        CancellationToken cancellationToken,
+        Action<long, long>? reportProgress = null)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(virtualPath);
+        ArgumentNullException.ThrowIfNull(fileKey);
+
+        await using FileStream destinationStream = new FileStream(objectPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 128, FileOptions.Asynchronous);
+        int chunkCount = ComputeChunkCount(content.LongLength);
+        await WriteHeaderAsync(destinationStream, content.LongLength, chunkCount, cancellationToken);
+
+        long processedBytes = 0L;
+        for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
+        {
+            int offset = chunkIndex * ChunkPlaintextBytes;
+            int count = Math.Min(ChunkPlaintextBytes, content.Length - offset);
+            byte[] plaintextChunk = content.AsSpan(offset, count).ToArray();
+            StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, fileKey);
+            await WriteChunkAsync(destinationStream, chunk, cancellationToken);
+            processedBytes += count;
+            reportProgress?.Invoke(processedBytes, content.LongLength);
+        }
+    }
+
+    public static async Task<byte[]> ReadObjectBytesAsync(
+        string objectPath,
+        string bindingId,
+        byte[] fileKey,
+        CancellationToken cancellationToken,
+        Action<long, long>? reportProgress = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
+        ArgumentNullException.ThrowIfNull(fileKey);
+
+        await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
+        if (header.UncompressedSize > int.MaxValue)
+        {
+            throw new InvalidOperationException("The requested object is too large to be materialized as a byte array.");
+        }
+
+        using MemoryStream outputStream = new MemoryStream((int)header.UncompressedSize);
+        await ReadObjectToStreamCoreAsync(sourceStream, outputStream, bindingId, fileKey, header, cancellationToken, reportProgress);
+        return outputStream.ToArray();
+    }
+
+    public static async Task ReadObjectToFileAsync(
+        string objectPath,
+        string outputPath,
+        string bindingId,
+        byte[] fileKey,
+        CancellationToken cancellationToken,
+        Action<long, long>? reportProgress = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
+        ArgumentNullException.ThrowIfNull(fileKey);
+
+        await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? throw new InvalidOperationException("Unable to determine export directory."));
+        await using FileStream destinationStream = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 128, FileOptions.Asynchronous);
+        StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
+        await ReadObjectToStreamCoreAsync(sourceStream, destinationStream, bindingId, fileKey, header, cancellationToken, reportProgress);
+    }
+
+    private static async Task ReadObjectToStreamCoreAsync(
+        Stream sourceStream,
+        Stream destinationStream,
+        string bindingId,
+        byte[] fileKey,
+        StoredObjectHeader header,
+        CancellationToken cancellationToken,
+        Action<long, long>? reportProgress)
+    {
+        long writtenBytes = 0L;
+        for (int chunkIndex = 0; chunkIndex < header.ChunkCount; chunkIndex++)
+        {
+            StoredChunk chunk = await ReadChunkAsync(sourceStream, cancellationToken);
+            byte[] plaintextChunk = DecryptChunk(chunk, bindingId, chunkIndex, fileKey);
+            await destinationStream.WriteAsync(plaintextChunk, cancellationToken);
+            writtenBytes += plaintextChunk.LongLength;
+            reportProgress?.Invoke(writtenBytes, header.UncompressedSize);
+        }
+    }
+
+    private static StoredChunk CreateStoredChunk(byte[] plaintextChunk, string virtualPath, string bindingId, int chunkIndex, byte[] fileKey)
+    {
+        byte compressionAlgorithm = CompressionNone;
+        byte[] payload = plaintextChunk;
+        if (ShouldAttemptCompression(virtualPath, plaintextChunk.Length))
+        {
+            try
+            {
+                byte[] compressed = FL2.Compress(plaintextChunk, CompressionLevel);
+                if (compressed.Length < plaintextChunk.Length)
+                {
+                    compressionAlgorithm = CompressionLzma2;
+                    payload = compressed;
+                }
+            }
+            catch (FL2Exception ex)
+            {
+                throw new InvalidOperationException("LZMA2 compression failed.", ex);
+            }
+        }
+
+        byte[] aad = BuildChunkAad(bindingId, chunkIndex);
+        CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptAesGcmRaw(fileKey, payload, aad);
+        return new StoredChunk(compressionAlgorithm, plaintextChunk.Length, encrypted.Nonce, encrypted.Tag, encrypted.Ciphertext);
+    }
+
+    private static byte[] DecryptChunk(StoredChunk chunk, string bindingId, int chunkIndex, byte[] fileKey)
+    {
+        byte[] aad = BuildChunkAad(bindingId, chunkIndex);
+        byte[] payload = CryptoService.DecryptAesGcmRaw(fileKey, chunk.Nonce, chunk.Ciphertext, chunk.Tag, aad);
+        if (chunk.CompressionAlgorithm == CompressionNone)
+        {
+            return payload;
+        }
+
+        if (chunk.CompressionAlgorithm != CompressionLzma2)
+        {
+            throw new InvalidDataException($"Unsupported object compression algorithm id: {chunk.CompressionAlgorithm}");
+        }
+
+        try
+        {
+            byte[] decompressed = FL2.Decompress(payload);
+            if (decompressed.Length != chunk.UncompressedLength)
+            {
+                throw new InvalidDataException("Chunk length mismatch after decompression.");
+            }
+
+            return decompressed;
+        }
+        catch (FL2Exception ex)
+        {
+            throw new InvalidDataException("LZMA2 decompression failed.", ex);
+        }
+    }
+
+    private static bool ShouldAttemptCompression(string virtualPath, int plaintextLength)
+    {
+        if (plaintextLength < MinimumCompressionBytes)
+        {
+            return false;
+        }
+
+        string extension = Path.GetExtension(virtualPath);
+        return extension.Length == 0 || !PrecompressedExtensions.Contains(extension);
+    }
+
+    private static async Task WriteHeaderAsync(Stream stream, long uncompressedSize, int chunkCount, CancellationToken cancellationToken)
+    {
+        await stream.WriteAsync(Magic, cancellationToken);
+        await stream.WriteAsync(new[] { FormatVersion, (byte)0, (byte)0, (byte)0 }, cancellationToken);
+        await WriteInt32Async(stream, chunkCount, cancellationToken);
+        await WriteInt64Async(stream, uncompressedSize, cancellationToken);
+    }
+
+    private static async Task<StoredObjectHeader> ReadHeaderAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        byte[] magic = await ReadExactAsync(stream, Magic.Length, cancellationToken);
+        if (!magic.AsSpan().SequenceEqual(Magic))
+        {
+            throw new InvalidDataException("Unsupported object file format.");
+        }
+
+        byte[] preamble = await ReadExactAsync(stream, 4, cancellationToken);
+        if (preamble[0] != FormatVersion)
+        {
+            throw new InvalidDataException($"Unsupported object file version: {preamble[0]}");
+        }
+
+        int chunkCount = await ReadInt32Async(stream, cancellationToken);
+        long uncompressedSize = await ReadInt64Async(stream, cancellationToken);
+        return new StoredObjectHeader(uncompressedSize, chunkCount);
+    }
+
+    private static async Task WriteChunkAsync(Stream stream, StoredChunk chunk, CancellationToken cancellationToken)
+    {
+        await stream.WriteAsync(new[] { chunk.CompressionAlgorithm }, cancellationToken);
+        await WriteInt32Async(stream, chunk.UncompressedLength, cancellationToken);
+        await WriteInt32Async(stream, chunk.Nonce.Length, cancellationToken);
+        await WriteInt32Async(stream, chunk.Tag.Length, cancellationToken);
+        await WriteInt32Async(stream, chunk.Ciphertext.Length, cancellationToken);
+        await stream.WriteAsync(chunk.Nonce, cancellationToken);
+        await stream.WriteAsync(chunk.Tag, cancellationToken);
+        await stream.WriteAsync(chunk.Ciphertext, cancellationToken);
+    }
+
+    private static async Task<StoredChunk> ReadChunkAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        byte[] compressionAlgorithm = await ReadExactAsync(stream, 1, cancellationToken);
+        int uncompressedLength = await ReadInt32Async(stream, cancellationToken);
+        int nonceLength = await ReadInt32Async(stream, cancellationToken);
+        int tagLength = await ReadInt32Async(stream, cancellationToken);
+        int ciphertextLength = await ReadInt32Async(stream, cancellationToken);
+        byte[] nonce = await ReadExactAsync(stream, nonceLength, cancellationToken);
+        byte[] tag = await ReadExactAsync(stream, tagLength, cancellationToken);
+        byte[] ciphertext = await ReadExactAsync(stream, ciphertextLength, cancellationToken);
+        return new StoredChunk(compressionAlgorithm[0], uncompressedLength, nonce, tag, ciphertext);
+    }
+
+    private static byte[] BuildChunkAad(string bindingId, int chunkIndex)
+    {
+        return Encoding.UTF8.GetBytes($"TheVault.Object:{bindingId}:{chunkIndex}");
+    }
+
+    private static int ComputeChunkCount(long contentLength)
+    {
+        return contentLength == 0L
+            ? 0
+            : (int)((contentLength + ChunkPlaintextBytes - 1L) / ChunkPlaintextBytes);
+    }
+
+    private static async Task<int> ReadAtLeastAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
+    {
+        int totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            int bytesRead = await stream.ReadAsync(buffer.AsMemory(totalRead, buffer.Length - totalRead), cancellationToken);
+            if (bytesRead == 0)
+            {
+                break;
+            }
+
+            totalRead += bytesRead;
+            if (totalRead == buffer.Length)
+            {
+                break;
+            }
+        }
+
+        return totalRead;
+    }
+
+    private static async Task<byte[]> ReadExactAsync(Stream stream, int length, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[length];
+        int totalRead = 0;
+        while (totalRead < length)
+        {
+            int bytesRead = await stream.ReadAsync(buffer.AsMemory(totalRead, length - totalRead), cancellationToken);
+            if (bytesRead == 0)
+            {
+                throw new EndOfStreamException("Unexpected end of object stream.");
+            }
+
+            totalRead += bytesRead;
+        }
+
+        return buffer;
+    }
+
+    private static Task WriteInt32Async(Stream stream, int value, CancellationToken cancellationToken)
+    {
+        return stream.WriteAsync(BitConverter.GetBytes(value), cancellationToken).AsTask();
+    }
+
+    private static Task WriteInt64Async(Stream stream, long value, CancellationToken cancellationToken)
+    {
+        return stream.WriteAsync(BitConverter.GetBytes(value), cancellationToken).AsTask();
+    }
+
+    private static async Task<int> ReadInt32Async(Stream stream, CancellationToken cancellationToken)
+    {
+        byte[] buffer = await ReadExactAsync(stream, sizeof(int), cancellationToken);
+        return BitConverter.ToInt32(buffer, 0);
+    }
+
+    private static async Task<long> ReadInt64Async(Stream stream, CancellationToken cancellationToken)
+    {
+        byte[] buffer = await ReadExactAsync(stream, sizeof(long), cancellationToken);
+        return BitConverter.ToInt64(buffer, 0);
+    }
+
+    private readonly record struct StoredObjectHeader(long UncompressedSize, int ChunkCount);
+
+    private readonly record struct StoredChunk(byte CompressionAlgorithm, int UncompressedLength, byte[] Nonce, byte[] Tag, byte[] Ciphertext);
+}

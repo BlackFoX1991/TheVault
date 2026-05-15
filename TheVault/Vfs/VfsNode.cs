@@ -14,6 +14,8 @@ public sealed class VfsNode
 
     public string? ObjectName { get; set; }
 
+    public string? ObjectBindingId { get; set; }
+
     public long Size { get; set; }
 
     public string CreatedUtc { get; set; } = DateTimeOffset.UtcNow.ToString("O");

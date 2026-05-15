@@ -133,8 +133,8 @@ public partial class StartupWizardForm : Form
         try
         {
             SessionContext = CurrentMode == WizardMode.NewVault
-                ? ProgressDialog.Execute(this, "Creating Vault", "Creating the vault and validating the session...", CreateNewVaultSession)
-                : ProgressDialog.Execute(this, "Opening Vault", "Opening the vault and validating the session...", CreateExistingVaultSession);
+                ? ProgressDialog.Execute(this, "Creating Vault", "Creating the vault and validating the session...", CreateNewVaultSessionAsync)
+                : ProgressDialog.Execute(this, "Opening Vault", "Opening the vault and validating the session...", CreateExistingVaultSessionAsync);
 
             UiStateStore.Instance.RememberRecentVault(SessionContext.Connection.VaultPath, SessionContext.Connection.KeyPath);
             DialogResult = DialogResult.OK;
@@ -146,7 +146,7 @@ public partial class StartupWizardForm : Form
         }
     }
 
-    private VaultSessionContext CreateNewVaultSession()
+    private async Task<VaultSessionContext> CreateNewVaultSessionAsync(VaultExecutionOptions options)
     {
         InitializeVaultRequest request = new InitializeVaultRequest(
             VaultPath: vaultPathTextBox.Text.Trim(),
@@ -155,11 +155,11 @@ public partial class StartupWizardForm : Form
             KeyPassword: NormalizeOptionalText(keyPasswordTextBox.Text),
             Force: forceInitializeCheckBox.Checked);
 
-        _toolkit.InitializeVault(request);
-        return CreateExistingVaultSession();
+        await _toolkit.InitializeVaultAsync(request, options.CancellationToken);
+        return await CreateExistingVaultSessionAsync(options);
     }
 
-    private VaultSessionContext CreateExistingVaultSession()
+    private async Task<VaultSessionContext> CreateExistingVaultSessionAsync(VaultExecutionOptions options)
     {
         VaultConnectionOptions connection = new VaultConnectionOptions(
             VaultPath: vaultPathTextBox.Text.Trim(),
@@ -168,8 +168,8 @@ public partial class StartupWizardForm : Form
             KeyPassword: NormalizeOptionalText(keyPasswordTextBox.Text));
 
         IVaultClient client = _toolkit.CreateClient(connection);
-        VaultOverview overview = client.GetOverview();
-        VaultSessionInfo sessionInfo = client.GetSessionInfo();
+        VaultOverview overview = await client.GetOverviewAsync(options.CancellationToken);
+        VaultSessionInfo sessionInfo = await client.GetSessionInfoAsync(options.CancellationToken);
         return new VaultSessionContext(_toolkit, client, connection, overview, sessionInfo);
     }
 

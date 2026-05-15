@@ -42,7 +42,7 @@ public partial class MainForm : Form
         }
 
         _initialized = true;
-        if (!LoadVaultStructure(_sessionContext.Client.GetPreferredStartDirectory()))
+        if (!LoadVaultStructure(null))
         {
             Close();
         }
@@ -57,7 +57,7 @@ public partial class MainForm : Form
         }
 
         _sessionContext = wizardForm.SessionContext;
-        LoadVaultStructure(_sessionContext.Client.GetPreferredStartDirectory());
+        LoadVaultStructure(null);
     }
 
     private void SessionInfoToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -71,6 +71,7 @@ public partial class MainForm : Form
             $"Owner ID: {overview.OwnerId}{Environment.NewLine}" +
             $"Key path: {sessionInfo.KeyPath}{Environment.NewLine}" +
             $"Format: {overview.Format} v{overview.Version}{Environment.NewLine}" +
+            $"Content compression: {overview.ContentCompression}{Environment.NewLine}" +
             $"Nodes: {overview.NodeCount} | Users: {overview.UserCount} | Journal entries: {overview.JournalCount}{Environment.NewLine}" +
             $"Created: {overview.CreatedUtc}";
 
@@ -88,7 +89,7 @@ public partial class MainForm : Form
 
     private void UsersToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        if (!TryRunOperation("Loading Users", "Loading users known to the vault...", () => _sessionContext.Client.GetUsers(), out IReadOnlyList<VaultUserView> users))
+        if (!TryRunOperationAsync("Loading Users", "Loading users known to the vault...", () => _sessionContext.Client.GetUsersAsync(), out IReadOnlyList<VaultUserView> users))
         {
             return;
         }
@@ -105,7 +106,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (!TryRunOperation("Generating Key", "Generating the encrypted key container...", () => _sessionContext.Toolkit.GenerateKey(dialog.Request), out KeyGenerationResult result))
+        if (!TryRunOperationAsync("Generating Key", "Generating the encrypted key container...", () => _sessionContext.Toolkit.GenerateKeyAsync(dialog.Request), out KeyGenerationResult result))
         {
             return;
         }
@@ -128,7 +129,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (!TryRunOperation("Protecting Key", "Creating the protected key container...", () => _sessionContext.Toolkit.ProtectKey(dialog.Request), out ProtectedKeyResult result))
+        if (!TryRunOperationAsync("Protecting Key", "Creating the protected key container...", () => _sessionContext.Toolkit.ProtectKeyAsync(dialog.Request), out ProtectedKeyResult result))
         {
             return;
         }
@@ -151,7 +152,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (!TryRunOperation("Exporting Public Key", "Exporting the public key from the key container...", () => _sessionContext.Toolkit.ExportPublicKey(dialog.Request), out PublicKeyExportResult result))
+        if (!TryRunOperationAsync("Exporting Public Key", "Exporting the public key from the key container...", () => _sessionContext.Toolkit.ExportPublicKeyAsync(dialog.Request), out PublicKeyExportResult result))
         {
             return;
         }
@@ -344,7 +345,7 @@ public partial class MainForm : Form
         VaultDirectoryView resolvedDirectory;
         if (!_directoryCache.TryGetValue(tag.Path, out VaultDirectoryView? cachedDirectory) || cachedDirectory is null)
         {
-            if (!TryRunOperation("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectory(tag.Path), out VaultDirectoryView loadedDirectory))
+            if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectoryAsync(tag.Path), out VaultDirectoryView loadedDirectory))
             {
                 e.Cancel = true;
                 return;
@@ -572,7 +573,7 @@ public partial class MainForm : Form
 
     private bool LoadVaultStructure(string? targetPath)
     {
-        if (!TryRunOperation("Loading Vault", "Loading folders and files...", () => BuildLoadSnapshot(targetPath), out VaultLoadSnapshot snapshot))
+        if (!TryRunOperationAsync("Loading Vault", "Loading folders and files...", () => BuildLoadSnapshotAsync(targetPath), out VaultLoadSnapshot snapshot))
         {
             return false;
         }
@@ -592,26 +593,26 @@ public partial class MainForm : Form
         return true;
     }
 
-    private VaultLoadSnapshot BuildLoadSnapshot(string? targetPath)
+    private async Task<VaultLoadSnapshot> BuildLoadSnapshotAsync(string? targetPath)
     {
-        VaultOverview overview = _sessionContext.Client.GetOverview();
-        VaultSessionInfo sessionInfo = _sessionContext.Client.GetSessionInfo();
+        VaultOverview overview = await _sessionContext.Client.GetOverviewAsync();
+        VaultSessionInfo sessionInfo = await _sessionContext.Client.GetSessionInfoAsync();
 
-        string preferredTarget = VaultPathUtility.Normalize(targetPath ?? _sessionContext.Client.GetPreferredStartDirectory());
+        string preferredTarget = VaultPathUtility.Normalize(targetPath ?? await _sessionContext.Client.GetPreferredStartDirectoryAsync());
         string rootPath = "/";
         VaultNodeDetails rootDetails;
         VaultDirectoryView rootDirectory;
 
         try
         {
-            rootDetails = _sessionContext.Client.GetNodeDetails(rootPath);
-            rootDirectory = _sessionContext.Client.BrowseDirectory(rootPath);
+            rootDetails = await _sessionContext.Client.GetNodeDetailsAsync(rootPath);
+            rootDirectory = await _sessionContext.Client.BrowseDirectoryAsync(rootPath);
         }
         catch
         {
-            rootPath = VaultPathUtility.Normalize(_sessionContext.Client.GetPreferredStartDirectory());
-            rootDetails = _sessionContext.Client.GetNodeDetails(rootPath);
-            rootDirectory = _sessionContext.Client.BrowseDirectory(rootPath);
+            rootPath = VaultPathUtility.Normalize(await _sessionContext.Client.GetPreferredStartDirectoryAsync());
+            rootDetails = await _sessionContext.Client.GetNodeDetailsAsync(rootPath);
+            rootDirectory = await _sessionContext.Client.BrowseDirectoryAsync(rootPath);
             if (!VaultPathUtility.IsDescendantOrSelf(rootPath, preferredTarget))
             {
                 preferredTarget = rootPath;
@@ -623,7 +624,7 @@ public partial class MainForm : Form
         {
             try
             {
-                Dictionary<string, VaultDirectoryView> directories = LoadDirectoryChain(rootPath, rootDirectory, resolvedTarget);
+                Dictionary<string, VaultDirectoryView> directories = await LoadDirectoryChainAsync(rootPath, rootDirectory, resolvedTarget);
                 string rootNodeText = rootPath == "/" ? "Vault" : string.IsNullOrWhiteSpace(rootDetails.Name) ? VaultPathUtility.GetName(rootPath) : rootDetails.Name;
                 return new VaultLoadSnapshot(rootPath, resolvedTarget, rootNodeText, overview, sessionInfo, directories);
             }
@@ -634,7 +635,7 @@ public partial class MainForm : Form
         }
     }
 
-    private Dictionary<string, VaultDirectoryView> LoadDirectoryChain(string rootPath, VaultDirectoryView rootDirectory, string targetPath)
+    private async Task<Dictionary<string, VaultDirectoryView>> LoadDirectoryChainAsync(string rootPath, VaultDirectoryView rootDirectory, string targetPath)
     {
         Dictionary<string, VaultDirectoryView> directories = new(StringComparer.Ordinal)
         {
@@ -643,7 +644,7 @@ public partial class MainForm : Form
 
         foreach (string path in VaultPathUtility.GetChain(rootPath, targetPath).Skip(1))
         {
-            directories[path] = _sessionContext.Client.BrowseDirectory(path);
+            directories[path] = await _sessionContext.Client.BrowseDirectoryAsync(path);
         }
 
         return directories;
@@ -737,7 +738,7 @@ public partial class MainForm : Form
 
             if (_directoryCache.TryGetValue(currentPath, out VaultDirectoryView? currentDirectory) && currentDirectory is not null)
             {
-                PopulateDirectoryNode(currentNode, currentDirectory, true);
+                PopulateDirectoryNode(currentNode, currentDirectory, false);
             }
 
             if (expandParents)
@@ -758,7 +759,7 @@ public partial class MainForm : Form
         VaultDirectoryView resolvedDirectory;
         if (!_directoryCache.TryGetValue(normalizedPath, out VaultDirectoryView? cachedDirectory) || cachedDirectory is null)
         {
-            if (!TryRunOperation("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectory(normalizedPath), out VaultDirectoryView loadedDirectory))
+            if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectoryAsync(normalizedPath), out VaultDirectoryView loadedDirectory))
             {
                 return false;
             }
@@ -846,7 +847,7 @@ public partial class MainForm : Form
             Directory.CreateDirectory(tempDirectory);
 
             string tempFilePath = Path.Combine(tempDirectory, entry.Name);
-            ProgressDialog.Execute(this, "Opening File", "Exporting the file to a temporary location...", () => _sessionContext.Client.ExportFile(entry.Path, tempFilePath));
+            ProgressDialog.Execute(this, "Opening File", "Exporting the file to a temporary location...", options => _sessionContext.Client.ExportFileAsync(entry.Path, tempFilePath, options));
 
             string originalHash = ComputeFileHash(tempFilePath);
             ProcessStartInfo startInfo = new ProcessStartInfo(tempFilePath)
@@ -929,7 +930,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (TryRunOperation("Importing File", "Writing the modified file back to the vault...", () => _sessionContext.Client.WriteFromFile(session.VaultPath, session.TempFilePath), out VaultNodeDetails _))
+        if (TryRunOperationAsync("Importing File", "Writing the modified file back to the vault...", options => _sessionContext.Client.WriteFromFileAsync(session.VaultPath, session.TempFilePath, options), out VaultNodeDetails _))
         {
             TryDeleteDirectory(session.TempDirectory);
             LoadVaultStructure(_currentPath);
@@ -954,7 +955,7 @@ public partial class MainForm : Form
         }
 
         string folderPath = VaultPathUtility.Resolve(parentPath, input);
-        if (TryRunOperation("Creating Folder", "Creating the folder inside the vault...", () => _sessionContext.Client.CreateDirectory(folderPath), out VaultNodeDetails _))
+        if (TryRunOperationAsync("Creating Folder", "Creating the folder inside the vault...", options => _sessionContext.Client.CreateDirectoryAsync(folderPath, options), out VaultNodeDetails _))
         {
             LoadVaultStructure(folderPath);
         }
@@ -978,13 +979,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (TryRunOperation("Importing Dropped Items", "Encrypting and importing the dropped files and folders...", () =>
-            {
-                foreach (string path in importPaths)
-                {
-                    _sessionContext.Client.Import(path, targetDirectory);
-                }
-            }))
+        if (TryRunOperationAsync("Importing Dropped Items", "Encrypting and importing the dropped files and folders...", options => ImportPathsAsync(importPaths, targetDirectory, options)))
         {
             LoadVaultStructure(targetDirectory);
         }
@@ -1012,7 +1007,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (TryRunOperation("Writing Text File", "Creating the text file inside the vault...", () => _sessionContext.Client.WriteText(dialog.VaultPath, dialog.ContentText), out VaultNodeDetails _))
+        if (TryRunOperationAsync("Writing Text File", "Creating the text file inside the vault...", options => _sessionContext.Client.WriteTextAsync(dialog.VaultPath, dialog.ContentText, options), out VaultNodeDetails _))
         {
             LoadVaultStructure(VaultPathUtility.GetParent(dialog.VaultPath));
         }
@@ -1037,13 +1032,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (TryRunOperation("Importing Files", "Encrypting and importing the selected files...", () =>
-            {
-                foreach (string fileName in dialog.FileNames)
-                {
-                    _sessionContext.Client.Import(fileName, targetDirectory);
-                }
-            }))
+        if (TryRunOperationAsync("Importing Files", "Encrypting and importing the selected files...", options => ImportPathsAsync(dialog.FileNames, targetDirectory, options)))
         {
             LoadVaultStructure(targetDirectory);
         }
@@ -1068,7 +1057,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (TryRunOperation("Importing Folder", "Encrypting and importing the selected folder...", () => _sessionContext.Client.Import(dialog.SelectedPath, targetDirectory), out ImportResult _))
+        if (TryRunOperationAsync("Importing Folder", "Encrypting and importing the selected folder...", options => _sessionContext.Client.ImportAsync(dialog.SelectedPath, targetDirectory, options), out ImportResult _))
         {
             LoadVaultStructure(targetDirectory);
         }
@@ -1094,7 +1083,7 @@ public partial class MainForm : Form
             return;
         }
 
-        TryRunOperation("Exporting File", "Decrypting and exporting the selected file...", () => _sessionContext.Client.ExportFile(entry.Path, dialog.FileName), out FileExportResult _);
+        TryRunOperationAsync("Exporting File", "Decrypting and exporting the selected file...", options => _sessionContext.Client.ExportFileAsync(entry.Path, dialog.FileName, options), out FileExportResult _);
     }
 
     private void EditSelectedTextFile()
@@ -1105,7 +1094,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (!TryRunOperation("Loading File", "Reading the file content from the vault...", () => _sessionContext.Client.ReadFileContent(entry.Path), out VaultFileContent content))
+        if (!TryRunOperationAsync("Loading File", "Reading the file content from the vault...", () => _sessionContext.Client.ReadFileContentAsync(entry.Path), out VaultFileContent content))
         {
             return;
         }
@@ -1134,7 +1123,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (TryRunOperation("Saving Text File", "Writing the updated text content back to the vault...", () => _sessionContext.Client.WriteText(entry.Path, dialog.ContentText), out VaultNodeDetails _))
+        if (TryRunOperationAsync("Saving Text File", "Writing the updated text content back to the vault...", options => _sessionContext.Client.WriteTextAsync(entry.Path, dialog.ContentText, options), out VaultNodeDetails _))
         {
             LoadVaultStructure(_currentPath);
         }
@@ -1187,7 +1176,7 @@ public partial class MainForm : Form
             reloadPath = _rootPath;
         }
 
-        if (TryRunOperation("Deleting Item", "Deleting the selected vault item...", () => _sessionContext.Client.Delete(normalizedPath)))
+        if (TryRunOperationAsync("Deleting Item", "Deleting the selected vault item...", options => _sessionContext.Client.DeleteAsync(normalizedPath, options)))
         {
             LoadVaultStructure(reloadPath);
         }
@@ -1306,6 +1295,7 @@ public partial class MainForm : Form
         AddSessionInfoRow("Owner ID", overview.OwnerId);
         AddSessionInfoRow("Key path", sessionInfo.KeyPath);
         AddSessionInfoRow("Format", $"{overview.Format} v{overview.Version}");
+        AddSessionInfoRow("Compression", overview.ContentCompression);
         AddSessionInfoRow("Nodes", overview.NodeCount.ToString());
         AddSessionInfoRow("Users", overview.UserCount.ToString());
         AddSessionInfoRow("Journal entries", overview.JournalCount.ToString());
@@ -1477,21 +1467,10 @@ public partial class MainForm : Form
         string stagingRoot = Path.Combine(_temporaryWorkspaceRoot, "DragOut", Guid.NewGuid().ToString("N"));
         string exportPath = Path.Combine(stagingRoot, SanitizeFileSystemName(payload.Name));
 
-        bool success = TryRunOperation(
+        bool success = TryRunOperationAsync(
             "Preparing Drag Export",
             "Exporting the selected vault item to a temporary drag-and-drop location...",
-            () =>
-            {
-                Directory.CreateDirectory(stagingRoot);
-                if (payload.IsDirectory)
-                {
-                    ExportDirectoryRecursively(payload.SourcePath, exportPath);
-                }
-                else
-                {
-                    _sessionContext.Client.ExportFile(payload.SourcePath, exportPath);
-                }
-            });
+            options => ExportDragPayloadAsync(payload, stagingRoot, exportPath, options));
 
         if (!success)
         {
@@ -1585,22 +1564,175 @@ public partial class MainForm : Form
         return !_directoryCache.TryGetValue(normalizedPath, out VaultDirectoryView? directory) || directory.CanCreate;
     }
 
-    private void ExportDirectoryRecursively(string sourcePath, string outputDirectory)
+    private async Task ImportPathsAsync(IReadOnlyList<string> sourcePaths, string targetDirectory, VaultExecutionOptions options)
     {
-        Directory.CreateDirectory(outputDirectory);
-        VaultDirectoryView directory = _sessionContext.Client.BrowseDirectory(sourcePath);
-        foreach (VaultEntryView entry in directory.Entries)
+        List<(string SourcePath, long WorkUnits)> workItems = sourcePaths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(path => (SourcePath: path, WorkUnits: EstimateImportWorkUnits(path)))
+            .ToList();
+
+        long totalUnits = Math.Max(workItems.Sum(item => item.WorkUnits), 1L);
+        long completedUnits = 0L;
+        ReportProgress(options, "Preparing import batch", targetDirectory, 0L, totalUnits);
+
+        foreach ((string sourcePath, long workUnits) in workItems)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+
+            IProgress<VaultOperationProgress> nestedProgress = CreateNestedProgress(
+                options,
+                sourcePath,
+                totalUnits,
+                completedUnits,
+                workUnits);
+
+            VaultExecutionOptions nestedOptions = new VaultExecutionOptions
+            {
+                Progress = nestedProgress,
+                CancellationToken = options.CancellationToken
+            };
+
+            await _sessionContext.Client.ImportAsync(sourcePath, targetDirectory, nestedOptions);
+            completedUnits = Math.Min(completedUnits + workUnits, totalUnits);
+            ReportProgress(options, "Import completed", sourcePath, completedUnits, totalUnits);
+        }
+    }
+
+    private async Task ExportDragPayloadAsync(VaultDragPayload payload, string stagingRoot, string exportPath, VaultExecutionOptions options)
+    {
+        Directory.CreateDirectory(stagingRoot);
+        if (!payload.IsDirectory)
+        {
+            await _sessionContext.Client.ExportFileAsync(payload.SourcePath, exportPath, options);
+            return;
+        }
+
+        ReportProgress(options, "Scanning directory structure", payload.SourcePath, 0L, 1L, isIndeterminate: true);
+        DirectoryExportPlan plan = await BuildDirectoryExportPlanAsync(payload.SourcePath, exportPath);
+        long totalUnits = Math.Max(plan.Directories.Count + plan.Files.Count * 2L, 1L);
+        long completedUnits = 0L;
+
+        foreach (string directoryPath in plan.Directories)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(directoryPath);
+            completedUnits = Math.Min(completedUnits + 1L, totalUnits);
+            ReportProgress(options, "Creating folder", directoryPath, completedUnits, totalUnits);
+        }
+
+        foreach (ExportWorkItem file in plan.Files)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+
+            IProgress<VaultOperationProgress> nestedProgress = CreateNestedProgress(
+                options,
+                file.SourcePath,
+                totalUnits,
+                completedUnits,
+                2L);
+
+            VaultExecutionOptions nestedOptions = new VaultExecutionOptions
+            {
+                Progress = nestedProgress,
+                CancellationToken = options.CancellationToken
+            };
+
+            await _sessionContext.Client.ExportFileAsync(file.SourcePath, file.OutputPath, nestedOptions);
+            completedUnits = Math.Min(completedUnits + 2L, totalUnits);
+            ReportProgress(options, "Export completed", file.SourcePath, completedUnits, totalUnits);
+        }
+    }
+
+    private async Task<DirectoryExportPlan> BuildDirectoryExportPlanAsync(string sourcePath, string outputDirectory)
+    {
+        List<string> directories = new() { outputDirectory };
+        List<ExportWorkItem> files = new();
+        await BuildDirectoryExportPlanRecursiveAsync(sourcePath, outputDirectory, directories, files);
+        return new DirectoryExportPlan(directories, files);
+    }
+
+    private async Task BuildDirectoryExportPlanRecursiveAsync(string sourcePath, string outputDirectory, List<string> directories, List<ExportWorkItem> files)
+    {
+        VaultDirectoryView directory = await _sessionContext.Client.BrowseDirectoryAsync(sourcePath);
+        foreach (VaultEntryView entry in directory.Entries.OrderByDescending(IsDirectory).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase))
         {
             string childOutputPath = Path.Combine(outputDirectory, SanitizeFileSystemName(entry.Name));
             if (IsDirectory(entry))
             {
-                ExportDirectoryRecursively(entry.Path, childOutputPath);
+                directories.Add(childOutputPath);
+                await BuildDirectoryExportPlanRecursiveAsync(entry.Path, childOutputPath, directories, files);
+                continue;
             }
-            else
-            {
-                _sessionContext.Client.ExportFile(entry.Path, childOutputPath);
-            }
+
+            files.Add(new ExportWorkItem(entry.Path, childOutputPath));
         }
+    }
+
+    private static IProgress<VaultOperationProgress> CreateNestedProgress(
+        VaultExecutionOptions parentOptions,
+        string fallbackItem,
+        long overallTotalUnits,
+        long completedBeforeCurrent,
+        long currentOperationUnits)
+    {
+        return new Progress<VaultOperationProgress>(progress =>
+        {
+            parentOptions.CancellationToken.ThrowIfCancellationRequested();
+            long scaledCompletedUnits = ScaleProgressUnits(progress, currentOperationUnits);
+            string? currentItem = string.IsNullOrWhiteSpace(progress.CurrentItem) ? fallbackItem : progress.CurrentItem;
+            ReportProgress(
+                parentOptions,
+                progress.Status,
+                currentItem,
+                Math.Min(completedBeforeCurrent + scaledCompletedUnits, overallTotalUnits),
+                overallTotalUnits,
+                isIndeterminate: progress.IsIndeterminate);
+        });
+    }
+
+    private static long ScaleProgressUnits(VaultOperationProgress progress, long targetUnits)
+    {
+        if (targetUnits <= 0L)
+        {
+            return 0L;
+        }
+
+        if (progress.TotalUnits <= 0L)
+        {
+            return 0L;
+        }
+
+        double scaledUnits = targetUnits * progress.CompletedUnits / (double)progress.TotalUnits;
+        return Math.Clamp((long)Math.Round(scaledUnits, MidpointRounding.AwayFromZero), 0L, targetUnits);
+    }
+
+    private static long EstimateImportWorkUnits(string sourcePath)
+    {
+        if (File.Exists(sourcePath))
+        {
+            return 3L;
+        }
+
+        if (!Directory.Exists(sourcePath))
+        {
+            return 1L;
+        }
+
+        long directories = Directory.EnumerateDirectories(sourcePath, "*", SearchOption.AllDirectories).LongCount() + 1L;
+        long files = Directory.EnumerateFiles(sourcePath, "*", SearchOption.AllDirectories).LongCount();
+        return directories + files + 2L;
+    }
+
+    private static void ReportProgress(
+        VaultExecutionOptions options,
+        string status,
+        string? currentItem,
+        long completedUnits,
+        long totalUnits,
+        bool isIndeterminate = false)
+    {
+        options.CancellationToken.ThrowIfCancellationRequested();
+        options.Progress?.Report(new VaultOperationProgress(status, currentItem, completedUnits, totalUnits, "steps", isIndeterminate));
     }
 
     private static string SanitizeFileSystemName(string name)
@@ -1618,8 +1750,8 @@ public partial class MainForm : Form
     {
         bool success = mode switch
         {
-            PathOperationMode.Copy => TryRunOperation("Copying Item", "Copying the selected item inside the vault...", () => _sessionContext.Client.Copy(sourcePath, targetPath), out VaultNodeDetails _),
-            _ => TryRunOperation("Moving Item", "Moving the selected item inside the vault...", () => _sessionContext.Client.Move(sourcePath, targetPath), out VaultNodeDetails _)
+            PathOperationMode.Copy => TryRunOperationAsync("Copying Item", "Copying the selected item inside the vault...", options => _sessionContext.Client.CopyAsync(sourcePath, targetPath, options), out VaultNodeDetails _),
+            _ => TryRunOperationAsync("Moving Item", "Moving the selected item inside the vault...", options => _sessionContext.Client.MoveAsync(sourcePath, targetPath, options), out VaultNodeDetails _)
         };
 
         if (!success)
@@ -1681,7 +1813,65 @@ public partial class MainForm : Form
         }
     }
 
+    private bool TryRunOperationAsync(string title, string message, Func<Task> operation)
+    {
+        try
+        {
+            ProgressDialog.Execute(this, title, message, _ => operation());
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowError(title, ex);
+            return false;
+        }
+    }
+
+    private bool TryRunOperationAsync(string title, string message, Func<VaultExecutionOptions, Task> operation)
+    {
+        try
+        {
+            ProgressDialog.Execute(this, title, message, operation);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowError(title, ex);
+            return false;
+        }
+    }
+
     private bool TryRunOperation<T>(string title, string message, Func<T> operation, out T result)
+    {
+        try
+        {
+            result = ProgressDialog.Execute(this, title, message, operation);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            result = default!;
+            ShowError(title, ex);
+            return false;
+        }
+    }
+
+    private bool TryRunOperationAsync<T>(string title, string message, Func<Task<T>> operation, out T result)
+    {
+        try
+        {
+            result = ProgressDialog.Execute(this, title, message, _ => operation());
+            return true;
+        }
+        catch (Exception ex)
+        {
+            result = default!;
+            ShowError(title, ex);
+            return false;
+        }
+    }
+
+    private bool TryRunOperationAsync<T>(string title, string message, Func<VaultExecutionOptions, Task<T>> operation, out T result)
     {
         try
         {
@@ -1720,7 +1910,7 @@ public partial class MainForm : Form
             return true;
         }
 
-        if (!TryRunOperation("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectory(normalizedPath), out directory))
+        if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectoryAsync(normalizedPath), out directory))
         {
             return false;
         }
@@ -1839,6 +2029,14 @@ public partial class MainForm : Form
         VaultOverview Overview,
         VaultSessionInfo SessionInfo,
         Dictionary<string, VaultDirectoryView> Directories);
+
+    private sealed record DirectoryExportPlan(
+        IReadOnlyList<string> Directories,
+        IReadOnlyList<ExportWorkItem> Files);
+
+    private sealed record ExportWorkItem(
+        string SourcePath,
+        string OutputPath);
 
     private sealed record OpenedFileSession(
         int ProcessId,

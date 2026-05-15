@@ -4,7 +4,7 @@ public sealed class VaultMetadata
 {
     public string Format { get; set; } = "TheVault";
 
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 3;
 
     public string VaultId { get; set; } = Guid.NewGuid().ToString("N");
 

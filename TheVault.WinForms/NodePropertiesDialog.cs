@@ -44,7 +44,7 @@ public partial class NodePropertiesDialog : Form
                 this,
                 "Granting Permissions",
                 "Applying permissions to the selected vault path...",
-                () => _client.Grant(_path, dialog.PermissionRequest.PublicKeyPath, dialog.PermissionRequest.RightsText, dialog.PermissionRequest.DisplayName));
+                _ => _client.GrantAsync(_path, dialog.PermissionRequest.PublicKeyPath, dialog.PermissionRequest.RightsText, dialog.PermissionRequest.DisplayName));
 
             PermissionsChanged = true;
             LoadDetails();
@@ -63,7 +63,7 @@ public partial class NodePropertiesDialog : Form
                 this,
                 "Loading Properties",
                 "Reading node details and permissions...",
-                () => _client.GetNodeDetails(_path));
+                _ => _client.GetNodeDetailsAsync(_path));
 
             PopulateDetails(details);
         }
