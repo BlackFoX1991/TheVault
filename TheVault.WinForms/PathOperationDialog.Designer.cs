@@ -34,7 +34,7 @@ partial class PathOperationDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(PathOperationDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         descriptionLabel = new Label();
         formTableLayoutPanel = new TableLayoutPanel();
@@ -81,7 +81,7 @@ partial class PathOperationDialog
         rootTableLayoutPanel.RowStyles.Add(new RowStyle());
         rootTableLayoutPanel.RowStyles.Add(new RowStyle());
         rootTableLayoutPanel.RowStyles.Add(new RowStyle());
-        rootTableLayoutPanel.Size = new Size(592, 273);
+        rootTableLayoutPanel.Size = new Size(592, 308);
         rootTableLayoutPanel.TabIndex = 0;
         // 
         // descriptionLabel
@@ -118,7 +118,7 @@ partial class PathOperationDialog
         sourcePathLabel.Location = new Point(0, 8);
         sourcePathLabel.Margin = new Padding(0, 0, 12, 0);
         sourcePathLabel.Name = "sourcePathLabel";
-        sourcePathLabel.Size = new Size(40, 15);
+        sourcePathLabel.Size = new Size(43, 15);
         sourcePathLabel.TabIndex = 0;
         sourcePathLabel.Text = "Source";
         // 
@@ -194,7 +194,7 @@ partial class PathOperationDialog
         renameGroupBox.Margin = new Padding(0, 0, 0, 16);
         renameGroupBox.Name = "renameGroupBox";
         renameGroupBox.Padding = new Padding(12);
-        renameGroupBox.Size = new Size(592, 65);
+        renameGroupBox.Size = new Size(592, 94);
         renameGroupBox.TabIndex = 3;
         renameGroupBox.TabStop = false;
         renameGroupBox.Text = "Rename";
@@ -216,17 +216,17 @@ partial class PathOperationDialog
         renameTableLayoutPanel.RowCount = 2;
         renameTableLayoutPanel.RowStyles.Add(new RowStyle());
         renameTableLayoutPanel.RowStyles.Add(new RowStyle());
-        renameTableLayoutPanel.Size = new Size(568, 25);
+        renameTableLayoutPanel.Size = new Size(568, 54);
         renameTableLayoutPanel.TabIndex = 0;
         // 
         // newNameLabel
         // 
         newNameLabel.Anchor = AnchorStyles.Left;
         newNameLabel.AutoSize = true;
-        newNameLabel.Location = new Point(0, 4);
+        newNameLabel.Location = new Point(0, 8);
         newNameLabel.Margin = new Padding(0, 0, 12, 0);
         newNameLabel.Name = "newNameLabel";
-        newNameLabel.Size = new Size(61, 15);
+        newNameLabel.Size = new Size(64, 15);
         newNameLabel.TabIndex = 0;
         newNameLabel.Text = "New name";
         // 
@@ -247,7 +247,7 @@ partial class PathOperationDialog
         previewPathLabel.Location = new Point(0, 35);
         previewPathLabel.Margin = new Padding(0, 0, 12, 0);
         previewPathLabel.Name = "previewPathLabel";
-        previewPathLabel.Size = new Size(46, 15);
+        previewPathLabel.Size = new Size(48, 15);
         previewPathLabel.TabIndex = 2;
         previewPathLabel.Text = "Preview";
         // 
@@ -269,15 +269,15 @@ partial class PathOperationDialog
         buttonFlowLayoutPanel.Controls.Add(cancelButton);
         buttonFlowLayoutPanel.Dock = DockStyle.Fill;
         buttonFlowLayoutPanel.FlowDirection = FlowDirection.RightToLeft;
-        buttonFlowLayoutPanel.Location = new Point(0, 242);
+        buttonFlowLayoutPanel.Location = new Point(0, 271);
         buttonFlowLayoutPanel.Margin = new Padding(0);
         buttonFlowLayoutPanel.Name = "buttonFlowLayoutPanel";
-        buttonFlowLayoutPanel.Size = new Size(592, 31);
+        buttonFlowLayoutPanel.Size = new Size(592, 37);
         buttonFlowLayoutPanel.TabIndex = 4;
         // 
         // actionButton
         // 
-        actionButton.Location = new Point(507, 0);
+        actionButton.Location = new Point(499, 0);
         actionButton.Margin = new Padding(0, 0, 8, 0);
         actionButton.Name = "actionButton";
         actionButton.Size = new Size(85, 31);
@@ -304,6 +304,7 @@ partial class PathOperationDialog
         CancelButton = cancelButton;
         ClientSize = new Size(624, 340);
         Controls.Add(rootTableLayoutPanel);
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;
         MinimizeBox = false;
         MinimumSize = new Size(640, 379);
@@ -317,9 +318,11 @@ partial class PathOperationDialog
         formTableLayoutPanel.ResumeLayout(false);
         formTableLayoutPanel.PerformLayout();
         destinationGroupBox.ResumeLayout(false);
+        destinationGroupBox.PerformLayout();
         destinationTableLayoutPanel.ResumeLayout(false);
         destinationTableLayoutPanel.PerformLayout();
         renameGroupBox.ResumeLayout(false);
+        renameGroupBox.PerformLayout();
         renameTableLayoutPanel.ResumeLayout(false);
         renameTableLayoutPanel.PerformLayout();
         buttonFlowLayoutPanel.ResumeLayout(false);

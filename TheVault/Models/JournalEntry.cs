@@ -1,5 +1,5 @@
-﻿// CryptoVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
-// CryptoVault.CommandLine
+﻿// TheVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
+// TheVault.CommandLine
 namespace TheVault.Models;
 
 public sealed class JournalEntry

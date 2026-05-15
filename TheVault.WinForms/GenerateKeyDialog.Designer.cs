@@ -30,7 +30,7 @@ partial class GenerateKeyDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(GenerateKeyDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         descriptionLabel = new Label();
         formTableLayoutPanel = new TableLayoutPanel();
@@ -106,10 +106,10 @@ partial class GenerateKeyDialog
         // 
         outputPathLabel.Anchor = AnchorStyles.Left;
         outputPathLabel.AutoSize = true;
-        outputPathLabel.Location = new Point(0, 8);
+        outputPathLabel.Location = new Point(0, 12);
         outputPathLabel.Margin = new Padding(0, 0, 12, 0);
         outputPathLabel.Name = "outputPathLabel";
-        outputPathLabel.Size = new Size(67, 15);
+        outputPathLabel.Size = new Size(72, 15);
         outputPathLabel.TabIndex = 0;
         outputPathLabel.Text = "Output path";
         // 
@@ -174,10 +174,10 @@ partial class GenerateKeyDialog
         // 
         bitsLabel.Anchor = AnchorStyles.Left;
         bitsLabel.AutoSize = true;
-        bitsLabel.Location = new Point(0, 86);
+        bitsLabel.Location = new Point(0, 83);
         bitsLabel.Margin = new Padding(0, 0, 12, 0);
         bitsLabel.Name = "bitsLabel";
-        bitsLabel.Size = new Size(27, 15);
+        bitsLabel.Size = new Size(26, 15);
         bitsLabel.TabIndex = 4;
         bitsLabel.Text = "Bits";
         // 
@@ -187,7 +187,7 @@ partial class GenerateKeyDialog
         bitsComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
         bitsComboBox.FormattingEnabled = true;
         bitsComboBox.Items.AddRange(new object[] { "2048", "3072", "4096" });
-        bitsComboBox.Location = new Point(120, 78);
+        bitsComboBox.Location = new Point(120, 70);
         bitsComboBox.Margin = new Padding(0);
         bitsComboBox.Name = "bitsComboBox";
         bitsComboBox.Size = new Size(121, 23);
@@ -208,7 +208,7 @@ partial class GenerateKeyDialog
         // 
         // okButton
         // 
-        okButton.Location = new Point(507, 0);
+        okButton.Location = new Point(499, 0);
         okButton.Margin = new Padding(0, 0, 8, 0);
         okButton.Name = "okButton";
         okButton.Size = new Size(85, 31);
@@ -235,6 +235,7 @@ partial class GenerateKeyDialog
         CancelButton = cancelButton;
         ClientSize = new Size(624, 217);
         Controls.Add(rootTableLayoutPanel);
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;
         MinimizeBox = false;
         MinimumSize = new Size(640, 256);

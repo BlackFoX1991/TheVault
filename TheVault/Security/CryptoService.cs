@@ -1,5 +1,5 @@
-﻿// CryptoVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
-// CryptoVault.CommandLine
+﻿// TheVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
+// TheVault.CommandLine
 namespace TheVault.Security;
 
 public static class CryptoService
@@ -122,7 +122,7 @@ public static class CryptoService
         string s = ExportPrivatePem(rsa);
         string text = ExportPublicPem(rsa);
         KdfInfo kdf = NewKdf();
-        EncryptedPacket privateKey = EncryptAesGcm(DeriveKey(password, kdf), Encoding.UTF8.GetBytes(s), Encoding.UTF8.GetBytes("CryptoVault.KeyContainer:v1"));
+        EncryptedPacket privateKey = EncryptAesGcm(DeriveKey(password, kdf), Encoding.UTF8.GetBytes(s), Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
         EncryptedKeyContainer value = new EncryptedKeyContainer
         {
             PublicPem = text,
@@ -145,11 +145,11 @@ public static class CryptoService
             return ImportPrivatePem(text);
         }
         EncryptedKeyContainer encryptedKeyContainer = JsonSerializer.Deserialize<EncryptedKeyContainer>(text, JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid key container JSON.");
-        if (!string.Equals(encryptedKeyContainer.Format, "CryptoVault.KeyContainer", StringComparison.Ordinal))
+        if (!string.Equals(encryptedKeyContainer.Format, "TheVault.KeyContainer", StringComparison.Ordinal))
         {
             throw new InvalidDataException("Unsupported key container format.");
         }
-        byte[] bytes = DecryptAesGcm(DeriveKey(password, encryptedKeyContainer.Kdf), encryptedKeyContainer.PrivateKey, Encoding.UTF8.GetBytes("CryptoVault.KeyContainer:v1"));
+        byte[] bytes = DecryptAesGcm(DeriveKey(password, encryptedKeyContainer.Kdf), encryptedKeyContainer.PrivateKey, Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
         return ImportPrivatePem(Encoding.UTF8.GetString(bytes));
     }
 

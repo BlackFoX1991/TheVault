@@ -37,7 +37,7 @@ public sealed class Repl
             _service.CanEnterDirectory(_baseCli, _cwd);
         }
         _session = _service.GetSessionInfo(_baseCli);
-        Console.WriteLine("CryptoVault REPL");
+        Console.WriteLine("TheVault REPL");
         Console.WriteLine("Type 'help' for commands, 'exit' to quit.");
         Console.WriteLine();
         while (true)

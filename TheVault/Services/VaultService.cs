@@ -1,5 +1,5 @@
-﻿// CryptoVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
-// CryptoVault.CommandLine
+﻿// TheVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
+// TheVault.CommandLine
 namespace TheVault.Services;
 
 public sealed class VaultService
@@ -1223,7 +1223,7 @@ public sealed class VaultService
         }
         EncryptedPacket packet = JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted index packet.");
         byte[] key = CryptoService.DeriveKey(pass, metadata.Kdf);
-        byte[] bytes = Encoding.UTF8.GetBytes("CryptoVault.Index:" + metadata.VaultId);
+        byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
         VaultIndex? obj = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptAesGcm(key, packet, bytes), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
         obj.Nodes = new Dictionary<string, VfsNode>(obj.Nodes, StringComparer.Ordinal);
         obj.Users = new Dictionary<string, UserEntry>(obj.Users, StringComparer.OrdinalIgnoreCase);
@@ -1238,7 +1238,7 @@ public sealed class VaultService
     private static void SaveIndex(string vaultPath, VaultMetadata metadata, VaultIndex index, string pass)
     {
         byte[] key = CryptoService.DeriveKey(pass, metadata.Kdf);
-        byte[] bytes = Encoding.UTF8.GetBytes("CryptoVault.Index:" + metadata.VaultId);
+        byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(index, JsonOptions.Pretty);
         EncryptedPacket value = CryptoService.EncryptAesGcm(key, plaintext, bytes);
         File.WriteAllText(Path.Combine(vaultPath, metadata.IndexFile), JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8);

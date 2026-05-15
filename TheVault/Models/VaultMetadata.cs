@@ -2,7 +2,7 @@ namespace TheVault.Models;
 
 public sealed class VaultMetadata
 {
-    public string Format { get; set; } = "CryptoVault";
+    public string Format { get; set; } = "TheVault";
 
     public int Version { get; set; } = 1;
 

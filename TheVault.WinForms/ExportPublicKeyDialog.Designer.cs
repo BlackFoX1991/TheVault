@@ -32,7 +32,7 @@ partial class ExportPublicKeyDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(ExportPublicKeyDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         descriptionLabel = new Label();
         formTableLayoutPanel = new TableLayoutPanel();
@@ -55,6 +55,9 @@ partial class ExportPublicKeyDialog
         outputPathTableLayoutPanel.SuspendLayout();
         buttonFlowLayoutPanel.SuspendLayout();
         SuspendLayout();
+        // 
+        // rootTableLayoutPanel
+        // 
         rootTableLayoutPanel.ColumnCount = 1;
         rootTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         rootTableLayoutPanel.Controls.Add(descriptionLabel, 0, 0);
@@ -70,6 +73,9 @@ partial class ExportPublicKeyDialog
         rootTableLayoutPanel.RowStyles.Add(new RowStyle());
         rootTableLayoutPanel.Size = new Size(592, 224);
         rootTableLayoutPanel.TabIndex = 0;
+        // 
+        // descriptionLabel
+        // 
         descriptionLabel.AutoSize = true;
         descriptionLabel.Dock = DockStyle.Fill;
         descriptionLabel.Location = new Point(0, 0);
@@ -78,6 +84,9 @@ partial class ExportPublicKeyDialog
         descriptionLabel.Size = new Size(592, 15);
         descriptionLabel.TabIndex = 0;
         descriptionLabel.Text = "Export the public key from a protected private key container.";
+        // 
+        // formTableLayoutPanel
+        // 
         formTableLayoutPanel.ColumnCount = 2;
         formTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120F));
         formTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -97,14 +106,20 @@ partial class ExportPublicKeyDialog
         formTableLayoutPanel.RowStyles.Add(new RowStyle());
         formTableLayoutPanel.Size = new Size(592, 150);
         formTableLayoutPanel.TabIndex = 1;
+        // 
+        // keyPathLabel
+        // 
         keyPathLabel.Anchor = AnchorStyles.Left;
         keyPathLabel.AutoSize = true;
-        keyPathLabel.Location = new Point(0, 8);
+        keyPathLabel.Location = new Point(0, 12);
         keyPathLabel.Margin = new Padding(0, 0, 12, 0);
         keyPathLabel.Name = "keyPathLabel";
-        keyPathLabel.Size = new Size(50, 15);
+        keyPathLabel.Size = new Size(53, 15);
         keyPathLabel.TabIndex = 0;
         keyPathLabel.Text = "Key path";
+        // 
+        // keyPathTableLayoutPanel
+        // 
         keyPathTableLayoutPanel.ColumnCount = 2;
         keyPathTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         keyPathTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
@@ -118,12 +133,18 @@ partial class ExportPublicKeyDialog
         keyPathTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         keyPathTableLayoutPanel.Size = new Size(472, 31);
         keyPathTableLayoutPanel.TabIndex = 1;
+        // 
+        // keyPathTextBox
+        // 
         keyPathTextBox.Dock = DockStyle.Fill;
         keyPathTextBox.Location = new Point(0, 0);
         keyPathTextBox.Margin = new Padding(0, 0, 8, 0);
         keyPathTextBox.Name = "keyPathTextBox";
         keyPathTextBox.Size = new Size(354, 23);
         keyPathTextBox.TabIndex = 0;
+        // 
+        // browseKeyButton
+        // 
         browseKeyButton.Location = new Point(362, 0);
         browseKeyButton.Margin = new Padding(0);
         browseKeyButton.Name = "browseKeyButton";
@@ -132,6 +153,9 @@ partial class ExportPublicKeyDialog
         browseKeyButton.Text = "Browse...";
         browseKeyButton.UseVisualStyleBackColor = true;
         browseKeyButton.Click += BrowseKeyButton_Click;
+        // 
+        // passwordLabel
+        // 
         passwordLabel.Anchor = AnchorStyles.Left;
         passwordLabel.AutoSize = true;
         passwordLabel.Location = new Point(0, 47);
@@ -140,6 +164,9 @@ partial class ExportPublicKeyDialog
         passwordLabel.Size = new Size(57, 15);
         passwordLabel.TabIndex = 2;
         passwordLabel.Text = "Password";
+        // 
+        // passwordTextBox
+        // 
         passwordTextBox.Dock = DockStyle.Fill;
         passwordTextBox.Location = new Point(120, 39);
         passwordTextBox.Margin = new Padding(0, 0, 0, 8);
@@ -147,33 +174,45 @@ partial class ExportPublicKeyDialog
         passwordTextBox.Size = new Size(472, 23);
         passwordTextBox.TabIndex = 3;
         passwordTextBox.UseSystemPasswordChar = true;
+        // 
+        // outputPathLabel
+        // 
         outputPathLabel.Anchor = AnchorStyles.Left;
         outputPathLabel.AutoSize = true;
-        outputPathLabel.Location = new Point(0, 86);
+        outputPathLabel.Location = new Point(0, 102);
         outputPathLabel.Margin = new Padding(0, 0, 12, 0);
         outputPathLabel.Name = "outputPathLabel";
-        outputPathLabel.Size = new Size(93, 15);
+        outputPathLabel.Size = new Size(104, 15);
         outputPathLabel.TabIndex = 4;
         outputPathLabel.Text = "Output path (opt.)";
+        // 
+        // outputPathTableLayoutPanel
+        // 
         outputPathTableLayoutPanel.ColumnCount = 2;
         outputPathTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         outputPathTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
         outputPathTableLayoutPanel.Controls.Add(outputPathTextBox, 0, 0);
         outputPathTableLayoutPanel.Controls.Add(browseOutputButton, 1, 0);
         outputPathTableLayoutPanel.Dock = DockStyle.Fill;
-        outputPathTableLayoutPanel.Location = new Point(120, 78);
+        outputPathTableLayoutPanel.Location = new Point(120, 70);
         outputPathTableLayoutPanel.Margin = new Padding(0);
         outputPathTableLayoutPanel.Name = "outputPathTableLayoutPanel";
         outputPathTableLayoutPanel.RowCount = 1;
         outputPathTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        outputPathTableLayoutPanel.Size = new Size(472, 31);
+        outputPathTableLayoutPanel.Size = new Size(472, 80);
         outputPathTableLayoutPanel.TabIndex = 5;
+        // 
+        // outputPathTextBox
+        // 
         outputPathTextBox.Dock = DockStyle.Fill;
         outputPathTextBox.Location = new Point(0, 0);
         outputPathTextBox.Margin = new Padding(0, 0, 8, 0);
         outputPathTextBox.Name = "outputPathTextBox";
         outputPathTextBox.Size = new Size(354, 23);
         outputPathTextBox.TabIndex = 0;
+        // 
+        // browseOutputButton
+        // 
         browseOutputButton.Location = new Point(362, 0);
         browseOutputButton.Margin = new Padding(0);
         browseOutputButton.Name = "browseOutputButton";
@@ -182,6 +221,9 @@ partial class ExportPublicKeyDialog
         browseOutputButton.Text = "Browse...";
         browseOutputButton.UseVisualStyleBackColor = true;
         browseOutputButton.Click += BrowseOutputButton_Click;
+        // 
+        // buttonFlowLayoutPanel
+        // 
         buttonFlowLayoutPanel.AutoSize = true;
         buttonFlowLayoutPanel.Controls.Add(okButton);
         buttonFlowLayoutPanel.Controls.Add(cancelButton);
@@ -192,7 +234,10 @@ partial class ExportPublicKeyDialog
         buttonFlowLayoutPanel.Name = "buttonFlowLayoutPanel";
         buttonFlowLayoutPanel.Size = new Size(592, 31);
         buttonFlowLayoutPanel.TabIndex = 2;
-        okButton.Location = new Point(507, 0);
+        // 
+        // okButton
+        // 
+        okButton.Location = new Point(499, 0);
         okButton.Margin = new Padding(0, 0, 8, 0);
         okButton.Name = "okButton";
         okButton.Size = new Size(85, 31);
@@ -200,6 +245,9 @@ partial class ExportPublicKeyDialog
         okButton.Text = "Export";
         okButton.UseVisualStyleBackColor = true;
         okButton.Click += OkButton_Click;
+        // 
+        // cancelButton
+        // 
         cancelButton.DialogResult = DialogResult.Cancel;
         cancelButton.Location = new Point(414, 0);
         cancelButton.Margin = new Padding(0);
@@ -208,11 +256,15 @@ partial class ExportPublicKeyDialog
         cancelButton.TabIndex = 1;
         cancelButton.Text = "Cancel";
         cancelButton.UseVisualStyleBackColor = true;
+        // 
+        // ExportPublicKeyDialog
+        // 
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         CancelButton = cancelButton;
         ClientSize = new Size(624, 256);
         Controls.Add(rootTableLayoutPanel);
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;
         MinimizeBox = false;
         MinimumSize = new Size(640, 295);
