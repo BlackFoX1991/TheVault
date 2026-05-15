@@ -70,6 +70,7 @@ partial class StartupWizardForm
         modeTableLayoutPanel = new TableLayoutPanel();
         createVaultRadioButton = new RadioButton();
         openVaultRadioButton = new RadioButton();
+        pictureBox1 = new PictureBox();
         connectionPanel = new Panel();
         connectionTableLayoutPanel = new TableLayoutPanel();
         connectionInfoLabel = new Label();
@@ -99,7 +100,6 @@ partial class StartupWizardForm
         nextButton = new Button();
         backButton = new Button();
         cancelButton = new Button();
-        pictureBox1 = new PictureBox();
         rootTableLayoutPanel.SuspendLayout();
         headerTableLayoutPanel.SuspendLayout();
         contentPanel.SuspendLayout();
@@ -107,6 +107,7 @@ partial class StartupWizardForm
         welcomeTableLayoutPanel.SuspendLayout();
         modeGroupBox.SuspendLayout();
         modeTableLayoutPanel.SuspendLayout();
+        ((ISupportInitialize)pictureBox1).BeginInit();
         connectionPanel.SuspendLayout();
         connectionTableLayoutPanel.SuspendLayout();
         connectionFormTableLayoutPanel.SuspendLayout();
@@ -116,7 +117,6 @@ partial class StartupWizardForm
         summaryTableLayoutPanel.SuspendLayout();
         footerTableLayoutPanel.SuspendLayout();
         navigationFlowLayoutPanel.SuspendLayout();
-        ((ISupportInitialize)pictureBox1).BeginInit();
         SuspendLayout();
         // 
         // rootTableLayoutPanel
@@ -279,6 +279,16 @@ partial class StartupWizardForm
         openVaultRadioButton.Text = "Open an existing vault connection";
         openVaultRadioButton.UseVisualStyleBackColor = true;
         openVaultRadioButton.CheckedChanged += OpenVaultRadioButton_CheckedChanged;
+        // 
+        // pictureBox1
+        // 
+        pictureBox1.Image = (Image)resources.GetObject("pictureBox1.Image");
+        pictureBox1.Location = new Point(477, 49);
+        pictureBox1.Name = "pictureBox1";
+        pictureBox1.Size = new Size(232, 202);
+        pictureBox1.SizeMode = PictureBoxSizeMode.StretchImage;
+        pictureBox1.TabIndex = 2;
+        pictureBox1.TabStop = false;
         // 
         // connectionPanel
         // 
@@ -636,16 +646,6 @@ partial class StartupWizardForm
         cancelButton.Text = "Cancel";
         cancelButton.UseVisualStyleBackColor = true;
         // 
-        // pictureBox1
-        // 
-        pictureBox1.Image = (Image)resources.GetObject("pictureBox1.Image");
-        pictureBox1.Location = new Point(477, 49);
-        pictureBox1.Name = "pictureBox1";
-        pictureBox1.Size = new Size(232, 202);
-        pictureBox1.SizeMode = PictureBoxSizeMode.StretchImage;
-        pictureBox1.TabIndex = 2;
-        pictureBox1.TabStop = false;
-        // 
         // StartupWizardForm
         // 
         AutoScaleDimensions = new SizeF(7F, 15F);
@@ -671,6 +671,7 @@ partial class StartupWizardForm
         modeGroupBox.ResumeLayout(false);
         modeTableLayoutPanel.ResumeLayout(false);
         modeTableLayoutPanel.PerformLayout();
+        ((ISupportInitialize)pictureBox1).EndInit();
         connectionPanel.ResumeLayout(false);
         connectionTableLayoutPanel.ResumeLayout(false);
         connectionTableLayoutPanel.PerformLayout();
@@ -686,7 +687,6 @@ partial class StartupWizardForm
         footerTableLayoutPanel.ResumeLayout(false);
         footerTableLayoutPanel.PerformLayout();
         navigationFlowLayoutPanel.ResumeLayout(false);
-        ((ISupportInitialize)pictureBox1).EndInit();
         ResumeLayout(false);
     }
 

@@ -1,5 +1,11 @@
 <Solution>
-  <Project Path="TheVault/TheVault.csproj" />
-  <Project Path="TheVault.Api/TheVault.Api.csproj" />
-  <Project Path="TheVault.WinForms/TheVault.WinForms.csproj" />
+  <Project Path="TheVault.WinForms/TheVault.GUI.csproj">
+    <BuildType Project="Release" />
+  </Project>
+  <Project Path="TheVault/TheVault.csproj">
+    <BuildType Project="Release" />
+  </Project>
+  <Project Path="TheVault.Api/TheVault.Api.csproj">
+    <BuildType Project="Release" />
+  </Project>
 </Solution>

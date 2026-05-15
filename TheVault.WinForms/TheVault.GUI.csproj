@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <Content Include="the_vault_multisize.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\TheVault.Api\TheVault.Api.csproj" />
+    <ProjectReference Include="..\TheVault\TheVault.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -25,6 +30,7 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>the_vault_multisize.ico</ApplicationIcon>
   </PropertyGroup>
 
 </Project>
