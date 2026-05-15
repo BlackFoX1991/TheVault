@@ -128,6 +128,7 @@ partial class MainForm
         deleteToolStripMenuItem = new ToolStripMenuItem();
         vaultMenuToolStripSeparator3 = new ToolStripSeparator();
         propertiesToolStripMenuItem = new ToolStripMenuItem();
+        aboutToolStripMenuItem = new ToolStripMenuItem();
         mainToolStrip = new ToolStrip();
         connectToolStripButton = new ToolStripButton();
         refreshToolStripButton = new ToolStripButton();
@@ -180,7 +181,11 @@ partial class MainForm
         statusStrip = new StatusStrip();
         pathToolStripStatusLabel = new ToolStripStatusLabel();
         itemsToolStripStatusLabel = new ToolStripStatusLabel();
-        aboutToolStripMenuItem = new ToolStripMenuItem();
+        splitContainer1 = new SplitContainer();
+        groupBox1 = new GroupBox();
+        lvwSessionInfo = new ListView();
+        siKey = new ColumnHeader();
+        siValue = new ColumnHeader();
         mainMenuStrip.SuspendLayout();
         mainToolStrip.SuspendLayout();
         ((ISupportInitialize)browserSplitContainer).BeginInit();
@@ -190,6 +195,11 @@ partial class MainForm
         treeContextMenuStrip.SuspendLayout();
         listContextMenuStrip.SuspendLayout();
         statusStrip.SuspendLayout();
+        ((ISupportInitialize)splitContainer1).BeginInit();
+        splitContainer1.Panel1.SuspendLayout();
+        splitContainer1.Panel2.SuspendLayout();
+        splitContainer1.SuspendLayout();
+        groupBox1.SuspendLayout();
         SuspendLayout();
         // 
         // mainMenuStrip
@@ -417,6 +427,12 @@ partial class MainForm
         propertiesToolStripMenuItem.Text = "Properties...";
         propertiesToolStripMenuItem.Click += PropertiesToolStripMenuItem_Click;
         // 
+        // aboutToolStripMenuItem
+        // 
+        aboutToolStripMenuItem.Name = "aboutToolStripMenuItem";
+        aboutToolStripMenuItem.Size = new Size(52, 20);
+        aboutToolStripMenuItem.Text = "About";
+        // 
         // mainToolStrip
         // 
         mainToolStrip.AutoSize = false;
@@ -536,7 +552,7 @@ partial class MainForm
         // 
         // browserSplitContainer.Panel1
         // 
-        browserSplitContainer.Panel1.Controls.Add(folderTreeView);
+        browserSplitContainer.Panel1.Controls.Add(splitContainer1);
         browserSplitContainer.Panel1.Padding = new Padding(12, 12, 6, 12);
         // 
         // browserSplitContainer.Panel2
@@ -553,9 +569,9 @@ partial class MainForm
         folderTreeView.ContextMenuStrip = treeContextMenuStrip;
         folderTreeView.Dock = DockStyle.Fill;
         folderTreeView.HideSelection = false;
-        folderTreeView.Location = new Point(12, 12);
+        folderTreeView.Location = new Point(0, 0);
         folderTreeView.Name = "folderTreeView";
-        folderTreeView.Size = new Size(292, 514);
+        folderTreeView.Size = new Size(292, 247);
         folderTreeView.TabIndex = 0;
         folderTreeView.BeforeExpand += FolderTreeView_BeforeExpand;
         folderTreeView.ItemDrag += FolderTreeView_ItemDrag;
@@ -575,6 +591,7 @@ partial class MainForm
         // 
         // treeRefreshToolStripMenuItem
         // 
+        treeRefreshToolStripMenuItem.Image = (Image)resources.GetObject("treeRefreshToolStripMenuItem.Image");
         treeRefreshToolStripMenuItem.Name = "treeRefreshToolStripMenuItem";
         treeRefreshToolStripMenuItem.Size = new Size(155, 22);
         treeRefreshToolStripMenuItem.Text = "Refresh";
@@ -582,6 +599,7 @@ partial class MainForm
         // 
         // treeNewFolderToolStripMenuItem
         // 
+        treeNewFolderToolStripMenuItem.Image = (Image)resources.GetObject("treeNewFolderToolStripMenuItem.Image");
         treeNewFolderToolStripMenuItem.Name = "treeNewFolderToolStripMenuItem";
         treeNewFolderToolStripMenuItem.Size = new Size(155, 22);
         treeNewFolderToolStripMenuItem.Text = "New Folder...";
@@ -596,6 +614,7 @@ partial class MainForm
         // 
         // treeImportFileToolStripMenuItem
         // 
+        treeImportFileToolStripMenuItem.Image = (Image)resources.GetObject("treeImportFileToolStripMenuItem.Image");
         treeImportFileToolStripMenuItem.Name = "treeImportFileToolStripMenuItem";
         treeImportFileToolStripMenuItem.Size = new Size(155, 22);
         treeImportFileToolStripMenuItem.Text = "Import File...";
@@ -603,6 +622,7 @@ partial class MainForm
         // 
         // treeImportFolderToolStripMenuItem
         // 
+        treeImportFolderToolStripMenuItem.Image = (Image)resources.GetObject("treeImportFolderToolStripMenuItem.Image");
         treeImportFolderToolStripMenuItem.Name = "treeImportFolderToolStripMenuItem";
         treeImportFolderToolStripMenuItem.Size = new Size(155, 22);
         treeImportFolderToolStripMenuItem.Text = "Import Folder...";
@@ -615,6 +635,7 @@ partial class MainForm
         // 
         // treeCopyToolStripMenuItem
         // 
+        treeCopyToolStripMenuItem.Image = (Image)resources.GetObject("treeCopyToolStripMenuItem.Image");
         treeCopyToolStripMenuItem.Name = "treeCopyToolStripMenuItem";
         treeCopyToolStripMenuItem.Size = new Size(155, 22);
         treeCopyToolStripMenuItem.Text = "Copy To...";
@@ -622,6 +643,7 @@ partial class MainForm
         // 
         // treeMoveToolStripMenuItem
         // 
+        treeMoveToolStripMenuItem.Image = (Image)resources.GetObject("treeMoveToolStripMenuItem.Image");
         treeMoveToolStripMenuItem.Name = "treeMoveToolStripMenuItem";
         treeMoveToolStripMenuItem.Size = new Size(155, 22);
         treeMoveToolStripMenuItem.Text = "Move To...";
@@ -629,6 +651,7 @@ partial class MainForm
         // 
         // treeRenameToolStripMenuItem
         // 
+        treeRenameToolStripMenuItem.Image = (Image)resources.GetObject("treeRenameToolStripMenuItem.Image");
         treeRenameToolStripMenuItem.Name = "treeRenameToolStripMenuItem";
         treeRenameToolStripMenuItem.Size = new Size(155, 22);
         treeRenameToolStripMenuItem.Text = "Rename...";
@@ -636,6 +659,7 @@ partial class MainForm
         // 
         // treeDeleteToolStripMenuItem
         // 
+        treeDeleteToolStripMenuItem.Image = (Image)resources.GetObject("treeDeleteToolStripMenuItem.Image");
         treeDeleteToolStripMenuItem.Name = "treeDeleteToolStripMenuItem";
         treeDeleteToolStripMenuItem.Size = new Size(155, 22);
         treeDeleteToolStripMenuItem.Text = "Delete";
@@ -648,6 +672,7 @@ partial class MainForm
         // 
         // treePropertiesToolStripMenuItem
         // 
+        treePropertiesToolStripMenuItem.Image = (Image)resources.GetObject("treePropertiesToolStripMenuItem.Image");
         treePropertiesToolStripMenuItem.Name = "treePropertiesToolStripMenuItem";
         treePropertiesToolStripMenuItem.Size = new Size(155, 22);
         treePropertiesToolStripMenuItem.Text = "Properties...";
@@ -711,6 +736,7 @@ partial class MainForm
         // 
         // listOpenToolStripMenuItem
         // 
+        listOpenToolStripMenuItem.Image = (Image)resources.GetObject("listOpenToolStripMenuItem.Image");
         listOpenToolStripMenuItem.Name = "listOpenToolStripMenuItem";
         listOpenToolStripMenuItem.Size = new Size(155, 22);
         listOpenToolStripMenuItem.Text = "Open";
@@ -718,6 +744,7 @@ partial class MainForm
         // 
         // listEditTextToolStripMenuItem
         // 
+        listEditTextToolStripMenuItem.Image = (Image)resources.GetObject("listEditTextToolStripMenuItem.Image");
         listEditTextToolStripMenuItem.Name = "listEditTextToolStripMenuItem";
         listEditTextToolStripMenuItem.Size = new Size(155, 22);
         listEditTextToolStripMenuItem.Text = "Edit Text...";
@@ -725,6 +752,7 @@ partial class MainForm
         // 
         // listExportToolStripMenuItem
         // 
+        listExportToolStripMenuItem.Image = (Image)resources.GetObject("listExportToolStripMenuItem.Image");
         listExportToolStripMenuItem.Name = "listExportToolStripMenuItem";
         listExportToolStripMenuItem.Size = new Size(155, 22);
         listExportToolStripMenuItem.Text = "Export...";
@@ -737,6 +765,7 @@ partial class MainForm
         // 
         // listCopyToolStripMenuItem
         // 
+        listCopyToolStripMenuItem.Image = (Image)resources.GetObject("listCopyToolStripMenuItem.Image");
         listCopyToolStripMenuItem.Name = "listCopyToolStripMenuItem";
         listCopyToolStripMenuItem.Size = new Size(155, 22);
         listCopyToolStripMenuItem.Text = "Copy To...";
@@ -744,6 +773,7 @@ partial class MainForm
         // 
         // listMoveToolStripMenuItem
         // 
+        listMoveToolStripMenuItem.Image = (Image)resources.GetObject("listMoveToolStripMenuItem.Image");
         listMoveToolStripMenuItem.Name = "listMoveToolStripMenuItem";
         listMoveToolStripMenuItem.Size = new Size(155, 22);
         listMoveToolStripMenuItem.Text = "Move To...";
@@ -751,6 +781,7 @@ partial class MainForm
         // 
         // listRenameToolStripMenuItem
         // 
+        listRenameToolStripMenuItem.Image = (Image)resources.GetObject("listRenameToolStripMenuItem.Image");
         listRenameToolStripMenuItem.Name = "listRenameToolStripMenuItem";
         listRenameToolStripMenuItem.Size = new Size(155, 22);
         listRenameToolStripMenuItem.Text = "Rename...";
@@ -763,6 +794,7 @@ partial class MainForm
         // 
         // listNewFolderToolStripMenuItem
         // 
+        listNewFolderToolStripMenuItem.Image = (Image)resources.GetObject("listNewFolderToolStripMenuItem.Image");
         listNewFolderToolStripMenuItem.Name = "listNewFolderToolStripMenuItem";
         listNewFolderToolStripMenuItem.Size = new Size(155, 22);
         listNewFolderToolStripMenuItem.Text = "New Folder...";
@@ -777,6 +809,7 @@ partial class MainForm
         // 
         // listImportFileToolStripMenuItem
         // 
+        listImportFileToolStripMenuItem.Image = (Image)resources.GetObject("listImportFileToolStripMenuItem.Image");
         listImportFileToolStripMenuItem.Name = "listImportFileToolStripMenuItem";
         listImportFileToolStripMenuItem.Size = new Size(155, 22);
         listImportFileToolStripMenuItem.Text = "Import File...";
@@ -784,6 +817,7 @@ partial class MainForm
         // 
         // listImportFolderToolStripMenuItem
         // 
+        listImportFolderToolStripMenuItem.Image = (Image)resources.GetObject("listImportFolderToolStripMenuItem.Image");
         listImportFolderToolStripMenuItem.Name = "listImportFolderToolStripMenuItem";
         listImportFolderToolStripMenuItem.Size = new Size(155, 22);
         listImportFolderToolStripMenuItem.Text = "Import Folder...";
@@ -796,6 +830,7 @@ partial class MainForm
         // 
         // listDeleteToolStripMenuItem
         // 
+        listDeleteToolStripMenuItem.Image = (Image)resources.GetObject("listDeleteToolStripMenuItem.Image");
         listDeleteToolStripMenuItem.Name = "listDeleteToolStripMenuItem";
         listDeleteToolStripMenuItem.Size = new Size(155, 22);
         listDeleteToolStripMenuItem.Text = "Delete";
@@ -803,6 +838,7 @@ partial class MainForm
         // 
         // listPropertiesToolStripMenuItem
         // 
+        listPropertiesToolStripMenuItem.Image = (Image)resources.GetObject("listPropertiesToolStripMenuItem.Image");
         listPropertiesToolStripMenuItem.Name = "listPropertiesToolStripMenuItem";
         listPropertiesToolStripMenuItem.Size = new Size(155, 22);
         listPropertiesToolStripMenuItem.Text = "Properties...";
@@ -830,11 +866,58 @@ partial class MainForm
         itemsToolStripStatusLabel.Size = new Size(72, 17);
         itemsToolStripStatusLabel.Text = "Items: 0";
         // 
-        // aboutToolStripMenuItem
+        // splitContainer1
         // 
-        aboutToolStripMenuItem.Name = "aboutToolStripMenuItem";
-        aboutToolStripMenuItem.Size = new Size(52, 20);
-        aboutToolStripMenuItem.Text = "About";
+        splitContainer1.Dock = DockStyle.Fill;
+        splitContainer1.Location = new Point(12, 12);
+        splitContainer1.Name = "splitContainer1";
+        splitContainer1.Orientation = Orientation.Horizontal;
+        // 
+        // splitContainer1.Panel1
+        // 
+        splitContainer1.Panel1.Controls.Add(folderTreeView);
+        // 
+        // splitContainer1.Panel2
+        // 
+        splitContainer1.Panel2.Controls.Add(groupBox1);
+        splitContainer1.Size = new Size(292, 514);
+        splitContainer1.SplitterDistance = 247;
+        splitContainer1.TabIndex = 1;
+        // 
+        // groupBox1
+        // 
+        groupBox1.Controls.Add(lvwSessionInfo);
+        groupBox1.Dock = DockStyle.Fill;
+        groupBox1.Location = new Point(0, 0);
+        groupBox1.Name = "groupBox1";
+        groupBox1.Size = new Size(292, 263);
+        groupBox1.TabIndex = 0;
+        groupBox1.TabStop = false;
+        groupBox1.Text = "Session Info";
+        // 
+        // lvwSessionInfo
+        // 
+        lvwSessionInfo.Columns.AddRange(new ColumnHeader[] { siKey, siValue });
+        lvwSessionInfo.Dock = DockStyle.Fill;
+        lvwSessionInfo.FullRowSelect = true;
+        lvwSessionInfo.GridLines = true;
+        lvwSessionInfo.Location = new Point(3, 19);
+        lvwSessionInfo.Name = "lvwSessionInfo";
+        lvwSessionInfo.Size = new Size(286, 241);
+        lvwSessionInfo.TabIndex = 0;
+        lvwSessionInfo.UseCompatibleStateImageBehavior = false;
+        lvwSessionInfo.View = View.Details;
+        // 
+        // siKey
+        // 
+        siKey.Text = "Key";
+        siKey.Width = 100;
+        // 
+        // siValue
+        // 
+        siValue.Text = "Value";
+        siValue.TextAlign = HorizontalAlignment.Center;
+        siValue.Width = 150;
         // 
         // MainForm
         // 
@@ -863,9 +946,19 @@ partial class MainForm
         listContextMenuStrip.ResumeLayout(false);
         statusStrip.ResumeLayout(false);
         statusStrip.PerformLayout();
+        splitContainer1.Panel1.ResumeLayout(false);
+        splitContainer1.Panel2.ResumeLayout(false);
+        ((ISupportInitialize)splitContainer1).EndInit();
+        splitContainer1.ResumeLayout(false);
+        groupBox1.ResumeLayout(false);
         ResumeLayout(false);
         PerformLayout();
     }
 
     private ToolStripMenuItem aboutToolStripMenuItem;
+    private SplitContainer splitContainer1;
+    private GroupBox groupBox1;
+    private ListView lvwSessionInfo;
+    private ColumnHeader siKey;
+    private ColumnHeader siValue;
 }

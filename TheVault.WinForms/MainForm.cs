@@ -18,10 +18,19 @@ public partial class MainForm : Form
     public MainForm(VaultSessionContext sessionContext)
     {
         _sessionContext = sessionContext ?? throw new ArgumentNullException(nameof(sessionContext));
-        _temporaryWorkspaceRoot = Path.Combine(Path.GetTempPath(), "TheVault.WinForms");
+        _temporaryWorkspaceRoot = Path.Combine(Path.GetTempPath(), "TheVault.GUI");
 
         InitializeComponent();
+        InitializeWindowLayoutPersistence();
         CleanupTemporaryWorkspace();
+
+        this.aboutToolStripMenuItem.Click += AboutToolStripMenuItem_Click;
+    }
+
+    private void AboutToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        var abt = new AboutDiag();
+        abt.ShowDialog(this);
     }
 
     protected override void OnShown(EventArgs e)
@@ -67,6 +76,15 @@ public partial class MainForm : Form
 
         MessageBox.Show(this, message, "Session Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
+
+    private void AddSessionInfoRow(string key, string value)
+    {
+        ListViewItem item = new ListViewItem(key);
+        item.SubItems.Add(value ?? string.Empty);
+
+        lvwSessionInfo.Items.Add(item);
+    }
+
 
     private void UsersToolStripMenuItem_Click(object? sender, EventArgs e)
     {
@@ -570,6 +588,7 @@ public partial class MainForm : Form
         _rootNodeText = snapshot.RootNodeText;
         RebuildTree(snapshot.TargetPath);
         DisplayDirectory(snapshot.TargetPath, snapshot.Directories[snapshot.TargetPath], true);
+        
         return true;
     }
 
@@ -799,7 +818,7 @@ public partial class MainForm : Form
 
     private void UpdateWindowTitle()
     {
-        Text = $"TheVault Explorer - {VaultPathUtility.GetDisplayPath(_currentPath)}";
+        Text = $"TheVault Explorer - [{_sessionContext.Client.Connection.VaultPath}] :: {VaultPathUtility.GetDisplayPath(_currentPath)}";
     }
 
     private void OpenSelectedEntry()
@@ -1269,6 +1288,30 @@ public partial class MainForm : Form
         propertiesToolStripButton.Enabled = hasPropertiesTarget;
         treePropertiesToolStripMenuItem.Enabled = selectedTreePath is not null;
         listPropertiesToolStripMenuItem.Enabled = hasPropertiesTarget;
+
+        UpdateSessionLvw();
+    }
+
+    private void UpdateSessionLvw()
+    {
+        VaultOverview overview = _sessionContext.Overview;
+        VaultSessionInfo sessionInfo = _sessionContext.SessionInfo;
+
+        lvwSessionInfo.BeginUpdate();
+        lvwSessionInfo.Items.Clear();
+
+        AddSessionInfoRow("Vault folder", overview.VaultPath);
+        AddSessionInfoRow("Current path", _currentPath);
+        AddSessionInfoRow("Actor", $"{overview.ActorName} ({overview.ActorId})");
+        AddSessionInfoRow("Owner ID", overview.OwnerId);
+        AddSessionInfoRow("Key path", sessionInfo.KeyPath);
+        AddSessionInfoRow("Format", $"{overview.Format} v{overview.Version}");
+        AddSessionInfoRow("Nodes", overview.NodeCount.ToString());
+        AddSessionInfoRow("Users", overview.UserCount.ToString());
+        AddSessionInfoRow("Journal entries", overview.JournalCount.ToString());
+        AddSessionInfoRow("Created", overview.CreatedUtc.ToString());
+
+        lvwSessionInfo.EndUpdate();
     }
 
     private void HandleTreeDragOver(DragEventArgs e)

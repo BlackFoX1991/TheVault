@@ -23,6 +23,7 @@ partial class StartupWizardForm
     private TableLayoutPanel vaultPathTableLayoutPanel = null!;
     private TextBox vaultPathTextBox = null!;
     private Button browseVaultPathButton = null!;
+    private Button recentVaultPathButton = null!;
     private Label vaultPasswordLabel = null!;
     private TextBox vaultPasswordTextBox = null!;
     private Label keyPathLabel = null!;
@@ -79,6 +80,7 @@ partial class StartupWizardForm
         vaultPathTableLayoutPanel = new TableLayoutPanel();
         vaultPathTextBox = new TextBox();
         browseVaultPathButton = new Button();
+        recentVaultPathButton = new Button();
         vaultPasswordLabel = new Label();
         vaultPasswordTextBox = new TextBox();
         keyPathLabel = new Label();
@@ -367,11 +369,13 @@ partial class StartupWizardForm
         // 
         // vaultPathTableLayoutPanel
         // 
-        vaultPathTableLayoutPanel.ColumnCount = 2;
+        vaultPathTableLayoutPanel.ColumnCount = 3;
         vaultPathTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        vaultPathTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
         vaultPathTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
         vaultPathTableLayoutPanel.Controls.Add(vaultPathTextBox, 0, 0);
         vaultPathTableLayoutPanel.Controls.Add(browseVaultPathButton, 1, 0);
+        vaultPathTableLayoutPanel.Controls.Add(recentVaultPathButton, 2, 0);
         vaultPathTableLayoutPanel.Dock = DockStyle.Fill;
         vaultPathTableLayoutPanel.Location = new Point(150, 0);
         vaultPathTableLayoutPanel.Margin = new Padding(0, 0, 0, 12);
@@ -387,19 +391,30 @@ partial class StartupWizardForm
         vaultPathTextBox.Location = new Point(0, 0);
         vaultPathTextBox.Margin = new Padding(0, 0, 8, 0);
         vaultPathTextBox.Name = "vaultPathTextBox";
-        vaultPathTextBox.Size = new Size(444, 23);
+        vaultPathTextBox.Size = new Size(334, 23);
         vaultPathTextBox.TabIndex = 0;
         // 
         // browseVaultPathButton
         // 
-        browseVaultPathButton.Location = new Point(452, 0);
-        browseVaultPathButton.Margin = new Padding(0);
+        browseVaultPathButton.Location = new Point(342, 0);
+        browseVaultPathButton.Margin = new Padding(0, 0, 8, 0);
         browseVaultPathButton.Name = "browseVaultPathButton";
-        browseVaultPathButton.Size = new Size(110, 31);
+        browseVaultPathButton.Size = new Size(102, 31);
         browseVaultPathButton.TabIndex = 1;
         browseVaultPathButton.Text = "Browse...";
         browseVaultPathButton.UseVisualStyleBackColor = true;
         browseVaultPathButton.Click += BrowseVaultPathButton_Click;
+        // 
+        // recentVaultPathButton
+        // 
+        recentVaultPathButton.Location = new Point(452, 0);
+        recentVaultPathButton.Margin = new Padding(0);
+        recentVaultPathButton.Name = "recentVaultPathButton";
+        recentVaultPathButton.Size = new Size(110, 31);
+        recentVaultPathButton.TabIndex = 2;
+        recentVaultPathButton.Text = "Recent...";
+        recentVaultPathButton.UseVisualStyleBackColor = true;
+        recentVaultPathButton.Click += RecentVaultPathButton_Click;
         // 
         // vaultPasswordLabel
         // 

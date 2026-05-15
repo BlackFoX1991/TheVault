@@ -49,7 +49,7 @@ partial class NodePropertiesDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(NodePropertiesDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         detailsTabControl = new TabControl();
         generalTabPage = new TabPage();
@@ -172,7 +172,7 @@ partial class NodePropertiesDialog
         // 
         pathLabel.Anchor = AnchorStyles.Left;
         pathLabel.AutoSize = true;
-        pathLabel.Location = new Point(0, 4);
+        pathLabel.Location = new Point(0, 8);
         pathLabel.Margin = new Padding(0, 0, 12, 0);
         pathLabel.Name = "pathLabel";
         pathLabel.Size = new Size(31, 15);
@@ -193,7 +193,7 @@ partial class NodePropertiesDialog
         // 
         nameLabel.Anchor = AnchorStyles.Left;
         nameLabel.AutoSize = true;
-        nameLabel.Location = new Point(0, 35);
+        nameLabel.Location = new Point(0, 39);
         nameLabel.Margin = new Padding(0, 0, 12, 0);
         nameLabel.Name = "nameLabel";
         nameLabel.Size = new Size(39, 15);
@@ -214,7 +214,7 @@ partial class NodePropertiesDialog
         // 
         typeLabel.Anchor = AnchorStyles.Left;
         typeLabel.AutoSize = true;
-        typeLabel.Location = new Point(0, 66);
+        typeLabel.Location = new Point(0, 70);
         typeLabel.Margin = new Padding(0, 0, 12, 0);
         typeLabel.Name = "typeLabel";
         typeLabel.Size = new Size(31, 15);
@@ -235,10 +235,10 @@ partial class NodePropertiesDialog
         // 
         parentPathLabel.Anchor = AnchorStyles.Left;
         parentPathLabel.AutoSize = true;
-        parentPathLabel.Location = new Point(0, 97);
+        parentPathLabel.Location = new Point(0, 101);
         parentPathLabel.Margin = new Padding(0, 0, 12, 0);
         parentPathLabel.Name = "parentPathLabel";
-        parentPathLabel.Size = new Size(67, 15);
+        parentPathLabel.Size = new Size(68, 15);
         parentPathLabel.TabIndex = 6;
         parentPathLabel.Text = "Parent path";
         // 
@@ -256,7 +256,7 @@ partial class NodePropertiesDialog
         // 
         sizeLabel.Anchor = AnchorStyles.Left;
         sizeLabel.AutoSize = true;
-        sizeLabel.Location = new Point(0, 128);
+        sizeLabel.Location = new Point(0, 132);
         sizeLabel.Margin = new Padding(0, 0, 12, 0);
         sizeLabel.Name = "sizeLabel";
         sizeLabel.Size = new Size(27, 15);
@@ -277,10 +277,10 @@ partial class NodePropertiesDialog
         // 
         createdLabel.Anchor = AnchorStyles.Left;
         createdLabel.AutoSize = true;
-        createdLabel.Location = new Point(0, 159);
+        createdLabel.Location = new Point(0, 163);
         createdLabel.Margin = new Padding(0, 0, 12, 0);
         createdLabel.Name = "createdLabel";
-        createdLabel.Size = new Size(46, 15);
+        createdLabel.Size = new Size(48, 15);
         createdLabel.TabIndex = 10;
         createdLabel.Text = "Created";
         // 
@@ -298,10 +298,10 @@ partial class NodePropertiesDialog
         // 
         modifiedLabel.Anchor = AnchorStyles.Left;
         modifiedLabel.AutoSize = true;
-        modifiedLabel.Location = new Point(0, 190);
+        modifiedLabel.Location = new Point(0, 194);
         modifiedLabel.Margin = new Padding(0, 0, 12, 0);
         modifiedLabel.Name = "modifiedLabel";
-        modifiedLabel.Size = new Size(53, 15);
+        modifiedLabel.Size = new Size(55, 15);
         modifiedLabel.TabIndex = 12;
         modifiedLabel.Text = "Modified";
         // 
@@ -319,10 +319,10 @@ partial class NodePropertiesDialog
         // 
         capabilitiesLabel.Anchor = AnchorStyles.Left;
         capabilitiesLabel.AutoSize = true;
-        capabilitiesLabel.Location = new Point(0, 221);
+        capabilitiesLabel.Location = new Point(0, 310);
         capabilitiesLabel.Margin = new Padding(0, 0, 12, 0);
         capabilitiesLabel.Name = "capabilitiesLabel";
-        capabilitiesLabel.Size = new Size(67, 15);
+        capabilitiesLabel.Size = new Size(68, 15);
         capabilitiesLabel.TabIndex = 14;
         capabilitiesLabel.Text = "Capabilities";
         // 
@@ -426,7 +426,7 @@ partial class NodePropertiesDialog
         // 
         // refreshButton
         // 
-        refreshButton.Location = new Point(635, 0);
+        refreshButton.Location = new Point(627, 0);
         refreshButton.Margin = new Padding(0, 0, 8, 0);
         refreshButton.Name = "refreshButton";
         refreshButton.Size = new Size(85, 31);
@@ -476,6 +476,7 @@ partial class NodePropertiesDialog
         CancelButton = closeButton;
         ClientSize = new Size(784, 549);
         Controls.Add(rootTableLayoutPanel);
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MinimumSize = new Size(800, 588);
         Name = "NodePropertiesDialog";
         Padding = new Padding(16);

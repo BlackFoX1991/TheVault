@@ -51,7 +51,7 @@ public partial class StartupWizardForm : Form
         using FolderBrowserDialog dialog = new FolderBrowserDialog
         {
             Description = "Select the vault folder.",
-            ShowNewFolderButton = true,
+            ShowNewFolderButton = CurrentMode == WizardMode.NewVault,
             UseDescriptionForTitle = true
         };
 
@@ -63,6 +63,25 @@ public partial class StartupWizardForm : Form
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
             vaultPathTextBox.Text = dialog.SelectedPath;
+        }
+    }
+
+    private void RecentVaultPathButton_Click(object? sender, EventArgs e)
+    {
+        using VaultPathSelectionDialog dialog = new VaultPathSelectionDialog(
+            UiStateStore.Instance.GetRecentVaults(),
+            vaultPathTextBox.Text,
+            CurrentMode == WizardMode.NewVault);
+
+        if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dialog.SelectedVaultPath))
+        {
+            return;
+        }
+
+        vaultPathTextBox.Text = dialog.SelectedVaultPath;
+        if (dialog.UseRecentVaultKeyPath)
+        {
+            keyPathTextBox.Text = dialog.SelectedKeyPath ?? string.Empty;
         }
     }
 
@@ -117,6 +136,7 @@ public partial class StartupWizardForm : Form
                 ? ProgressDialog.Execute(this, "Creating Vault", "Creating the vault and validating the session...", CreateNewVaultSession)
                 : ProgressDialog.Execute(this, "Opening Vault", "Opening the vault and validating the session...", CreateExistingVaultSession);
 
+            UiStateStore.Instance.RememberRecentVault(SessionContext.Connection.VaultPath, SessionContext.Connection.KeyPath);
             DialogResult = DialogResult.OK;
             Close();
         }
