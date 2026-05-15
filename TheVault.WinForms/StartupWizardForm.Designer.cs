@@ -669,6 +669,7 @@ partial class StartupWizardForm
         CancelButton = cancelButton;
         ClientSize = new Size(744, 548);
         Controls.Add(rootTableLayoutPanel);
+        DoubleBuffered = true;
         Icon = (Icon)resources.GetObject("$this.Icon");
         MinimumSize = new Size(760, 587);
         Name = "StartupWizardForm";

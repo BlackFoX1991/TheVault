@@ -21,7 +21,7 @@ public partial class MainForm : Form
         _temporaryWorkspaceRoot = Path.Combine(Path.GetTempPath(), "TheVault.GUI");
 
         InitializeComponent();
-        InitializeWindowLayoutPersistence();
+        
         CleanupTemporaryWorkspace();
 
         this.aboutToolStripMenuItem.Click += AboutToolStripMenuItem_Click;

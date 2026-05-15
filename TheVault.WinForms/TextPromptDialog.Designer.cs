@@ -114,6 +114,7 @@ partial class TextPromptDialog
         CancelButton = cancelButton;
         ClientSize = new Size(504, 149);
         Controls.Add(rootTableLayoutPanel);
+        DoubleBuffered = true;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;

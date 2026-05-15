@@ -151,6 +151,7 @@ partial class UsersDialog
         CancelButton = closeButton;
         ClientSize = new Size(624, 449);
         Controls.Add(rootTableLayoutPanel);
+        DoubleBuffered = true;
         Icon = (Icon)resources.GetObject("$this.Icon");
         MinimumSize = new Size(640, 488);
         Name = "UsersDialog";

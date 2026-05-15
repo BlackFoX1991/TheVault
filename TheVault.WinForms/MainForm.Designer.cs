@@ -142,6 +142,7 @@ partial class MainForm
         exportToolStripButton = new ToolStripButton();
         propertiesToolStripButton = new ToolStripButton();
         browserSplitContainer = new SplitContainer();
+        splitContainer1 = new SplitContainer();
         folderTreeView = new TreeView();
         treeContextMenuStrip = new ContextMenuStrip(components);
         treeRefreshToolStripMenuItem = new ToolStripMenuItem();
@@ -156,6 +157,10 @@ partial class MainForm
         treeDeleteToolStripMenuItem = new ToolStripMenuItem();
         treeToolStripSeparator2 = new ToolStripSeparator();
         treePropertiesToolStripMenuItem = new ToolStripMenuItem();
+        groupBox1 = new GroupBox();
+        lvwSessionInfo = new ListView();
+        siKey = new ColumnHeader();
+        siValue = new ColumnHeader();
         entryListView = new ListView();
         nameColumnHeader = new ColumnHeader();
         typeColumnHeader = new ColumnHeader();
@@ -181,25 +186,20 @@ partial class MainForm
         statusStrip = new StatusStrip();
         pathToolStripStatusLabel = new ToolStripStatusLabel();
         itemsToolStripStatusLabel = new ToolStripStatusLabel();
-        splitContainer1 = new SplitContainer();
-        groupBox1 = new GroupBox();
-        lvwSessionInfo = new ListView();
-        siKey = new ColumnHeader();
-        siValue = new ColumnHeader();
         mainMenuStrip.SuspendLayout();
         mainToolStrip.SuspendLayout();
         ((ISupportInitialize)browserSplitContainer).BeginInit();
         browserSplitContainer.Panel1.SuspendLayout();
         browserSplitContainer.Panel2.SuspendLayout();
         browserSplitContainer.SuspendLayout();
-        treeContextMenuStrip.SuspendLayout();
-        listContextMenuStrip.SuspendLayout();
-        statusStrip.SuspendLayout();
         ((ISupportInitialize)splitContainer1).BeginInit();
         splitContainer1.Panel1.SuspendLayout();
         splitContainer1.Panel2.SuspendLayout();
         splitContainer1.SuspendLayout();
+        treeContextMenuStrip.SuspendLayout();
         groupBox1.SuspendLayout();
+        listContextMenuStrip.SuspendLayout();
+        statusStrip.SuspendLayout();
         SuspendLayout();
         // 
         // mainMenuStrip
@@ -563,6 +563,24 @@ partial class MainForm
         browserSplitContainer.SplitterDistance = 310;
         browserSplitContainer.TabIndex = 2;
         // 
+        // splitContainer1
+        // 
+        splitContainer1.Dock = DockStyle.Fill;
+        splitContainer1.Location = new Point(12, 12);
+        splitContainer1.Name = "splitContainer1";
+        splitContainer1.Orientation = Orientation.Horizontal;
+        // 
+        // splitContainer1.Panel1
+        // 
+        splitContainer1.Panel1.Controls.Add(folderTreeView);
+        // 
+        // splitContainer1.Panel2
+        // 
+        splitContainer1.Panel2.Controls.Add(groupBox1);
+        splitContainer1.Size = new Size(292, 514);
+        splitContainer1.SplitterDistance = 247;
+        splitContainer1.TabIndex = 1;
+        // 
         // folderTreeView
         // 
         folderTreeView.AllowDrop = true;
@@ -677,6 +695,41 @@ partial class MainForm
         treePropertiesToolStripMenuItem.Size = new Size(155, 22);
         treePropertiesToolStripMenuItem.Text = "Properties...";
         treePropertiesToolStripMenuItem.Click += TreePropertiesToolStripMenuItem_Click;
+        // 
+        // groupBox1
+        // 
+        groupBox1.Controls.Add(lvwSessionInfo);
+        groupBox1.Dock = DockStyle.Fill;
+        groupBox1.Location = new Point(0, 0);
+        groupBox1.Name = "groupBox1";
+        groupBox1.Size = new Size(292, 263);
+        groupBox1.TabIndex = 0;
+        groupBox1.TabStop = false;
+        groupBox1.Text = "Session Info";
+        // 
+        // lvwSessionInfo
+        // 
+        lvwSessionInfo.Columns.AddRange(new ColumnHeader[] { siKey, siValue });
+        lvwSessionInfo.Dock = DockStyle.Fill;
+        lvwSessionInfo.FullRowSelect = true;
+        lvwSessionInfo.GridLines = true;
+        lvwSessionInfo.Location = new Point(3, 19);
+        lvwSessionInfo.Name = "lvwSessionInfo";
+        lvwSessionInfo.Size = new Size(286, 241);
+        lvwSessionInfo.TabIndex = 0;
+        lvwSessionInfo.UseCompatibleStateImageBehavior = false;
+        lvwSessionInfo.View = View.Details;
+        // 
+        // siKey
+        // 
+        siKey.Text = "Key";
+        siKey.Width = 100;
+        // 
+        // siValue
+        // 
+        siValue.Text = "Value";
+        siValue.TextAlign = HorizontalAlignment.Center;
+        siValue.Width = 150;
         // 
         // entryListView
         // 
@@ -866,59 +919,6 @@ partial class MainForm
         itemsToolStripStatusLabel.Size = new Size(72, 17);
         itemsToolStripStatusLabel.Text = "Items: 0";
         // 
-        // splitContainer1
-        // 
-        splitContainer1.Dock = DockStyle.Fill;
-        splitContainer1.Location = new Point(12, 12);
-        splitContainer1.Name = "splitContainer1";
-        splitContainer1.Orientation = Orientation.Horizontal;
-        // 
-        // splitContainer1.Panel1
-        // 
-        splitContainer1.Panel1.Controls.Add(folderTreeView);
-        // 
-        // splitContainer1.Panel2
-        // 
-        splitContainer1.Panel2.Controls.Add(groupBox1);
-        splitContainer1.Size = new Size(292, 514);
-        splitContainer1.SplitterDistance = 247;
-        splitContainer1.TabIndex = 1;
-        // 
-        // groupBox1
-        // 
-        groupBox1.Controls.Add(lvwSessionInfo);
-        groupBox1.Dock = DockStyle.Fill;
-        groupBox1.Location = new Point(0, 0);
-        groupBox1.Name = "groupBox1";
-        groupBox1.Size = new Size(292, 263);
-        groupBox1.TabIndex = 0;
-        groupBox1.TabStop = false;
-        groupBox1.Text = "Session Info";
-        // 
-        // lvwSessionInfo
-        // 
-        lvwSessionInfo.Columns.AddRange(new ColumnHeader[] { siKey, siValue });
-        lvwSessionInfo.Dock = DockStyle.Fill;
-        lvwSessionInfo.FullRowSelect = true;
-        lvwSessionInfo.GridLines = true;
-        lvwSessionInfo.Location = new Point(3, 19);
-        lvwSessionInfo.Name = "lvwSessionInfo";
-        lvwSessionInfo.Size = new Size(286, 241);
-        lvwSessionInfo.TabIndex = 0;
-        lvwSessionInfo.UseCompatibleStateImageBehavior = false;
-        lvwSessionInfo.View = View.Details;
-        // 
-        // siKey
-        // 
-        siKey.Text = "Key";
-        siKey.Width = 100;
-        // 
-        // siValue
-        // 
-        siValue.Text = "Value";
-        siValue.TextAlign = HorizontalAlignment.Center;
-        siValue.Width = 150;
-        // 
         // MainForm
         // 
         AutoScaleDimensions = new SizeF(7F, 15F);
@@ -928,6 +928,7 @@ partial class MainForm
         Controls.Add(statusStrip);
         Controls.Add(mainToolStrip);
         Controls.Add(mainMenuStrip);
+        DoubleBuffered = true;
         Icon = (Icon)resources.GetObject("$this.Icon");
         MainMenuStrip = mainMenuStrip;
         MinimumSize = new Size(1100, 700);
@@ -942,15 +943,15 @@ partial class MainForm
         browserSplitContainer.Panel2.ResumeLayout(false);
         ((ISupportInitialize)browserSplitContainer).EndInit();
         browserSplitContainer.ResumeLayout(false);
-        treeContextMenuStrip.ResumeLayout(false);
-        listContextMenuStrip.ResumeLayout(false);
-        statusStrip.ResumeLayout(false);
-        statusStrip.PerformLayout();
         splitContainer1.Panel1.ResumeLayout(false);
         splitContainer1.Panel2.ResumeLayout(false);
         ((ISupportInitialize)splitContainer1).EndInit();
         splitContainer1.ResumeLayout(false);
+        treeContextMenuStrip.ResumeLayout(false);
         groupBox1.ResumeLayout(false);
+        listContextMenuStrip.ResumeLayout(false);
+        statusStrip.ResumeLayout(false);
+        statusStrip.PerformLayout();
         ResumeLayout(false);
         PerformLayout();
     }

@@ -190,6 +190,7 @@ partial class VaultPathSelectionDialog
         CancelButton = cancelButton;
         ClientSize = new Size(884, 449);
         Controls.Add(rootTableLayoutPanel);
+        DoubleBuffered = true;
         Icon = (Icon)resources.GetObject("$this.Icon");
         MinimumSize = new Size(820, 420);
         Name = "VaultPathSelectionDialog";

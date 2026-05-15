@@ -74,7 +74,7 @@ partial class ProgressDialog
         messageLabel.Location = new Point(0, 0);
         messageLabel.Margin = new Padding(0, 0, 0, 12);
         messageLabel.Name = "messageLabel";
-        messageLabel.Size = new Size(392, 15);
+        messageLabel.Size = new Size(448, 15);
         messageLabel.TabIndex = 0;
         messageLabel.Text = "Working...";
         // 
@@ -124,7 +124,7 @@ partial class ProgressDialog
         detailsTableLayoutPanel.RowStyles.Add(new RowStyle());
         detailsTableLayoutPanel.RowStyles.Add(new RowStyle());
         detailsTableLayoutPanel.RowStyles.Add(new RowStyle());
-        detailsTableLayoutPanel.Size = new Size(448, 76);
+        detailsTableLayoutPanel.Size = new Size(448, 78);
         detailsTableLayoutPanel.TabIndex = 3;
         // 
         // statusCaptionLabel
@@ -142,10 +142,10 @@ partial class ProgressDialog
         // 
         statusValueLabel.AutoSize = true;
         statusValueLabel.Dock = DockStyle.Fill;
-        statusValueLabel.Location = new Point(51, 0);
+        statusValueLabel.Location = new Point(86, 0);
         statusValueLabel.Margin = new Padding(0, 0, 0, 6);
         statusValueLabel.Name = "statusValueLabel";
-        statusValueLabel.Size = new Size(397, 15);
+        statusValueLabel.Size = new Size(362, 15);
         statusValueLabel.TabIndex = 1;
         statusValueLabel.Text = "Waiting to start...";
         // 
@@ -156,7 +156,7 @@ partial class ProgressDialog
         currentItemCaptionLabel.Location = new Point(0, 21);
         currentItemCaptionLabel.Margin = new Padding(0, 0, 12, 6);
         currentItemCaptionLabel.Name = "currentItemCaptionLabel";
-        currentItemCaptionLabel.Size = new Size(39, 15);
+        currentItemCaptionLabel.Size = new Size(74, 15);
         currentItemCaptionLabel.TabIndex = 2;
         currentItemCaptionLabel.Text = "Current item";
         // 
@@ -164,11 +164,11 @@ partial class ProgressDialog
         // 
         currentItemValueLabel.AutoSize = true;
         currentItemValueLabel.Dock = DockStyle.Fill;
-        currentItemValueLabel.Location = new Point(51, 21);
+        currentItemValueLabel.Location = new Point(86, 21);
         currentItemValueLabel.Margin = new Padding(0, 0, 0, 6);
         currentItemValueLabel.MaximumSize = new Size(397, 0);
         currentItemValueLabel.Name = "currentItemValueLabel";
-        currentItemValueLabel.Size = new Size(397, 15);
+        currentItemValueLabel.Size = new Size(362, 15);
         currentItemValueLabel.TabIndex = 3;
         currentItemValueLabel.Text = "Waiting to start...";
         // 
@@ -179,7 +179,7 @@ partial class ProgressDialog
         elapsedCaptionLabel.Location = new Point(0, 42);
         elapsedCaptionLabel.Margin = new Padding(0, 0, 12, 6);
         elapsedCaptionLabel.Name = "elapsedCaptionLabel";
-        elapsedCaptionLabel.Size = new Size(39, 15);
+        elapsedCaptionLabel.Size = new Size(47, 15);
         elapsedCaptionLabel.TabIndex = 4;
         elapsedCaptionLabel.Text = "Elapsed";
         // 
@@ -187,10 +187,10 @@ partial class ProgressDialog
         // 
         elapsedValueLabel.AutoSize = true;
         elapsedValueLabel.Dock = DockStyle.Fill;
-        elapsedValueLabel.Location = new Point(51, 42);
+        elapsedValueLabel.Location = new Point(86, 42);
         elapsedValueLabel.Margin = new Padding(0, 0, 0, 6);
         elapsedValueLabel.Name = "elapsedValueLabel";
-        elapsedValueLabel.Size = new Size(397, 15);
+        elapsedValueLabel.Size = new Size(362, 15);
         elapsedValueLabel.TabIndex = 5;
         elapsedValueLabel.Text = "00:00:00";
         // 
@@ -201,7 +201,7 @@ partial class ProgressDialog
         remainingCaptionLabel.Location = new Point(0, 63);
         remainingCaptionLabel.Margin = new Padding(0, 0, 12, 0);
         remainingCaptionLabel.Name = "remainingCaptionLabel";
-        remainingCaptionLabel.Size = new Size(39, 15);
+        remainingCaptionLabel.Size = new Size(64, 15);
         remainingCaptionLabel.TabIndex = 6;
         remainingCaptionLabel.Text = "Remaining";
         // 
@@ -209,10 +209,10 @@ partial class ProgressDialog
         // 
         remainingValueLabel.AutoSize = true;
         remainingValueLabel.Dock = DockStyle.Fill;
-        remainingValueLabel.Location = new Point(51, 63);
+        remainingValueLabel.Location = new Point(86, 63);
         remainingValueLabel.Margin = new Padding(0);
         remainingValueLabel.Name = "remainingValueLabel";
-        remainingValueLabel.Size = new Size(397, 15);
+        remainingValueLabel.Size = new Size(362, 15);
         remainingValueLabel.TabIndex = 7;
         remainingValueLabel.Text = "Calculating...";
         // 
@@ -223,6 +223,7 @@ partial class ProgressDialog
         ClientSize = new Size(480, 192);
         ControlBox = false;
         Controls.Add(rootTableLayoutPanel);
+        DoubleBuffered = true;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;

@@ -264,6 +264,7 @@ partial class ProtectKeyDialog
         CancelButton = cancelButton;
         ClientSize = new Size(624, 256);
         Controls.Add(rootTableLayoutPanel);
+        DoubleBuffered = true;
         Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;
         MinimizeBox = false;

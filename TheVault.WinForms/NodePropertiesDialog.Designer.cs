@@ -476,6 +476,7 @@ partial class NodePropertiesDialog
         CancelButton = closeButton;
         ClientSize = new Size(784, 549);
         Controls.Add(rootTableLayoutPanel);
+        DoubleBuffered = true;
         Icon = (Icon)resources.GetObject("$this.Icon");
         MinimumSize = new Size(800, 588);
         Name = "NodePropertiesDialog";
