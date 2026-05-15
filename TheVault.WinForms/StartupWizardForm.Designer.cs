@@ -57,7 +57,7 @@ partial class StartupWizardForm
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(StartupWizardForm));
         rootTableLayoutPanel = new TableLayoutPanel();
         headerTableLayoutPanel = new TableLayoutPanel();
         titleLabel = new Label();
@@ -99,6 +99,7 @@ partial class StartupWizardForm
         nextButton = new Button();
         backButton = new Button();
         cancelButton = new Button();
+        pictureBox1 = new PictureBox();
         rootTableLayoutPanel.SuspendLayout();
         headerTableLayoutPanel.SuspendLayout();
         contentPanel.SuspendLayout();
@@ -115,6 +116,7 @@ partial class StartupWizardForm
         summaryTableLayoutPanel.SuspendLayout();
         footerTableLayoutPanel.SuspendLayout();
         navigationFlowLayoutPanel.SuspendLayout();
+        ((ISupportInitialize)pictureBox1).BeginInit();
         SuspendLayout();
         // 
         // rootTableLayoutPanel
@@ -197,16 +199,19 @@ partial class StartupWizardForm
         // 
         // welcomeTableLayoutPanel
         // 
-        welcomeTableLayoutPanel.ColumnCount = 1;
-        welcomeTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        welcomeTableLayoutPanel.ColumnCount = 2;
+        welcomeTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66.6666641F));
+        welcomeTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.3333321F));
         welcomeTableLayoutPanel.Controls.Add(welcomeInfoLabel, 0, 0);
         welcomeTableLayoutPanel.Controls.Add(modeGroupBox, 0, 1);
+        welcomeTableLayoutPanel.Controls.Add(pictureBox1, 1, 1);
         welcomeTableLayoutPanel.Dock = DockStyle.Fill;
         welcomeTableLayoutPanel.Location = new Point(0, 0);
         welcomeTableLayoutPanel.Name = "welcomeTableLayoutPanel";
-        welcomeTableLayoutPanel.RowCount = 2;
+        welcomeTableLayoutPanel.RowCount = 3;
         welcomeTableLayoutPanel.RowStyles.Add(new RowStyle());
         welcomeTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        welcomeTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));
         welcomeTableLayoutPanel.Size = new Size(712, 384);
         welcomeTableLayoutPanel.TabIndex = 0;
         // 
@@ -217,7 +222,7 @@ partial class StartupWizardForm
         welcomeInfoLabel.Location = new Point(0, 0);
         welcomeInfoLabel.Margin = new Padding(0, 0, 0, 16);
         welcomeInfoLabel.Name = "welcomeInfoLabel";
-        welcomeInfoLabel.Size = new Size(712, 30);
+        welcomeInfoLabel.Size = new Size(474, 30);
         welcomeInfoLabel.TabIndex = 0;
         welcomeInfoLabel.Text = "This wizard collects the vault details first. When it finishes, the main window opens with the tree view, file list and vault actions.";
         // 
@@ -229,7 +234,7 @@ partial class StartupWizardForm
         modeGroupBox.Margin = new Padding(0);
         modeGroupBox.Name = "modeGroupBox";
         modeGroupBox.Padding = new Padding(16, 14, 16, 16);
-        modeGroupBox.Size = new Size(712, 138);
+        modeGroupBox.Size = new Size(474, 138);
         modeGroupBox.TabIndex = 1;
         modeGroupBox.TabStop = false;
         modeGroupBox.Text = "Vault mode";
@@ -246,7 +251,7 @@ partial class StartupWizardForm
         modeTableLayoutPanel.RowCount = 2;
         modeTableLayoutPanel.RowStyles.Add(new RowStyle());
         modeTableLayoutPanel.RowStyles.Add(new RowStyle());
-        modeTableLayoutPanel.Size = new Size(680, 92);
+        modeTableLayoutPanel.Size = new Size(442, 92);
         modeTableLayoutPanel.TabIndex = 0;
         // 
         // createVaultRadioButton
@@ -256,7 +261,7 @@ partial class StartupWizardForm
         createVaultRadioButton.Location = new Point(0, 0);
         createVaultRadioButton.Margin = new Padding(0, 0, 0, 12);
         createVaultRadioButton.Name = "createVaultRadioButton";
-        createVaultRadioButton.Size = new Size(231, 19);
+        createVaultRadioButton.Size = new Size(243, 19);
         createVaultRadioButton.TabIndex = 0;
         createVaultRadioButton.TabStop = true;
         createVaultRadioButton.Text = "Create a new vault and owner key session";
@@ -343,10 +348,10 @@ partial class StartupWizardForm
         // 
         vaultPathLabel.Anchor = AnchorStyles.Left;
         vaultPathLabel.AutoSize = true;
-        vaultPathLabel.Location = new Point(0, 8);
+        vaultPathLabel.Location = new Point(0, 16);
         vaultPathLabel.Margin = new Padding(0, 0, 12, 0);
         vaultPathLabel.Name = "vaultPathLabel";
-        vaultPathLabel.Size = new Size(68, 15);
+        vaultPathLabel.Size = new Size(67, 15);
         vaultPathLabel.TabIndex = 0;
         vaultPathLabel.Text = "Vault folder";
         // 
@@ -390,10 +395,10 @@ partial class StartupWizardForm
         // 
         vaultPasswordLabel.Anchor = AnchorStyles.Left;
         vaultPasswordLabel.AutoSize = true;
-        vaultPasswordLabel.Location = new Point(0, 51);
+        vaultPasswordLabel.Location = new Point(0, 57);
         vaultPasswordLabel.Margin = new Padding(0, 0, 12, 0);
         vaultPasswordLabel.Name = "vaultPasswordLabel";
-        vaultPasswordLabel.Size = new Size(88, 15);
+        vaultPasswordLabel.Size = new Size(86, 15);
         vaultPasswordLabel.TabIndex = 2;
         vaultPasswordLabel.Text = "Vault password";
         // 
@@ -411,10 +416,10 @@ partial class StartupWizardForm
         // 
         keyPathLabel.Anchor = AnchorStyles.Left;
         keyPathLabel.AutoSize = true;
-        keyPathLabel.Location = new Point(0, 90);
+        keyPathLabel.Location = new Point(0, 98);
         keyPathLabel.Margin = new Padding(0, 0, 12, 0);
         keyPathLabel.Name = "keyPathLabel";
-        keyPathLabel.Size = new Size(95, 15);
+        keyPathLabel.Size = new Size(100, 15);
         keyPathLabel.TabIndex = 4;
         keyPathLabel.Text = "Key file (optional)";
         // 
@@ -458,10 +463,10 @@ partial class StartupWizardForm
         // 
         keyPasswordLabel.Anchor = AnchorStyles.Left;
         keyPasswordLabel.AutoSize = true;
-        keyPasswordLabel.Location = new Point(0, 133);
+        keyPasswordLabel.Location = new Point(0, 139);
         keyPasswordLabel.Margin = new Padding(0, 0, 12, 0);
         keyPasswordLabel.Name = "keyPasswordLabel";
-        keyPasswordLabel.Size = new Size(115, 15);
+        keyPasswordLabel.Size = new Size(111, 15);
         keyPasswordLabel.TabIndex = 6;
         keyPasswordLabel.Text = "Key password (opt.)";
         // 
@@ -481,7 +486,7 @@ partial class StartupWizardForm
         forceInitializeCheckBox.Location = new Point(150, 164);
         forceInitializeCheckBox.Margin = new Padding(0, 0, 0, 8);
         forceInitializeCheckBox.Name = "forceInitializeCheckBox";
-        forceInitializeCheckBox.Size = new Size(231, 19);
+        forceInitializeCheckBox.Size = new Size(255, 19);
         forceInitializeCheckBox.TabIndex = 8;
         forceInitializeCheckBox.Text = "Overwrite existing vault metadata if needed";
         forceInitializeCheckBox.UseVisualStyleBackColor = true;
@@ -529,20 +534,20 @@ partial class StartupWizardForm
         summaryInfoLabel.Location = new Point(0, 0);
         summaryInfoLabel.Margin = new Padding(0, 0, 0, 16);
         summaryInfoLabel.Name = "summaryInfoLabel";
-        summaryInfoLabel.Size = new Size(712, 30);
+        summaryInfoLabel.Size = new Size(712, 15);
         summaryInfoLabel.TabIndex = 0;
         summaryInfoLabel.Text = "Review the collected settings. When you finish, the wizard validates the vault session and opens the main window.";
         // 
         // summaryTextBox
         // 
         summaryTextBox.Dock = DockStyle.Fill;
-        summaryTextBox.Location = new Point(0, 46);
+        summaryTextBox.Location = new Point(0, 31);
         summaryTextBox.Margin = new Padding(0);
         summaryTextBox.Multiline = true;
         summaryTextBox.Name = "summaryTextBox";
         summaryTextBox.ReadOnly = true;
         summaryTextBox.ScrollBars = ScrollBars.Vertical;
-        summaryTextBox.Size = new Size(712, 338);
+        summaryTextBox.Size = new Size(712, 353);
         summaryTextBox.TabIndex = 1;
         // 
         // footerTableLayoutPanel
@@ -568,7 +573,7 @@ partial class StartupWizardForm
         stepLabel.Location = new Point(0, 16);
         stepLabel.Margin = new Padding(0);
         stepLabel.Name = "stepLabel";
-        stepLabel.Size = new Size(59, 15);
+        stepLabel.Size = new Size(62, 15);
         stepLabel.TabIndex = 0;
         stepLabel.Text = "Step 1 of 3";
         // 
@@ -581,15 +586,15 @@ partial class StartupWizardForm
         navigationFlowLayoutPanel.Controls.Add(cancelButton);
         navigationFlowLayoutPanel.Dock = DockStyle.Fill;
         navigationFlowLayoutPanel.FlowDirection = FlowDirection.RightToLeft;
-        navigationFlowLayoutPanel.Location = new Point(335, 8);
+        navigationFlowLayoutPanel.Location = new Point(614, 8);
         navigationFlowLayoutPanel.Margin = new Padding(0, 8, 0, 8);
         navigationFlowLayoutPanel.Name = "navigationFlowLayoutPanel";
-        navigationFlowLayoutPanel.Size = new Size(377, 31);
+        navigationFlowLayoutPanel.Size = new Size(98, 31);
         navigationFlowLayoutPanel.TabIndex = 1;
         // 
         // finishButton
         // 
-        finishButton.Location = new Point(292, 0);
+        finishButton.Location = new Point(5, 0);
         finishButton.Margin = new Padding(0, 0, 8, 0);
         finishButton.Name = "finishButton";
         finishButton.Size = new Size(85, 31);
@@ -600,7 +605,7 @@ partial class StartupWizardForm
         // 
         // nextButton
         // 
-        nextButton.Location = new Point(199, 0);
+        nextButton.Location = new Point(5, 31);
         nextButton.Margin = new Padding(0, 0, 8, 0);
         nextButton.Name = "nextButton";
         nextButton.Size = new Size(85, 31);
@@ -611,7 +616,7 @@ partial class StartupWizardForm
         // 
         // backButton
         // 
-        backButton.Location = new Point(106, 0);
+        backButton.Location = new Point(5, 62);
         backButton.Margin = new Padding(0, 0, 8, 0);
         backButton.Name = "backButton";
         backButton.Size = new Size(85, 31);
@@ -623,7 +628,7 @@ partial class StartupWizardForm
         // cancelButton
         // 
         cancelButton.DialogResult = DialogResult.Cancel;
-        cancelButton.Location = new Point(0, 0);
+        cancelButton.Location = new Point(0, 93);
         cancelButton.Margin = new Padding(0);
         cancelButton.Name = "cancelButton";
         cancelButton.Size = new Size(98, 31);
@@ -631,13 +636,25 @@ partial class StartupWizardForm
         cancelButton.Text = "Cancel";
         cancelButton.UseVisualStyleBackColor = true;
         // 
+        // pictureBox1
+        // 
+        pictureBox1.Image = (Image)resources.GetObject("pictureBox1.Image");
+        pictureBox1.Location = new Point(477, 49);
+        pictureBox1.Name = "pictureBox1";
+        pictureBox1.Size = new Size(232, 202);
+        pictureBox1.SizeMode = PictureBoxSizeMode.StretchImage;
+        pictureBox1.TabIndex = 2;
+        pictureBox1.TabStop = false;
+        // 
         // StartupWizardForm
         // 
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
+        BackColor = Color.White;
         CancelButton = cancelButton;
         ClientSize = new Size(744, 548);
         Controls.Add(rootTableLayoutPanel);
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MinimumSize = new Size(760, 587);
         Name = "StartupWizardForm";
         Padding = new Padding(16);
@@ -669,6 +686,9 @@ partial class StartupWizardForm
         footerTableLayoutPanel.ResumeLayout(false);
         footerTableLayoutPanel.PerformLayout();
         navigationFlowLayoutPanel.ResumeLayout(false);
+        ((ISupportInitialize)pictureBox1).EndInit();
         ResumeLayout(false);
     }
+
+    private PictureBox pictureBox1;
 }

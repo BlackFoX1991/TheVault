@@ -22,7 +22,7 @@ partial class TextPromptDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(TextPromptDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         messageLabel = new Label();
         valueTextBox = new TextBox();
@@ -81,13 +81,13 @@ partial class TextPromptDialog
         buttonFlowLayoutPanel.Location = new Point(0, 66);
         buttonFlowLayoutPanel.Margin = new Padding(0);
         buttonFlowLayoutPanel.Name = "buttonFlowLayoutPanel";
-        buttonFlowLayoutPanel.Size = new Size(472, 31);
+        buttonFlowLayoutPanel.Size = new Size(472, 51);
         buttonFlowLayoutPanel.TabIndex = 2;
         // 
         // okButton
         // 
         okButton.DialogResult = DialogResult.OK;
-        okButton.Location = new Point(387, 0);
+        okButton.Location = new Point(379, 0);
         okButton.Margin = new Padding(0, 0, 8, 0);
         okButton.Name = "okButton";
         okButton.Size = new Size(85, 31);
@@ -115,6 +115,7 @@ partial class TextPromptDialog
         ClientSize = new Size(504, 149);
         Controls.Add(rootTableLayoutPanel);
         FormBorderStyle = FormBorderStyle.FixedDialog;
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;
         MinimizeBox = false;
         Name = "TextPromptDialog";

@@ -26,7 +26,7 @@ partial class TextFileEditorDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(TextFileEditorDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         descriptionLabel = new Label();
         headerTableLayoutPanel = new TableLayoutPanel();
@@ -121,7 +121,7 @@ partial class TextFileEditorDialog
         contentTextBox.Multiline = true;
         contentTextBox.Name = "contentTextBox";
         contentTextBox.ScrollBars = ScrollBars.Both;
-        contentTextBox.Size = new Size(752, 392);
+        contentTextBox.Size = new Size(752, 377);
         contentTextBox.TabIndex = 2;
         contentTextBox.WordWrap = false;
         // 
@@ -130,7 +130,7 @@ partial class TextFileEditorDialog
         statusLabel.AutoSize = true;
         statusLabel.Dock = DockStyle.Fill;
         statusLabel.ForeColor = SystemColors.GrayText;
-        statusLabel.Location = new Point(0, 474);
+        statusLabel.Location = new Point(0, 459);
         statusLabel.Margin = new Padding(0, 0, 0, 12);
         statusLabel.Name = "statusLabel";
         statusLabel.Size = new Size(752, 15);
@@ -145,15 +145,15 @@ partial class TextFileEditorDialog
         buttonFlowLayoutPanel.Controls.Add(cancelButton);
         buttonFlowLayoutPanel.Dock = DockStyle.Fill;
         buttonFlowLayoutPanel.FlowDirection = FlowDirection.RightToLeft;
-        buttonFlowLayoutPanel.Location = new Point(0, 501);
+        buttonFlowLayoutPanel.Location = new Point(0, 486);
         buttonFlowLayoutPanel.Margin = new Padding(0);
         buttonFlowLayoutPanel.Name = "buttonFlowLayoutPanel";
-        buttonFlowLayoutPanel.Size = new Size(752, 16);
+        buttonFlowLayoutPanel.Size = new Size(752, 31);
         buttonFlowLayoutPanel.TabIndex = 4;
         // 
         // saveButton
         // 
-        saveButton.Location = new Point(667, 0);
+        saveButton.Location = new Point(659, 0);
         saveButton.Margin = new Padding(0, 0, 8, 0);
         saveButton.Name = "saveButton";
         saveButton.Size = new Size(85, 31);
@@ -180,6 +180,7 @@ partial class TextFileEditorDialog
         CancelButton = cancelButton;
         ClientSize = new Size(784, 549);
         Controls.Add(rootTableLayoutPanel);
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MinimumSize = new Size(800, 588);
         Name = "TextFileEditorDialog";
         Padding = new Padding(16);

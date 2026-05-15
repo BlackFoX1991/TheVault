@@ -20,11 +20,11 @@ partial class ProgressDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(ProgressDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         messageLabel = new Label();
-        waitLabel = new Label();
         progressBar = new ProgressBar();
+        waitLabel = new Label();
         rootTableLayoutPanel.SuspendLayout();
         SuspendLayout();
         // 
@@ -57,18 +57,6 @@ partial class ProgressDialog
         messageLabel.TabIndex = 0;
         messageLabel.Text = "Working...";
         // 
-        // waitLabel
-        // 
-        waitLabel.AutoSize = true;
-        waitLabel.Dock = DockStyle.Fill;
-        waitLabel.ForeColor = SystemColors.GrayText;
-        waitLabel.Location = new Point(0, 57);
-        waitLabel.Margin = new Padding(0, 10, 0, 0);
-        waitLabel.Name = "waitLabel";
-        waitLabel.Size = new Size(392, 15);
-        waitLabel.TabIndex = 2;
-        waitLabel.Text = "Please wait until the operation finishes.";
-        // 
         // progressBar
         // 
         progressBar.Dock = DockStyle.Fill;
@@ -80,6 +68,18 @@ partial class ProgressDialog
         progressBar.Style = ProgressBarStyle.Marquee;
         progressBar.TabIndex = 1;
         // 
+        // waitLabel
+        // 
+        waitLabel.AutoSize = true;
+        waitLabel.Dock = DockStyle.Fill;
+        waitLabel.ForeColor = SystemColors.GrayText;
+        waitLabel.Location = new Point(0, 57);
+        waitLabel.Margin = new Padding(0, 10, 0, 0);
+        waitLabel.Name = "waitLabel";
+        waitLabel.Size = new Size(392, 32);
+        waitLabel.TabIndex = 2;
+        waitLabel.Text = "Please wait until the operation finishes.";
+        // 
         // ProgressDialog
         // 
         AutoScaleDimensions = new SizeF(7F, 15F);
@@ -88,6 +88,7 @@ partial class ProgressDialog
         ControlBox = false;
         Controls.Add(rootTableLayoutPanel);
         FormBorderStyle = FormBorderStyle.FixedDialog;
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;
         MinimizeBox = false;
         Name = "ProgressDialog";

@@ -32,7 +32,7 @@ partial class ProtectKeyDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(ProtectKeyDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         descriptionLabel = new Label();
         formTableLayoutPanel = new TableLayoutPanel();
@@ -55,7 +55,9 @@ partial class ProtectKeyDialog
         outputTableLayoutPanel.SuspendLayout();
         buttonFlowLayoutPanel.SuspendLayout();
         SuspendLayout();
-        // similar structure
+        // 
+        // rootTableLayoutPanel
+        // 
         rootTableLayoutPanel.ColumnCount = 1;
         rootTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         rootTableLayoutPanel.Controls.Add(descriptionLabel, 0, 0);
@@ -71,6 +73,9 @@ partial class ProtectKeyDialog
         rootTableLayoutPanel.RowStyles.Add(new RowStyle());
         rootTableLayoutPanel.Size = new Size(592, 224);
         rootTableLayoutPanel.TabIndex = 0;
+        // 
+        // descriptionLabel
+        // 
         descriptionLabel.AutoSize = true;
         descriptionLabel.Dock = DockStyle.Fill;
         descriptionLabel.Location = new Point(0, 0);
@@ -79,6 +84,9 @@ partial class ProtectKeyDialog
         descriptionLabel.Size = new Size(592, 15);
         descriptionLabel.TabIndex = 0;
         descriptionLabel.Text = "Wrap an existing private key into a protected TheVault key container.";
+        // 
+        // formTableLayoutPanel
+        // 
         formTableLayoutPanel.ColumnCount = 2;
         formTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120F));
         formTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -98,14 +106,20 @@ partial class ProtectKeyDialog
         formTableLayoutPanel.RowStyles.Add(new RowStyle());
         formTableLayoutPanel.Size = new Size(592, 150);
         formTableLayoutPanel.TabIndex = 1;
+        // 
+        // sourceLabel
+        // 
         sourceLabel.Anchor = AnchorStyles.Left;
         sourceLabel.AutoSize = true;
-        sourceLabel.Location = new Point(0, 8);
+        sourceLabel.Location = new Point(0, 12);
         sourceLabel.Margin = new Padding(0, 0, 12, 0);
         sourceLabel.Name = "sourceLabel";
-        sourceLabel.Size = new Size(66, 15);
+        sourceLabel.Size = new Size(64, 15);
         sourceLabel.TabIndex = 0;
         sourceLabel.Text = "Source key";
+        // 
+        // sourceTableLayoutPanel
+        // 
         sourceTableLayoutPanel.ColumnCount = 2;
         sourceTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         sourceTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
@@ -119,12 +133,18 @@ partial class ProtectKeyDialog
         sourceTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         sourceTableLayoutPanel.Size = new Size(472, 31);
         sourceTableLayoutPanel.TabIndex = 1;
+        // 
+        // sourcePathTextBox
+        // 
         sourcePathTextBox.Dock = DockStyle.Fill;
         sourcePathTextBox.Location = new Point(0, 0);
         sourcePathTextBox.Margin = new Padding(0, 0, 8, 0);
         sourcePathTextBox.Name = "sourcePathTextBox";
         sourcePathTextBox.Size = new Size(354, 23);
         sourcePathTextBox.TabIndex = 0;
+        // 
+        // browseSourceButton
+        // 
         browseSourceButton.Location = new Point(362, 0);
         browseSourceButton.Margin = new Padding(0);
         browseSourceButton.Name = "browseSourceButton";
@@ -133,14 +153,20 @@ partial class ProtectKeyDialog
         browseSourceButton.Text = "Browse...";
         browseSourceButton.UseVisualStyleBackColor = true;
         browseSourceButton.Click += BrowseSourceButton_Click;
+        // 
+        // outputLabel
+        // 
         outputLabel.Anchor = AnchorStyles.Left;
         outputLabel.AutoSize = true;
-        outputLabel.Location = new Point(0, 47);
+        outputLabel.Location = new Point(0, 51);
         outputLabel.Margin = new Padding(0, 0, 12, 0);
         outputLabel.Name = "outputLabel";
-        outputLabel.Size = new Size(67, 15);
+        outputLabel.Size = new Size(72, 15);
         outputLabel.TabIndex = 2;
         outputLabel.Text = "Output path";
+        // 
+        // outputTableLayoutPanel
+        // 
         outputTableLayoutPanel.ColumnCount = 2;
         outputTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         outputTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
@@ -154,12 +180,18 @@ partial class ProtectKeyDialog
         outputTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         outputTableLayoutPanel.Size = new Size(472, 31);
         outputTableLayoutPanel.TabIndex = 3;
+        // 
+        // outputPathTextBox
+        // 
         outputPathTextBox.Dock = DockStyle.Fill;
         outputPathTextBox.Location = new Point(0, 0);
         outputPathTextBox.Margin = new Padding(0, 0, 8, 0);
         outputPathTextBox.Name = "outputPathTextBox";
         outputPathTextBox.Size = new Size(354, 23);
         outputPathTextBox.TabIndex = 0;
+        // 
+        // browseOutputButton
+        // 
         browseOutputButton.Location = new Point(362, 0);
         browseOutputButton.Margin = new Padding(0);
         browseOutputButton.Name = "browseOutputButton";
@@ -168,14 +200,20 @@ partial class ProtectKeyDialog
         browseOutputButton.Text = "Browse...";
         browseOutputButton.UseVisualStyleBackColor = true;
         browseOutputButton.Click += BrowseOutputButton_Click;
+        // 
+        // passwordLabel
+        // 
         passwordLabel.Anchor = AnchorStyles.Left;
         passwordLabel.AutoSize = true;
-        passwordLabel.Location = new Point(0, 86);
+        passwordLabel.Location = new Point(0, 106);
         passwordLabel.Margin = new Padding(0, 0, 12, 0);
         passwordLabel.Name = "passwordLabel";
         passwordLabel.Size = new Size(57, 15);
         passwordLabel.TabIndex = 4;
         passwordLabel.Text = "Password";
+        // 
+        // passwordTextBox
+        // 
         passwordTextBox.Dock = DockStyle.Fill;
         passwordTextBox.Location = new Point(120, 78);
         passwordTextBox.Margin = new Padding(0);
@@ -183,6 +221,9 @@ partial class ProtectKeyDialog
         passwordTextBox.Size = new Size(472, 23);
         passwordTextBox.TabIndex = 5;
         passwordTextBox.UseSystemPasswordChar = true;
+        // 
+        // buttonFlowLayoutPanel
+        // 
         buttonFlowLayoutPanel.AutoSize = true;
         buttonFlowLayoutPanel.Controls.Add(okButton);
         buttonFlowLayoutPanel.Controls.Add(cancelButton);
@@ -193,7 +234,10 @@ partial class ProtectKeyDialog
         buttonFlowLayoutPanel.Name = "buttonFlowLayoutPanel";
         buttonFlowLayoutPanel.Size = new Size(592, 31);
         buttonFlowLayoutPanel.TabIndex = 2;
-        okButton.Location = new Point(507, 0);
+        // 
+        // okButton
+        // 
+        okButton.Location = new Point(499, 0);
         okButton.Margin = new Padding(0, 0, 8, 0);
         okButton.Name = "okButton";
         okButton.Size = new Size(85, 31);
@@ -201,6 +245,9 @@ partial class ProtectKeyDialog
         okButton.Text = "Protect";
         okButton.UseVisualStyleBackColor = true;
         okButton.Click += OkButton_Click;
+        // 
+        // cancelButton
+        // 
         cancelButton.DialogResult = DialogResult.Cancel;
         cancelButton.Location = new Point(414, 0);
         cancelButton.Margin = new Padding(0);
@@ -209,11 +256,15 @@ partial class ProtectKeyDialog
         cancelButton.TabIndex = 1;
         cancelButton.Text = "Cancel";
         cancelButton.UseVisualStyleBackColor = true;
+        // 
+        // ProtectKeyDialog
+        // 
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         CancelButton = cancelButton;
         ClientSize = new Size(624, 256);
         Controls.Add(rootTableLayoutPanel);
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MaximizeBox = false;
         MinimizeBox = false;
         MinimumSize = new Size(640, 295);

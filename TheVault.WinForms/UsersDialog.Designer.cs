@@ -25,7 +25,7 @@ partial class UsersDialog
 
     private void InitializeComponent()
     {
-        components = new Container();
+        ComponentResourceManager resources = new ComponentResourceManager(typeof(UsersDialog));
         rootTableLayoutPanel = new TableLayoutPanel();
         infoLabel = new Label();
         usersListView = new ListView();
@@ -151,6 +151,7 @@ partial class UsersDialog
         CancelButton = closeButton;
         ClientSize = new Size(624, 449);
         Controls.Add(rootTableLayoutPanel);
+        Icon = (Icon)resources.GetObject("$this.Icon");
         MinimumSize = new Size(640, 488);
         Name = "UsersDialog";
         Padding = new Padding(16);
