@@ -1,5 +1,15 @@
 <Solution>
-  <Project Path="TheVault.WinForms/TheVault.GUI.csproj" />
-  <Project Path="TheVault/TheVault.csproj" />
-  <Project Path="TheVault.Api/TheVault.Api.csproj" />
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="TheVault.Api/TheVault.Api.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
+  <Project Path="TheVault.WinForms/TheVault.GUI.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
+  <Project Path="TheVault/TheVault.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
 </Solution>
