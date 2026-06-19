@@ -9,13 +9,13 @@ internal static class VaultCompressionService
 
     private const int CompressionLevel = 6;
 
-    public static EncryptedPacket CreateEncryptedFilePacket(string vpath, byte[] fileKey, byte[] data)
+    public static EncryptedPacket CreateEncryptedFilePacket(string vpath, byte[] fileKey, byte[] data, bool compress = true)
     {
         ArgumentNullException.ThrowIfNull(fileKey);
         ArgumentNullException.ThrowIfNull(data);
 
         byte[] aad = Encoding.UTF8.GetBytes(VfsPath.Normalize(vpath));
-        CompressedPayload payload = CompressIfBeneficial(data);
+        CompressedPayload payload = compress ? CompressIfBeneficial(data) : new CompressedPayload(NoCompression, data);
         EncryptedPacket packet = CryptoService.EncryptAesGcm(fileKey, payload.Payload, aad);
         packet.CompressionAlgorithm = payload.Algorithm;
         packet.UncompressedSize = payload.Algorithm == NoCompression ? null : data.LongLength;

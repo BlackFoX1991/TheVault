@@ -16,20 +16,29 @@ public sealed partial class VaultService
     {
         string vaultPath = FullPath(cli.Need("path"));
         VaultMetadata vaultMetadata = LoadMetadata(vaultPath);
-        Console.WriteLine("Format: " + vaultMetadata.Format);
-        Console.WriteLine("Version: " + vaultMetadata.Version);
-        Console.WriteLine("VaultId: " + vaultMetadata.VaultId);
-        Console.WriteLine("CreatedUtc: " + vaultMetadata.CreatedUtc);
-        Console.WriteLine("OwnerId: " + vaultMetadata.OwnerId);
-        Console.WriteLine("IndexFile: " + vaultMetadata.IndexFile);
-        Console.WriteLine("KDF: " + vaultMetadata.Kdf.Algorithm + ", iterations=" + vaultMetadata.Kdf.Iterations);
+        VaultOutput.Write("Format: " + vaultMetadata.Format);
+        VaultOutput.Write("Version: " + vaultMetadata.Version);
+        VaultOutput.Write("VaultId: " + vaultMetadata.VaultId);
+        VaultOutput.Write("CreatedUtc: " + vaultMetadata.CreatedUtc);
+        VaultOutput.Write("OwnerId: " + vaultMetadata.OwnerId);
+        VaultOutput.Write("IndexFile: " + vaultMetadata.IndexFile);
+        VaultOutput.Write("KDF: " + vaultMetadata.Kdf.Algorithm + ", iterations=" + vaultMetadata.Kdf.Iterations);
         string? text = cli.Get("pass");
         if (!string.IsNullOrWhiteSpace(text))
         {
-            VaultIndex vaultIndex = LoadIndex(vaultPath, vaultMetadata, text);
-            Console.WriteLine("Nodes: " + vaultIndex.Nodes.Count);
-            Console.WriteLine("Users: " + vaultIndex.Users.Count);
-            Console.WriteLine("Journal entries: " + vaultIndex.Journal.Count);
+            byte[] vaultKey = CryptoService.DeriveKey(text, vaultMetadata.Kdf);
+            try
+            {
+                VerifyMetadataMac(vaultMetadata, vaultKey);
+                VaultIndex vaultIndex = LoadIndex(vaultPath, vaultMetadata, vaultKey);
+                VaultOutput.Write("Nodes: " + vaultIndex.Nodes.Count);
+                VaultOutput.Write("Users: " + vaultIndex.Users.Count);
+                VaultOutput.Write("Journal entries: " + CountJournalEntries(vaultPath, vaultKey, vaultMetadata.VaultId));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
         }
     }
 
@@ -69,7 +78,7 @@ public sealed partial class VaultService
             tracker?.Advance("Encrypting and storing file", path);
             SaveIndex(vaultContext);
             tracker?.Advance("Saving index", vaultContext.VaultPath);
-            Console.WriteLine("Created file: " + path);
+            VaultOutput.Write("Created file: " + path);
             return;
         }
         if (value.Type != "file")
@@ -78,7 +87,7 @@ public sealed partial class VaultService
         }
         EnsureRight(vaultContext, path, "write");
         byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
-        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(path, fileKeyForActor, content);
+        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(path, fileKeyForActor, content, vaultContext.Metadata.ContentCompression);
         string objectName = NewObjectName();
         SaveObject(vaultContext.VaultPath, objectName, packet);
         value.ObjectName = objectName;
@@ -95,12 +104,12 @@ public sealed partial class VaultService
         });
         SaveIndex(vaultContext);
         tracker?.Advance("Saving index", vaultContext.VaultPath);
-        Console.WriteLine("Written: " + path);
+        VaultOutput.Write("Written: " + path);
     }
 
     public void Cat(CommandLine cli)
     {
-        Console.WriteLine(Encoding.UTF8.GetString(ReadFileBytes(cli)));
+        VaultOutput.Write(Encoding.UTF8.GetString(ReadFileBytes(cli)));
     }
 
     public void ExportFile(CommandLine cli, VaultExecutionOptions? options = null)
@@ -129,12 +138,11 @@ public sealed partial class VaultService
         string path = VfsPath.Normalize(cli.Get("vpath", "/"));
         EnsureDirectory(vaultContext.Index, path);
         EnsureRight(vaultContext, path, "list");
-        foreach (VfsNode item in (from n in vaultContext.Index.Nodes.Values
-                                  where n.Path != "/" && string.Equals(n.ParentPath, path, StringComparison.Ordinal)
+        foreach (VfsNode item in (from n in EnumerateChildren(vaultContext.Index, path)
                                   orderby n.Type
                                   select n).ThenBy<VfsNode, string>((VfsNode n) => n.Name, StringComparer.OrdinalIgnoreCase).ToList())
         {
-            Console.WriteLine(((item.Type == "dir") ? "<DIR>" : item.Size.ToString().PadLeft(8)) + "  " + item.Name);
+            VaultOutput.Write(((item.Type == "dir") ? "<DIR>" : item.Size.ToString().PadLeft(8)) + "  " + item.Name);
         }
     }
 
@@ -162,7 +170,7 @@ public sealed partial class VaultService
         using VaultContext vaultContext = LoadContext(cli);
         foreach (UserEntry item in vaultContext.Index.Users.Values.OrderBy<UserEntry, string>((UserEntry u) => u.Name, StringComparer.OrdinalIgnoreCase))
         {
-            Console.WriteLine(item.Name + "  " + item.Id);
+            VaultOutput.Write(item.Name + "  " + item.Id);
         }
     }
 
@@ -333,7 +341,7 @@ public sealed partial class VaultService
     private static void CreateEncryptedFile(VaultContext ctx, string vpath, byte[] data, string? journalType)
     {
         byte[] fileKey = CryptoService.RandomBytes(32);
-        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(vpath, fileKey, data);
+        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(vpath, fileKey, data, ctx.Metadata.ContentCompression);
         string objectName = NewObjectName();
         SaveObject(ctx.VaultPath, objectName, packet);
         PromoteVaultVersionForCompressedPayload(ctx, packet);
@@ -448,7 +456,7 @@ public sealed partial class VaultService
         EnsureRight(ctx, sourceNode.Path, "read");
         byte[] array = ReadVirtualFile(ctx, sourceNode.Path);
         byte[] fileKeyForActor = GetFileKeyForActor(ctx, sourceNode);
-        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(destinationPath, fileKeyForActor, array);
+        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(destinationPath, fileKeyForActor, array, ctx.Metadata.ContentCompression);
         string objectName = NewObjectName();
         SaveObject(ctx.VaultPath, objectName, packet);
         PromoteVaultVersionForCompressedPayload(ctx, packet);
@@ -504,7 +512,7 @@ public sealed partial class VaultService
 
     private static void PropagateDirectoryGrantToDescendantFiles(VaultContext ctx, string directoryPath, string userId, string publicPem)
     {
-        foreach (VfsNode item in ctx.Index.Nodes.Values.Where((VfsNode n) => n.Type == "file" && VfsPath.IsChildOf(n.Path, directoryPath)).ToList())
+        foreach (VfsNode item in EnumerateSubtree(ctx.Index, directoryPath).Where((VfsNode n) => n.Type == "file").ToList())
         {
             List<string> inheritedDirectoryRightsForUser = GetInheritedDirectoryRightsForUser(ctx.Index, item.Path, userId);
             if (RequiresFileKey(inheritedDirectoryRightsForUser))
@@ -649,10 +657,40 @@ public sealed partial class VaultService
 
     private static List<VfsNode> GetSubtreeSnapshot(VaultIndex index, string rootPath)
     {
-        return (from n in index.Nodes.Values
-                where string.Equals(n.Path, rootPath, StringComparison.Ordinal) || VfsPath.IsChildOf(n.Path, rootPath)
+        return (from n in EnumerateSubtree(index, rootPath)
                 orderby PathDepth(n.Path)
                 select n).ThenBy<VfsNode, string>((VfsNode n) => n.Path, StringComparer.Ordinal).ToList();
+    }
+
+    // --- Node enumeration seam ---------------------------------------------------------------
+    // All bulk traversal of the node index goes through these helpers. Point access
+    // (TryGetValue/ContainsKey/indexer/Remove/Count) stays on index.Nodes directly. This is the
+    // single seam a future segmented/lazy node store plugs into without touching call sites.
+
+    private static IEnumerable<VfsNode> EnumerateChildren(VaultIndex index, string parentPath)
+    {
+        return index.Nodes.Children(parentPath);
+    }
+
+    private static IEnumerable<VfsNode> EnumerateSubtree(VaultIndex index, string rootPath)
+    {
+        return index.Nodes.Subtree(rootPath);
+    }
+
+    private static IEnumerable<VfsNode> EnumerateAll(VaultIndex index)
+    {
+        return index.Nodes.All();
+    }
+
+    private static IEnumerable<string> EnumerateAllPaths(VaultIndex index)
+    {
+        return index.Nodes.AllPaths();
+    }
+
+    private static VaultNodeStore CreateNodeStore(string vaultPath, byte[] vaultKey, string vaultId)
+    {
+        byte[] segmentKey = CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + vaultId);
+        return new VaultNodeStore(vaultPath, segmentKey, vaultId);
     }
 
     private static string RebasePath(string sourcePath, string sourceRoot, string destinationRoot)
@@ -880,13 +918,12 @@ public sealed partial class VaultService
     private static void PrintTree(VaultContext ctx, string path, string indent)
     {
         VfsNode vfsNode = ctx.Index.Nodes[path];
-        Console.WriteLine(indent + ((vfsNode.Type == "dir") ? "[D] " : "[F] ") + vfsNode.Name);
+        VaultOutput.Write(indent + ((vfsNode.Type == "dir") ? "[D] " : "[F] ") + vfsNode.Name);
         if (vfsNode.Type != "dir")
         {
             return;
         }
-        foreach (VfsNode item in (from n in ctx.Index.Nodes.Values
-                                  where n.Path != "/" && string.Equals(n.ParentPath, path, StringComparison.Ordinal)
+        foreach (VfsNode item in (from n in EnumerateChildren(ctx.Index, path)
                                   orderby n.Type == "dir" descending
                                   select n).ThenBy<VfsNode, string>((VfsNode n) => n.Name, StringComparer.OrdinalIgnoreCase).ToList())
         {
@@ -897,11 +934,87 @@ public sealed partial class VaultService
         }
     }
 
+    /// <summary>
+    /// Verifies the RSA-PSS signature of every journal entry against the public key of the actor
+    /// that produced it. A mismatch (or a missing/unknown actor key) means the journal was tampered
+    /// with. Returns the number of verified entries. Runs on demand (verify command), not per load.
+    /// </summary>
+    private static int VerifyJournalIntegrity(IReadOnlyList<JournalEntry> journal, VaultIndex index, VaultMetadata metadata)
+    {
+        Dictionary<string, RSA> importedKeys = new(StringComparer.Ordinal);
+        try
+        {
+            foreach (JournalEntry entry in journal)
+            {
+                string? publicPem = ResolveJournalActorPublicPem(index, metadata, entry.ActorId);
+                if (string.IsNullOrWhiteSpace(publicPem))
+                {
+                    throw new InvalidDataException(
+                        $"Vault journal integrity check failed: no public key available for actor '{entry.ActorId}' (entry {entry.Id}).");
+                }
+
+                if (!importedKeys.TryGetValue(publicPem, out RSA? rsa))
+                {
+                    rsa = CryptoService.ImportPublicPem(publicPem);
+                    importedKeys[publicPem] = rsa;
+                }
+
+                if (!CryptoService.VerifyOperation(rsa, entry.OperationJson, entry.SignatureBase64))
+                {
+                    throw new InvalidDataException(
+                        $"Vault journal integrity check failed: invalid signature on entry {entry.Id} ('{entry.Type}' {entry.Path}).");
+                }
+            }
+
+            return journal.Count;
+        }
+        finally
+        {
+            foreach (RSA rsa in importedKeys.Values)
+            {
+                rsa.Dispose();
+            }
+        }
+    }
+
+    private static string? ResolveJournalActorPublicPem(VaultIndex index, VaultMetadata metadata, string actorId)
+    {
+        if (index.Users.TryGetValue(actorId, out UserEntry? user) && !string.IsNullOrWhiteSpace(user.PublicPem))
+        {
+            return user.PublicPem;
+        }
+
+        if (actorId.Equals(metadata.OwnerId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(metadata.OwnerPublicPem))
+        {
+            return metadata.OwnerPublicPem;
+        }
+
+        return null;
+    }
+
+    private static int CountJournalEntries(string vaultPath, byte[] vaultKey, string vaultId)
+    {
+        byte[] journalKey = CryptoService.DeriveSubKey(vaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
+        try
+        {
+            return VaultJournalStore.CountAsync(vaultPath, journalKey, vaultId, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(journalKey);
+        }
+    }
+
+    public void Verify(CommandLine cli)
+    {
+        VerifyAsync(cli).GetAwaiter().GetResult();
+    }
+
     private static void AddJournal(VaultContext ctx, string type, string path, object operation)
     {
         string operationJson = JsonSerializer.Serialize(operation, JsonOptions.Compact);
         string signatureBase = CryptoService.SignOperation(ctx.ActorKey, operationJson);
-        ctx.Index.Journal.Add(new JournalEntry
+        ctx.PendingJournal.Add(new JournalEntry
         {
             Type = type,
             Path = path,
@@ -918,7 +1031,9 @@ public sealed partial class VaultService
         string path = FullPath(GetKeyPath(cli, vaultPath));
         string password = cli.Get("key-pass", text) ?? text;
         VaultMetadata metadata = LoadMetadata(vaultPath);
-        VaultIndex vaultIndex = LoadIndex(vaultPath, metadata, text);
+        byte[] vaultKey = CryptoService.DeriveKey(text, metadata.Kdf);
+        VerifyMetadataMac(metadata, vaultKey);
+        VaultIndex vaultIndex = LoadIndex(vaultPath, metadata, vaultKey);
         RSA rSA = CryptoService.LoadPrivateKey(path, password);
         string text2 = CryptoService.ExportPublicPem(rSA);
         string text3 = CryptoService.Sha256Hex(text2);
@@ -931,7 +1046,7 @@ public sealed partial class VaultService
                 PublicPem = text2
             };
         }
-        return new VaultContext(vaultPath, metadata, vaultIndex, rSA, text3, text);
+        return new VaultContext(vaultPath, metadata, vaultIndex, rSA, text3, text, vaultKey);
     }
 
     private static VaultMetadata LoadMetadata(string vaultPath)
@@ -942,6 +1057,12 @@ public sealed partial class VaultService
             throw new FileNotFoundException("vault.json not found. Run init first.", text);
         }
         VaultMetadata metadata = JsonSerializer.Deserialize<VaultMetadata>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid vault metadata.");
+        ValidateMetadataFormat(metadata);
+        return metadata;
+    }
+
+    private static void ValidateMetadataFormat(VaultMetadata metadata)
+    {
         if (!string.Equals(metadata.Format, "TheVault", StringComparison.Ordinal))
         {
             throw new InvalidDataException("Unsupported vault format.");
@@ -951,17 +1072,66 @@ public sealed partial class VaultService
         {
             throw new InvalidDataException($"Unsupported vault version: {metadata.Version}");
         }
-
-        return metadata;
     }
 
-    private static void SaveMetadata(string vaultPath, VaultMetadata metadata)
+    private static byte[] DeriveMetadataMacKey(byte[] vaultKey, string vaultId)
+    {
+        return CryptoService.DeriveSubKey(vaultKey, "TheVault.MetadataMac:v1:" + vaultId);
+    }
+
+    /// <summary>Computes and stamps the metadata integrity MAC. Must run on every metadata write.</summary>
+    private static void StampMetadataMac(VaultMetadata metadata, byte[] vaultKey)
+    {
+        metadata.MetadataMacBase64 = null;
+        byte[] canonical = JsonSerializer.SerializeToUtf8Bytes(metadata, JsonOptions.Pretty);
+        byte[] macKey = DeriveMetadataMacKey(vaultKey, metadata.VaultId);
+        try
+        {
+            metadata.MetadataMacBase64 = CryptoService.ComputeMac(macKey, canonical);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(macKey);
+        }
+    }
+
+    private static void VerifyMetadataMac(VaultMetadata metadata, byte[] vaultKey)
+    {
+        string? stored = metadata.MetadataMacBase64;
+        if (string.IsNullOrEmpty(stored))
+        {
+            throw new InvalidDataException("Vault metadata is missing its integrity MAC (tampered or pre-MAC vault.json).");
+        }
+
+        metadata.MetadataMacBase64 = null;
+        byte[] canonical = JsonSerializer.SerializeToUtf8Bytes(metadata, JsonOptions.Pretty);
+        metadata.MetadataMacBase64 = stored;
+
+        byte[] macKey = DeriveMetadataMacKey(vaultKey, metadata.VaultId);
+        string computed;
+        try
+        {
+            computed = CryptoService.ComputeMac(macKey, canonical);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(macKey);
+        }
+
+        if (!CryptoService.FixedTimeEqualsBase64(computed, stored))
+        {
+            throw new InvalidDataException("Vault metadata integrity check failed (wrong password or tampered vault.json).");
+        }
+    }
+
+    private static void SaveMetadata(string vaultPath, VaultMetadata metadata, byte[] vaultKey)
     {
         Directory.CreateDirectory(vaultPath);
-        File.WriteAllText(Path.Combine(vaultPath, "vault.json"), JsonSerializer.Serialize(metadata, JsonOptions.Pretty), Encoding.UTF8);
+        StampMetadataMac(metadata, vaultKey);
+        AtomicFile.WriteAllText(Path.Combine(vaultPath, "vault.json"), JsonSerializer.Serialize(metadata, JsonOptions.Pretty), Encoding.UTF8);
     }
 
-    private static VaultIndex LoadIndex(string vaultPath, VaultMetadata metadata, string pass)
+    private static VaultIndex LoadIndex(string vaultPath, VaultMetadata metadata, byte[] vaultKey)
     {
         string text = Path.Combine(vaultPath, metadata.IndexFile);
         if (!File.Exists(text))
@@ -969,31 +1139,31 @@ public sealed partial class VaultService
             throw new FileNotFoundException("Encrypted index not found.", text);
         }
         EncryptedPacket packet = JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted index packet.");
-        byte[] key = CryptoService.DeriveKey(pass, metadata.Kdf);
         byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
-        VaultIndex? obj = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptAesGcm(key, packet, bytes), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
-        obj.Nodes = new Dictionary<string, VfsNode>(obj.Nodes, StringComparer.Ordinal);
+        VaultIndex? obj = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptAesGcm(vaultKey, packet, bytes), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
+        obj.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata.VaultId);
         obj.Users = new Dictionary<string, UserEntry>(obj.Users, StringComparer.OrdinalIgnoreCase);
         return obj;
     }
 
     private static void SaveIndex(VaultContext ctx)
     {
-        SaveIndex(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultPassword);
+        SaveIndex(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultKey);
+        FlushJournalAsync(ctx, CancellationToken.None).GetAwaiter().GetResult();
     }
 
-    private static void SaveIndex(string vaultPath, VaultMetadata metadata, VaultIndex index, string pass)
+    private static void SaveIndex(string vaultPath, VaultMetadata metadata, VaultIndex index, byte[] vaultKey)
     {
-        byte[] key = CryptoService.DeriveKey(pass, metadata.Kdf);
         byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(index, JsonOptions.Pretty);
-        EncryptedPacket value = CryptoService.EncryptAesGcm(key, plaintext, bytes);
-        File.WriteAllText(Path.Combine(vaultPath, metadata.IndexFile), JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8);
+        EncryptedPacket value = CryptoService.EncryptAesGcm(vaultKey, plaintext, bytes);
+        AtomicFile.WriteAllText(Path.Combine(vaultPath, metadata.IndexFile), JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8);
+        index.Nodes.SaveDirtyAsync(CancellationToken.None).GetAwaiter().GetResult();
     }
 
     private static void SaveObject(string vaultPath, string objectName, EncryptedPacket packet)
     {
-        File.WriteAllText(Path.Combine(vaultPath, "objects", objectName), JsonSerializer.Serialize(packet, JsonOptions.Pretty), Encoding.UTF8);
+        AtomicFile.WriteAllText(Path.Combine(vaultPath, "objects", objectName), JsonSerializer.Serialize(packet, JsonOptions.Pretty), Encoding.UTF8);
     }
 
     private static EncryptedPacket LoadObject(string vaultPath, string objectName)
@@ -1013,6 +1183,11 @@ public sealed partial class VaultService
 
     private static string DescribeContentCompression(VaultMetadata metadata)
     {
+        if (!metadata.ContentCompression)
+        {
+            return "Disabled";
+        }
+
         return metadata.Version >= 2
             ? "LZMA2 (adaptive)"
             : "None";
@@ -1031,7 +1206,7 @@ public sealed partial class VaultService
         }
 
         ctx.Metadata.Version = CurrentVaultVersion;
-        SaveMetadata(ctx.VaultPath, ctx.Metadata);
+        SaveMetadata(ctx.VaultPath, ctx.Metadata, ctx.VaultKey);
     }
 
     internal static void ReportProgress(

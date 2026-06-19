@@ -17,15 +17,32 @@ internal static class VaultAccessCoordinator
     private static AsyncReaderWriterLock GetLock(string vaultPath)
     {
         string normalizedPath = Path.GetFullPath(vaultPath);
-        return Locks.GetOrAdd(normalizedPath, static _ => new AsyncReaderWriterLock());
+        return Locks.GetOrAdd(normalizedPath, static path => new AsyncReaderWriterLock(Path.Combine(path, ".lock")));
     }
 
+    /// <summary>
+    /// Coordinates access to a single vault both in-process (multiple readers / single writer)
+    /// and across processes. The in-process reader/writer gate ensures only one "resource owner"
+    /// exists at any time (the first reader or the single writer). That owner additionally holds
+    /// an OS-level exclusive lock on a per-vault lock file, so a second process (e.g. the GUI while
+    /// the CLI runs) blocks instead of corrupting the shared index. Cross-process access is fully
+    /// serialized (no shared cross-process reads); within a process readers still run concurrently.
+    /// </summary>
     private sealed class AsyncReaderWriterLock
     {
+        private const int FileLockRetryDelayMs = 50;
+
         private readonly SemaphoreSlim _entryGate = new(1, 1);
         private readonly SemaphoreSlim _resourceGate = new(1, 1);
         private readonly object _syncRoot = new();
+        private readonly string _lockFilePath;
         private int _readerCount;
+        private FileStream? _fileLock;
+
+        public AsyncReaderWriterLock(string lockFilePath)
+        {
+            _lockFilePath = lockFilePath;
+        }
 
         public async Task<IAsyncDisposable> AcquireReadAsync(CancellationToken cancellationToken)
         {
@@ -43,6 +60,15 @@ internal static class VaultAccessCoordinator
                 if (firstReader)
                 {
                     await _resourceGate.WaitAsync(cancellationToken);
+                    try
+                    {
+                        await AcquireFileLockAsync(cancellationToken);
+                    }
+                    catch
+                    {
+                        _resourceGate.Release();
+                        throw;
+                    }
                 }
             }
             catch
@@ -73,6 +99,17 @@ internal static class VaultAccessCoordinator
                 throw;
             }
 
+            try
+            {
+                await AcquireFileLockAsync(cancellationToken);
+            }
+            catch
+            {
+                _resourceGate.Release();
+                _entryGate.Release();
+                throw;
+            }
+
             return new Releaser(this, isWriteLock: true);
         }
 
@@ -87,6 +124,7 @@ internal static class VaultAccessCoordinator
 
             if (lastReader)
             {
+                ReleaseFileLock();
                 _resourceGate.Release();
             }
 
@@ -95,9 +133,44 @@ internal static class VaultAccessCoordinator
 
         private ValueTask ReleaseWriteAsync()
         {
+            ReleaseFileLock();
             _resourceGate.Release();
             _entryGate.Release();
             return ValueTask.CompletedTask;
+        }
+
+        private async Task AcquireFileLockAsync(CancellationToken cancellationToken)
+        {
+            string? directory = Path.GetDirectoryName(_lockFilePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    _fileLock = new FileStream(_lockFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                    return;
+                }
+                catch (IOException)
+                {
+                    // Held by another process; back off and retry.
+                    await Task.Delay(FileLockRetryDelayMs, cancellationToken);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    await Task.Delay(FileLockRetryDelayMs, cancellationToken);
+                }
+            }
+        }
+
+        private void ReleaseFileLock()
+        {
+            _fileLock?.Dispose();
+            _fileLock = null;
         }
 
         private sealed class Releaser : IAsyncDisposable

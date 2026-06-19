@@ -23,14 +23,14 @@ public sealed partial class VaultService
         if (File.Exists(keyPath))
         {
             rsa = await CryptoService.LoadPrivateKeyAsync(keyPath, password, cancellationToken);
-            Console.WriteLine("Loaded existing owner key: " + keyPath);
+            VaultOutput.Write("Loaded existing owner key: " + keyPath);
         }
         else
         {
             rsa = CryptoService.CreateRsa();
             await CryptoService.SaveEncryptedPrivateKeyAsync(keyPath, rsa, password, cancellationToken);
-            Console.WriteLine("Created encrypted owner key: " + keyPath);
-            Console.WriteLine("Created public key: " + CryptoService.GetPublicKeySidecarPath(keyPath));
+            VaultOutput.Write("Created encrypted owner key: " + keyPath);
+            VaultOutput.Write("Created public key: " + CryptoService.GetPublicKeySidecarPath(keyPath));
         }
 
         using (rsa)
@@ -44,41 +44,54 @@ public sealed partial class VaultService
                 CreatedUtc = DateTimeOffset.UtcNow.ToString("O"),
                 OwnerId = ownerId,
                 OwnerPublicPem = publicPem,
+                ContentCompression = !cli.Has("no-compress"),
                 Kdf = CryptoService.NewKdf()
             };
 
-            VaultIndex vaultIndex = new VaultIndex();
-            vaultIndex.Users[ownerId] = new UserEntry
+            byte[] vaultKey = CryptoService.DeriveKey(vaultPassword, metadata.Kdf);
+            try
             {
-                Id = ownerId,
-                Name = "owner",
-                PublicPem = publicPem
-            };
+                VaultIndex vaultIndex = new VaultIndex
+                {
+                    Nodes = CreateNodeStore(vaultPath, vaultKey, metadata.VaultId)
+                };
+                vaultIndex.Users[ownerId] = new UserEntry
+                {
+                    Id = ownerId,
+                    Name = "owner",
+                    PublicPem = publicPem
+                };
 
-            vaultIndex.Nodes["/"] = new VfsNode
+                vaultIndex.Nodes["/"] = new VfsNode
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Type = "dir",
+                    Name = "/",
+                    Path = "/",
+                    ParentPath = "/",
+                    Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [ownerId] = AllRights.ToList() }
+                };
+
+                vaultIndex.Nodes["/root"] = new VfsNode
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Type = "dir",
+                    Name = "root",
+                    Path = "/root",
+                    ParentPath = "/",
+                    Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [ownerId] = AllRights.ToList() }
+                };
+
+                await SaveMetadataAsync(vaultPath, metadata, vaultKey, cancellationToken);
+                await SaveIndexAsync(vaultPath, metadata, vaultIndex, vaultKey, cancellationToken);
+            }
+            finally
             {
-                Id = Guid.NewGuid().ToString("N"),
-                Type = "dir",
-                Name = "/",
-                Path = "/",
-                ParentPath = "/",
-                Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [ownerId] = AllRights.ToList() }
-            };
+                CryptographicOperations.ZeroMemory(vaultKey);
+            }
 
-            vaultIndex.Nodes["/root"] = new VfsNode
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                Type = "dir",
-                Name = "root",
-                Path = "/root",
-                ParentPath = "/",
-                Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [ownerId] = AllRights.ToList() }
-            };
-
-            await SaveMetadataAsync(vaultPath, metadata, cancellationToken);
-            await SaveIndexAsync(vaultPath, metadata, vaultIndex, vaultPassword, cancellationToken);
-            Console.WriteLine("Initialized vault: " + vaultPath);
-            Console.WriteLine("Owner id: " + ownerId);
+            VaultOutput.Write("Initialized vault: " + vaultPath);
+            VaultOutput.Write("Owner id: " + ownerId);
         }
     }
 
@@ -94,7 +107,7 @@ public sealed partial class VaultService
         tracker.Advance("Creating folder", path);
         await SaveIndexAsync(ctx, cancellationToken);
         tracker.Advance("Saving index", ctx.VaultPath);
-        Console.WriteLine("Created directory: " + path);
+        VaultOutput.Write("Created directory: " + path);
     }
 
     public async Task ImportFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
@@ -116,7 +129,7 @@ public sealed partial class VaultService
             DeleteUnreferencedObjects(vaultContext.VaultPath, vaultContext.Index, orphanCandidates);
             tracker.Advance("Saving index", vaultContext.VaultPath);
             tracker.Advance("Import completed", destinationPath);
-            Console.WriteLine("Imported file: " + sourcePath + " -> " + destinationPath);
+            VaultOutput.Write("Imported file: " + sourcePath + " -> " + destinationPath);
             return;
         }
 
@@ -131,7 +144,7 @@ public sealed partial class VaultService
         DeleteUnreferencedObjects(vaultContext.VaultPath, vaultContext.Index, orphanCandidates);
         long totalUnits = directories + files + 1L;
         ReportProgress(options, "Saving index", vaultContext.VaultPath, totalUnits, totalUnits, "items");
-        Console.WriteLine("Imported directory: " + sourcePath + " -> " + directoryDestinationPath + " (directories: " + directories + ", files: " + files + ")");
+        VaultOutput.Write("Imported directory: " + sourcePath + " -> " + directoryDestinationPath + " (directories: " + directories + ", files: " + files + ")");
     }
 
     public async Task ImportManyAsync(CommandLine cli, IReadOnlyList<string> sourcePaths, VaultExecutionOptions? options = null)
@@ -153,7 +166,7 @@ public sealed partial class VaultService
             return;
         }
 
-        HashSet<string> reservedPaths = new(ctx.Index.Nodes.Keys, StringComparer.Ordinal);
+        HashSet<string> reservedPaths = new(EnumerateAllPaths(ctx.Index), StringComparer.Ordinal);
         List<PreparedBatchFileImport> fileImports = new();
         List<BatchDirectoryImportJournal> directoryJournals = new();
 
@@ -191,7 +204,7 @@ public sealed partial class VaultService
                     directories = journal.DirectoryCount,
                     files = journal.FileCount
                 });
-                Console.WriteLine("Imported directory: " + journal.SourcePath + " -> " + journal.DestinationPath + " (directories: " + journal.DirectoryCount + ", files: " + journal.FileCount + ")");
+                VaultOutput.Write("Imported directory: " + journal.SourcePath + " -> " + journal.DestinationPath + " (directories: " + journal.DirectoryCount + ", files: " + journal.FileCount + ")");
             }
 
             await SaveIndexAsync(ctx, cancellationToken);
@@ -227,6 +240,7 @@ public sealed partial class VaultService
                         bindingId,
                         item.DestinationPath,
                         fileKey,
+                        ctx.Metadata.ContentCompression,
                         token,
                         progress.CreateFileProgressCallback(item.DestinationPath, item.DestinationPath, "Importing file", item.ProgressUnits));
 
@@ -258,7 +272,7 @@ public sealed partial class VaultService
                 });
             }
 
-            Console.WriteLine("Imported file: " + completedImport.Source.SourcePath + " -> " + completedImport.Node.Path);
+            VaultOutput.Write("Imported file: " + completedImport.Source.SourcePath + " -> " + completedImport.Node.Path);
         }
 
         foreach (BatchDirectoryImportJournal journal in directoryJournals)
@@ -271,7 +285,7 @@ public sealed partial class VaultService
                 directories = journal.DirectoryCount,
                 files = journal.FileCount
             });
-            Console.WriteLine("Imported directory: " + journal.SourcePath + " -> " + journal.DestinationPath + " (directories: " + journal.DirectoryCount + ", files: " + journal.FileCount + ")");
+            VaultOutput.Write("Imported directory: " + journal.SourcePath + " -> " + journal.DestinationPath + " (directories: " + journal.DirectoryCount + ", files: " + journal.FileCount + ")");
         }
 
         await PromoteVaultVersionForObjectStorageAsync(ctx, cancellationToken);
@@ -343,7 +357,7 @@ public sealed partial class VaultService
         await ExportVirtualFileToPathAsync(ctx, vpath, outputPath, cancellationToken);
         tracker.Advance("Decrypting and writing file", vpath);
         tracker.Advance("Writing output file", outputPath);
-        Console.WriteLine("Exported: " + vpath + " -> " + outputPath);
+        VaultOutput.Write("Exported: " + vpath + " -> " + outputPath);
     }
 
     public async Task ExportManyAsync(CommandLine cli, IReadOnlyList<VaultExportRequest> requests, VaultExecutionOptions? options = null)
@@ -395,7 +409,7 @@ public sealed partial class VaultService
                 progress.CreateFileProgressCallback(item.SourcePath, item.SourcePath, "Exporting file", item.ProgressUnits));
 
             progress.MarkItemCompleted(item.SourcePath, item.SourcePath, "Exported file", item.ProgressUnits);
-            Console.WriteLine("Exported: " + item.SourcePath + " -> " + item.OutputPath);
+            VaultOutput.Write("Exported: " + item.SourcePath + " -> " + item.OutputPath);
         });
 
         progress.Report("Export batch completed", exports.Count == 1 ? exports[0].SourcePath : exports.Count + " files");
@@ -422,7 +436,7 @@ public sealed partial class VaultService
         await SaveIndexAsync(ctx, cancellationToken);
         DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphanCandidates);
         tracker.Advance("Saving index", ctx.VaultPath);
-        Console.WriteLine("Copied: " + sourcePath + " -> " + destinationPath);
+        VaultOutput.Write("Copied: " + sourcePath + " -> " + destinationPath);
     }
 
     public async Task MoveAsync(CommandLine cli, VaultExecutionOptions? options = null)
@@ -446,7 +460,7 @@ public sealed partial class VaultService
         await SaveIndexAsync(ctx, cancellationToken);
         DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphanCandidates);
         tracker.Advance("Saving index", ctx.VaultPath);
-        Console.WriteLine("Moved: " + sourcePath + " -> " + destinationPath);
+        VaultOutput.Write("Moved: " + sourcePath + " -> " + destinationPath);
     }
 
     public async Task DeleteAsync(CommandLine cli, VaultExecutionOptions? options = null)
@@ -468,7 +482,7 @@ public sealed partial class VaultService
         await SaveIndexAsync(ctx, cancellationToken);
         DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphanCandidates);
         tracker.Advance("Saving index", ctx.VaultPath);
-        Console.WriteLine("Deleted: " + path);
+        VaultOutput.Write("Deleted: " + path);
     }
 
     public async Task<bool> CanEnterDirectoryAsync(CommandLine cli, string vpath, CancellationToken cancellationToken = default)
@@ -530,7 +544,7 @@ public sealed partial class VaultService
             rights
         });
         await SaveIndexAsync(vaultContext, cancellationToken);
-        Console.WriteLine("Granted " + string.Join(',', rights) + " on " + path + " to " + userId);
+        VaultOutput.Write("Granted " + string.Join(',', rights) + " on " + path + " to " + userId);
     }
 
     public async Task ProtectKeyAsync(CommandLine cli, CancellationToken cancellationToken = default)
@@ -545,8 +559,8 @@ public sealed partial class VaultService
 
         using RSA rsa = CryptoService.ImportPrivatePem(await File.ReadAllTextAsync(path, Encoding.UTF8, cancellationToken));
         await CryptoService.SaveEncryptedPrivateKeyAsync(outputPath, rsa, password, cancellationToken);
-        Console.WriteLine("Protected key written: " + outputPath);
-        Console.WriteLine("Public key written: " + CryptoService.GetPublicKeySidecarPath(outputPath));
+        VaultOutput.Write("Protected key written: " + outputPath);
+        VaultOutput.Write("Public key written: " + CryptoService.GetPublicKeySidecarPath(outputPath));
     }
 
     public async Task KeyGenAsync(CommandLine cli, CancellationToken cancellationToken = default)
@@ -565,9 +579,9 @@ public sealed partial class VaultService
 
         using RSA rsa = CryptoService.CreateRsa(bits);
         await CryptoService.SaveEncryptedPrivateKeyAsync(keyPath, rsa, password, cancellationToken);
-        Console.WriteLine("Created encrypted key: " + keyPath);
-        Console.WriteLine("Created public key: " + CryptoService.GetPublicKeySidecarPath(keyPath));
-        Console.WriteLine("Key id: " + CryptoService.Sha256Hex(CryptoService.ExportPublicPem(rsa)));
+        VaultOutput.Write("Created encrypted key: " + keyPath);
+        VaultOutput.Write("Created public key: " + CryptoService.GetPublicKeySidecarPath(keyPath));
+        VaultOutput.Write("Key id: " + CryptoService.Sha256Hex(CryptoService.ExportPublicPem(rsa)));
     }
 
     public async Task ExportPublicKeyAsync(CommandLine cli, CancellationToken cancellationToken = default)
@@ -584,8 +598,8 @@ public sealed partial class VaultService
         string publicPem = CryptoService.ExportPublicPem(rsa);
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? throw new InvalidOperationException("Unable to determine public key output directory."));
         await File.WriteAllTextAsync(outputPath, publicPem, Encoding.UTF8, cancellationToken);
-        Console.WriteLine("Public key written: " + outputPath);
-        Console.WriteLine("Key id: " + CryptoService.Sha256Hex(publicPem));
+        VaultOutput.Write("Public key written: " + outputPath);
+        VaultOutput.Write("Key id: " + CryptoService.Sha256Hex(publicPem));
     }
 
     public async Task<VaultSessionInfo> GetSessionInfoAsync(CommandLine cli, CancellationToken cancellationToken = default)
@@ -602,7 +616,8 @@ public sealed partial class VaultService
         await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string actorName = ResolveUserName(vaultContext.Index, vaultContext.Metadata, vaultContext.ActorId);
-        return new VaultOverview(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)), vaultContext.Metadata.Format, vaultContext.Metadata.Version, DescribeContentCompression(vaultContext.Metadata), vaultContext.Metadata.VaultId, vaultContext.Metadata.CreatedUtc, vaultContext.Index.Nodes.Count, vaultContext.Index.Users.Count, vaultContext.Index.Journal.Count);
+        int journalCount = await CountJournalEntriesAsync(vaultContext, cancellationToken);
+        return new VaultOverview(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)), vaultContext.Metadata.Format, vaultContext.Metadata.Version, DescribeContentCompression(vaultContext.Metadata), vaultContext.Metadata.VaultId, vaultContext.Metadata.CreatedUtc, vaultContext.Index.Nodes.Count, vaultContext.Index.Users.Count, journalCount);
     }
 
     public async Task<string> GetPreferredStartDirectoryAsync(CommandLine cli, CancellationToken cancellationToken = default)
@@ -614,7 +629,7 @@ public sealed partial class VaultService
             return "/root";
         }
 
-        return (from n in ctx.Index.Nodes.Values
+        return (from n in EnumerateAll(ctx.Index)
                 where n.Type == "dir"
                 orderby n.Path.Count((char ch) => ch == '/')
                 select n).ThenBy((VfsNode n) => n.Path, StringComparer.Ordinal).FirstOrDefault((VfsNode n) => HasRight(ctx, n.Path, "list"))?.Path ?? throw new UnauthorizedAccessException("No accessible directory was found for the current key.");
@@ -627,8 +642,7 @@ public sealed partial class VaultService
         string path = VfsPath.Normalize(cli.Get("vpath", "/"));
         EnsureDirectory(ctx.Index, path);
         EnsureRight(ctx, path, "list");
-        List<VaultEntryView> entries = (from n in (from n in ctx.Index.Nodes.Values
-                                                   where n.Path != "/" && string.Equals(n.ParentPath, path, StringComparison.Ordinal)
+        List<VaultEntryView> entries = (from n in (from n in EnumerateChildren(ctx.Index, path)
                                                    orderby n.Type == "dir" descending
                                                    select n).ThenBy((VfsNode n) => n.Name, StringComparer.OrdinalIgnoreCase)
                                         select new VaultEntryView(n.Path, n.Name, n.Type, n.Size, n.ModifiedUtc, n.Type == "file" && HasRight(ctx, n.Path, "read"), n.Type == "file" && HasRight(ctx, n.Path, "write"), n.Type == "dir" && HasRight(ctx, n.Path, "list"), HasRight(ctx, n.Path, "admin"), HasRight(ctx, n.Path, "delete"))).ToList();
@@ -675,6 +689,38 @@ public sealed partial class VaultService
         }
     }
 
+    public async Task VerifyAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(ctx.Metadata.VaultId));
+        List<JournalEntry> entries;
+        try
+        {
+            entries = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId, strict: true, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(journalKey);
+        }
+
+        int verified = VerifyJournalIntegrity(entries, ctx.Index, ctx.Metadata);
+        VaultOutput.Write($"Journal integrity OK: {verified} entr{(verified == 1 ? "y" : "ies")} verified.");
+    }
+
+    private async Task<int> CountJournalEntriesAsync(VaultContext ctx, CancellationToken cancellationToken)
+    {
+        byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(ctx.Metadata.VaultId));
+        try
+        {
+            return await VaultJournalStore.CountAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(journalKey);
+        }
+    }
+
     private async Task<VaultContext> LoadContextAsync(CommandLine cli, CancellationToken cancellationToken)
     {
         string vaultPath = FullPath(cli.Need("path"));
@@ -682,7 +728,9 @@ public sealed partial class VaultService
         string keyPath = FullPath(GetKeyPath(cli, vaultPath));
         string password = cli.Get("key-pass", vaultPassword) ?? vaultPassword;
         VaultMetadata metadata = await LoadMetadataAsync(vaultPath, cancellationToken);
-        VaultIndex vaultIndex = await LoadIndexAsync(vaultPath, metadata, vaultPassword, cancellationToken);
+        byte[] vaultKey = CryptoService.DeriveKey(vaultPassword, metadata.Kdf);
+        VerifyMetadataMac(metadata, vaultKey);
+        VaultIndex vaultIndex = await LoadIndexAsync(vaultPath, metadata, vaultKey, cancellationToken);
         RSA rsa = await CryptoService.LoadPrivateKeyAsync(keyPath, password, cancellationToken);
         string publicPem = CryptoService.ExportPublicPem(rsa);
         string actorId = CryptoService.Sha256Hex(publicPem);
@@ -696,7 +744,7 @@ public sealed partial class VaultService
             };
         }
 
-        return new VaultContext(vaultPath, metadata, vaultIndex, rsa, actorId, vaultPassword);
+        return new VaultContext(vaultPath, metadata, vaultIndex, rsa, actorId, vaultPassword, vaultKey);
     }
 
     private static async Task<VaultMetadata> LoadMetadataAsync(string vaultPath, CancellationToken cancellationToken)
@@ -708,26 +756,18 @@ public sealed partial class VaultService
         }
 
         VaultMetadata metadata = await ReadJsonFileAsync<VaultMetadata>(path, cancellationToken) ?? throw new InvalidDataException("Invalid vault metadata.");
-        if (!string.Equals(metadata.Format, "TheVault", StringComparison.Ordinal))
-        {
-            throw new InvalidDataException("Unsupported vault format.");
-        }
-
-        if (metadata.Version is < 1 or > CurrentVaultVersion)
-        {
-            throw new InvalidDataException($"Unsupported vault version: {metadata.Version}");
-        }
-
+        ValidateMetadataFormat(metadata);
         return metadata;
     }
 
-    private static async Task SaveMetadataAsync(string vaultPath, VaultMetadata metadata, CancellationToken cancellationToken)
+    private static async Task SaveMetadataAsync(string vaultPath, VaultMetadata metadata, byte[] vaultKey, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(vaultPath);
+        StampMetadataMac(metadata, vaultKey);
         await WriteJsonFileAsync(Path.Combine(vaultPath, "vault.json"), metadata, cancellationToken);
     }
 
-    private static async Task<VaultIndex> LoadIndexAsync(string vaultPath, VaultMetadata metadata, string pass, CancellationToken cancellationToken)
+    private static async Task<VaultIndex> LoadIndexAsync(string vaultPath, VaultMetadata metadata, byte[] vaultKey, CancellationToken cancellationToken)
     {
         string path = Path.Combine(vaultPath, metadata.IndexFile);
         if (!File.Exists(path))
@@ -736,26 +776,48 @@ public sealed partial class VaultService
         }
 
         EncryptedPacket packet = await ReadJsonFileAsync<EncryptedPacket>(path, cancellationToken) ?? throw new InvalidDataException("Invalid encrypted index packet.");
-        byte[] key = CryptoService.DeriveKey(pass, metadata.Kdf);
         byte[] aad = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
-        VaultIndex? index = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptAesGcm(key, packet, aad), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
-        index.Nodes = new Dictionary<string, VfsNode>(index.Nodes, StringComparer.Ordinal);
+        VaultIndex? index = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptAesGcm(vaultKey, packet, aad), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
+        index.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata.VaultId);
         index.Users = new Dictionary<string, UserEntry>(index.Users, StringComparer.OrdinalIgnoreCase);
         return index;
     }
 
-    private static Task SaveIndexAsync(VaultContext ctx, CancellationToken cancellationToken)
+    private static async Task SaveIndexAsync(VaultContext ctx, CancellationToken cancellationToken)
     {
-        return SaveIndexAsync(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultPassword, cancellationToken);
+        await SaveIndexAsync(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultKey, cancellationToken);
+        await FlushJournalAsync(ctx, cancellationToken);
     }
 
-    private static async Task SaveIndexAsync(string vaultPath, VaultMetadata metadata, VaultIndex index, string pass, CancellationToken cancellationToken)
+    /// <summary>Appends this operation's buffered journal entries to the append-only log after the
+    /// index has been persisted, so the journal never records an operation that did not survive.</summary>
+    private static async Task FlushJournalAsync(VaultContext ctx, CancellationToken cancellationToken)
     {
-        byte[] key = CryptoService.DeriveKey(pass, metadata.Kdf);
+        if (ctx.PendingJournal.Count == 0)
+        {
+            return;
+        }
+
+        byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(ctx.Metadata.VaultId));
+        try
+        {
+            await VaultJournalStore.AppendAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId, ctx.PendingJournal, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(journalKey);
+        }
+
+        ctx.PendingJournal.Clear();
+    }
+
+    private static async Task SaveIndexAsync(string vaultPath, VaultMetadata metadata, VaultIndex index, byte[] vaultKey, CancellationToken cancellationToken)
+    {
         byte[] aad = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(index, JsonOptions.Pretty);
-        EncryptedPacket packet = CryptoService.EncryptAesGcm(key, plaintext, aad);
+        EncryptedPacket packet = CryptoService.EncryptAesGcm(vaultKey, plaintext, aad);
         await WriteJsonFileAsync(Path.Combine(vaultPath, metadata.IndexFile), packet, cancellationToken);
+        await index.Nodes.SaveDirtyAsync(cancellationToken);
     }
 
     private static Task SaveLegacyObjectAsync(string vaultPath, string objectName, EncryptedPacket packet, CancellationToken cancellationToken)
@@ -835,7 +897,7 @@ public sealed partial class VaultService
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
         string objectPath = GetObjectFilePath(ctx.VaultPath, objectName);
-        await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, objectPath, bindingId, vpath, fileKey, cancellationToken);
+        await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, objectPath, bindingId, vpath, fileKey, ctx.Metadata.ContentCompression, cancellationToken);
         await PromoteVaultVersionForObjectStorageAsync(ctx, cancellationToken);
         VfsNode value = BuildModernFileNode(ctx, vpath, new FileInfo(sourcePath).Length, objectName, bindingId, fileKey);
         ctx.Index.Nodes[vpath] = value;
@@ -856,7 +918,7 @@ public sealed partial class VaultService
         byte[] fileKey = CryptoService.RandomBytes(32);
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
-        await VaultObjectStorageService.WriteObjectFromBytesAsync(data, GetObjectFilePath(ctx.VaultPath, objectName), bindingId, vpath, fileKey, cancellationToken);
+        await VaultObjectStorageService.WriteObjectFromBytesAsync(data, GetObjectFilePath(ctx.VaultPath, objectName), bindingId, vpath, fileKey, ctx.Metadata.ContentCompression, cancellationToken);
         await PromoteVaultVersionForObjectStorageAsync(ctx, cancellationToken);
         VfsNode value = BuildModernFileNode(ctx, vpath, data.LongLength, objectName, bindingId, fileKey);
         ctx.Index.Nodes[vpath] = value;
@@ -888,7 +950,7 @@ public sealed partial class VaultService
             tracker?.Advance("Encrypting and storing file", path);
             await SaveIndexAsync(vaultContext, cancellationToken);
             tracker?.Advance("Saving index", vaultContext.VaultPath);
-            Console.WriteLine("Created file: " + path);
+            VaultOutput.Write("Created file: " + path);
             return;
         }
 
@@ -902,7 +964,7 @@ public sealed partial class VaultService
         byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
-        await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, GetObjectFilePath(vaultContext.VaultPath, objectName), bindingId, path, fileKeyForActor, cancellationToken);
+        await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, GetObjectFilePath(vaultContext.VaultPath, objectName), bindingId, path, fileKeyForActor, vaultContext.Metadata.ContentCompression, cancellationToken);
         value.ObjectName = objectName;
         value.ObjectBindingId = bindingId;
         value.Size = new FileInfo(sourcePath).Length;
@@ -919,7 +981,7 @@ public sealed partial class VaultService
         await SaveIndexAsync(vaultContext, cancellationToken);
         TrackOrphanCandidate(orphanCandidates, oldObjectName);
         tracker?.Advance("Saving index", vaultContext.VaultPath);
-        Console.WriteLine("Written: " + path);
+        VaultOutput.Write("Written: " + path);
     }
 
     private static async Task WriteFileBytesInternalAsync(VaultContext vaultContext, string path, byte[] content, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
@@ -933,7 +995,7 @@ public sealed partial class VaultService
             tracker?.Advance("Encrypting and storing file", path);
             await SaveIndexAsync(vaultContext, cancellationToken);
             tracker?.Advance("Saving index", vaultContext.VaultPath);
-            Console.WriteLine("Created file: " + path);
+            VaultOutput.Write("Created file: " + path);
             return;
         }
 
@@ -947,7 +1009,7 @@ public sealed partial class VaultService
         byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
-        await VaultObjectStorageService.WriteObjectFromBytesAsync(content, GetObjectFilePath(vaultContext.VaultPath, objectName), bindingId, path, fileKeyForActor, cancellationToken);
+        await VaultObjectStorageService.WriteObjectFromBytesAsync(content, GetObjectFilePath(vaultContext.VaultPath, objectName), bindingId, path, fileKeyForActor, vaultContext.Metadata.ContentCompression, cancellationToken);
         value.ObjectName = objectName;
         value.ObjectBindingId = bindingId;
         value.Size = content.LongLength;
@@ -964,7 +1026,7 @@ public sealed partial class VaultService
         await SaveIndexAsync(vaultContext, cancellationToken);
         TrackOrphanCandidate(orphanCandidates, oldObjectName);
         tracker?.Advance("Saving index", vaultContext.VaultPath);
-        Console.WriteLine("Written: " + path);
+        VaultOutput.Write("Written: " + path);
     }
 
     private static async Task CopyNodeAsync(VaultContext ctx, string sourcePath, string destinationPath, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
@@ -1080,8 +1142,21 @@ public sealed partial class VaultService
     private static async Task CopyFileNodeAsync(VaultContext ctx, VfsNode sourceNode, string destinationPath, CancellationToken cancellationToken, ISet<string>? orphanCandidates = null)
     {
         EnsureRight(ctx, sourceNode.Path, "read");
-        await EnsureModernObjectBindingAsync(ctx, sourceNode, cancellationToken, orphanCandidates);
-        ctx.Index.Nodes[destinationPath] = CloneFileReferenceNode(sourceNode, destinationPath);
+
+        // Duplicate the underlying blob so every node owns exactly one object (1:1 ownership).
+        // The file key is reused so the cloned KeySlots (and thus all grants) stay valid.
+        byte[] content = await ReadVirtualFileAsync(ctx, sourceNode.Path, cancellationToken);
+        byte[] fileKey = GetFileKeyForActor(ctx, sourceNode);
+        string objectName = NewObjectName();
+        string bindingId = VaultObjectStorageService.CreateBindingId();
+        await VaultObjectStorageService.WriteObjectFromBytesAsync(content, GetObjectFilePath(ctx.VaultPath, objectName), bindingId, destinationPath, fileKey, ctx.Metadata.ContentCompression, cancellationToken);
+        await PromoteVaultVersionForObjectStorageAsync(ctx, cancellationToken);
+
+        VfsNode node = CloneFileReferenceNode(sourceNode, destinationPath);
+        node.ObjectName = objectName;
+        node.ObjectBindingId = bindingId;
+        node.Size = content.LongLength;
+        ctx.Index.Nodes[destinationPath] = node;
     }
 
     private static async Task<byte[]> ReadVirtualFileAsync(VaultContext ctx, string vpath, CancellationToken cancellationToken)
@@ -1158,7 +1233,7 @@ public sealed partial class VaultService
         byte[] fileKeyForActor = GetFileKeyForActor(ctx, node);
         string newObjectName = NewObjectName();
         string newBindingId = VaultObjectStorageService.CreateBindingId();
-        await VaultObjectStorageService.WriteObjectFromBytesAsync(fileContent, GetObjectFilePath(ctx.VaultPath, newObjectName), newBindingId, node.Path, fileKeyForActor, cancellationToken);
+        await VaultObjectStorageService.WriteObjectFromBytesAsync(fileContent, GetObjectFilePath(ctx.VaultPath, newObjectName), newBindingId, node.Path, fileKeyForActor, ctx.Metadata.ContentCompression, cancellationToken);
         TrackOrphanCandidate(orphanCandidates, currentObjectName);
         node.ObjectName = newObjectName;
         node.ObjectBindingId = newBindingId;
@@ -1284,17 +1359,13 @@ public sealed partial class VaultService
 
     private static void DeleteUnreferencedObjects(string vaultPath, VaultIndex index, IEnumerable<string> objectNames)
     {
-        HashSet<string> referencedObjects = index.Nodes.Values
-            .Where(node => node.Type == "file" && !string.IsNullOrWhiteSpace(node.ObjectName))
-            .Select(node => node.ObjectName!)
-            .ToHashSet(StringComparer.Ordinal);
-
+        // With 1:1 node-to-object ownership (copy duplicates blobs) an orphan candidate - the old
+        // object of a replaced/moved/deleted file - is never referenced by another node, so it can
+        // be deleted directly without scanning the whole (now segmented) node index.
+        _ = index;
         foreach (string objectName in objectNames.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.Ordinal))
         {
-            if (!referencedObjects.Contains(objectName))
-            {
-                DeleteObjectIfPresent(vaultPath, objectName);
-            }
+            DeleteObjectIfPresent(vaultPath, objectName);
         }
     }
 
@@ -1311,7 +1382,7 @@ public sealed partial class VaultService
         }
 
         ctx.Metadata.Version = CurrentVaultVersion;
-        await SaveMetadataAsync(ctx.VaultPath, ctx.Metadata, cancellationToken);
+        await SaveMetadataAsync(ctx.VaultPath, ctx.Metadata, ctx.VaultKey, cancellationToken);
     }
 
     private static async Task<T?> ReadJsonFileAsync<T>(string path, CancellationToken cancellationToken)
@@ -1320,17 +1391,12 @@ public sealed partial class VaultService
         return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions.Pretty, cancellationToken);
     }
 
-    private static async Task WriteJsonFileAsync<T>(string path, T value, CancellationToken cancellationToken)
+    private static Task WriteJsonFileAsync<T>(string path, T value, CancellationToken cancellationToken)
     {
-        string? directoryPath = Path.GetDirectoryName(path);
-        if (!string.IsNullOrWhiteSpace(directoryPath))
-        {
-            Directory.CreateDirectory(directoryPath);
-        }
-
-        await using FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
-        await JsonSerializer.SerializeAsync(stream, value, JsonOptions.Pretty, cancellationToken);
-        await stream.FlushAsync(cancellationToken);
+        return AtomicFile.WriteAsync(
+            path,
+            stream => JsonSerializer.SerializeAsync(stream, value, JsonOptions.Pretty, cancellationToken),
+            cancellationToken);
     }
 
     private static Task<IAsyncDisposable> AcquireReadAccessAsync(CommandLine cli, CancellationToken cancellationToken)

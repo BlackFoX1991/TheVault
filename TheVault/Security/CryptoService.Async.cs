@@ -18,8 +18,8 @@ public static partial class CryptoService
             PrivateKey = privateKey
         };
 
-        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8, cancellationToken);
-        await File.WriteAllTextAsync(GetPublicKeySidecarPath(path), publicPem, Encoding.UTF8, cancellationToken);
+        await AtomicFile.WriteAllTextAsync(path, JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8, cancellationToken);
+        await AtomicFile.WriteAllTextAsync(GetPublicKeySidecarPath(path), publicPem, Encoding.UTF8, cancellationToken);
     }
 
     public static async Task<RSA> LoadPrivateKeyAsync(string path, string password, CancellationToken cancellationToken = default)

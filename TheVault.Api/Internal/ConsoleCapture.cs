@@ -1,111 +1,100 @@
+using TheVault.Services;
+
 namespace TheVault.Api.Internal;
 
+/// <summary>
+/// Collects the status messages a <see cref="VaultService"/> call emits by redirecting the
+/// ambient <see cref="VaultOutput"/> sink for the duration of the call. Unlike the previous
+/// implementation it does not swap the process-wide <see cref="Console.Out"/>, so concurrent
+/// API calls no longer interfere and no global lock is required. The collector is thread-safe
+/// because some operations (e.g. batch export) emit messages from parallel tasks.
+/// </summary>
 internal static class ConsoleCapture
 {
-    private static readonly SemaphoreSlim SyncRoot = new SemaphoreSlim(1, 1);
-
     public static IReadOnlyList<string> Capture(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        return Capture(() =>
+        MessageCollector collector = new MessageCollector();
+        using (VaultOutput.Redirect(collector.Add))
         {
             action();
-            return true;
-        }).Messages;
+        }
+
+        return collector.ToList();
     }
 
     public static (T Result, IReadOnlyList<string> Messages) Capture<T>(Func<T> action)
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        SyncRoot.Wait();
-        try
+        MessageCollector collector = new MessageCollector();
+        T result;
+        using (VaultOutput.Redirect(collector.Add))
         {
-            TextWriter originalOut = Console.Out;
-            TextWriter originalError = Console.Error;
-            using StringWriter outWriter = new StringWriter();
-            using StringWriter errorWriter = new StringWriter();
+            result = action();
+        }
 
-            try
-            {
-                Console.SetOut(outWriter);
-                Console.SetError(errorWriter);
-                T result = action();
-                return (result, CollectMessages(outWriter, errorWriter));
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-                Console.SetError(originalError);
-            }
-        }
-        finally
-        {
-            SyncRoot.Release();
-        }
+        return (result, collector.ToList());
     }
 
     public static async Task<IReadOnlyList<string>> CaptureAsync(Func<Task> action)
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        (bool _, IReadOnlyList<string> messages) = await CaptureAsync(async () =>
+        MessageCollector collector = new MessageCollector();
+        using (VaultOutput.Redirect(collector.Add))
         {
             await action();
-            return true;
-        });
+        }
 
-        return messages;
+        return collector.ToList();
     }
 
     public static async Task<(T Result, IReadOnlyList<string> Messages)> CaptureAsync<T>(Func<Task<T>> action)
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        await SyncRoot.WaitAsync();
-        try
+        MessageCollector collector = new MessageCollector();
+        T result;
+        using (VaultOutput.Redirect(collector.Add))
         {
-            TextWriter originalOut = Console.Out;
-            TextWriter originalError = Console.Error;
-            using StringWriter outWriter = new StringWriter();
-            using StringWriter errorWriter = new StringWriter();
+            result = await action();
+        }
 
-            try
-            {
-                Console.SetOut(outWriter);
-                Console.SetError(errorWriter);
-                T result = await action();
-                return (result, CollectMessages(outWriter, errorWriter));
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-                Console.SetError(originalError);
-            }
-        }
-        finally
-        {
-            SyncRoot.Release();
-        }
+        return (result, collector.ToList());
     }
 
-    private static IReadOnlyList<string> CollectMessages(StringWriter outWriter, StringWriter errorWriter)
+    private sealed class MessageCollector
     {
-        List<string> messages = new List<string>();
-        AppendLines(messages, outWriter.ToString());
-        AppendLines(messages, errorWriter.ToString());
-        return messages;
-    }
+        private readonly List<string> _messages = new List<string>();
+        private readonly object _gate = new object();
 
-    private static void AppendLines(List<string> messages, string rawText)
-    {
-        using StringReader reader = new StringReader(rawText);
-        while (reader.ReadLine() is string line)
+        public void Add(string message)
         {
-            if (!string.IsNullOrWhiteSpace(line))
+            if (string.IsNullOrEmpty(message))
             {
-                messages.Add(line);
+                return;
+            }
+
+            lock (_gate)
+            {
+                using StringReader reader = new StringReader(message);
+                while (reader.ReadLine() is string line)
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                    {
+                        _messages.Add(line);
+                    }
+                }
+            }
+        }
+
+        public IReadOnlyList<string> ToList()
+        {
+            lock (_gate)
+            {
+                return _messages.ToArray();
             }
         }
     }

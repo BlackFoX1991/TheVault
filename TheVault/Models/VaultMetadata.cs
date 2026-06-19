@@ -16,5 +16,19 @@ public sealed class VaultMetadata
 
     public string IndexFile { get; set; } = "index.enc";
 
+    /// <summary>
+    /// Whether file payloads are compressed before encryption. Compression-before-encryption
+    /// can leak information about plaintext via ciphertext length; disable it (vault-wide, set
+    /// at init) when that side channel matters more than storage size.
+    /// </summary>
+    public bool ContentCompression { get; set; } = true;
+
     public KdfInfo Kdf { get; set; } = new KdfInfo();
+
+    /// <summary>
+    /// HMAC-SHA256 over the canonical metadata (this field excluded), keyed by a value derived
+    /// from the vault password. Protects the otherwise-plaintext metadata (OwnerPublicPem, KDF
+    /// parameters, ...) against offline tampering. Excluded from the MAC computation itself.
+    /// </summary>
+    public string? MetadataMacBase64 { get; set; }
 }

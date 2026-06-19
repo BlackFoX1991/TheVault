@@ -15,6 +15,8 @@ internal static class Program
                 return;
             }
 
+            EnsurePasswordProvided(commandLine);
+
             VaultService vaultService = new VaultService();
             switch (commandLine.Command)
             {
@@ -27,6 +29,9 @@ internal static class Program
                     return;
                 case "info":
                     vaultService.Info(commandLine);
+                    return;
+                case "verify":
+                    vaultService.Verify(commandLine);
                     return;
                 case "mkdir":
                     vaultService.MakeDirectory(commandLine);
@@ -84,6 +89,24 @@ internal static class Program
         {
             Console.Error.WriteLine("[Error] " + ex.Message);
             Environment.ExitCode = 1;
+        }
+    }
+
+    /// <summary>
+    /// When no password was passed on the command line and we are running interactively,
+    /// prompt for it without echoing instead of forcing the user to put it in shell history.
+    /// </summary>
+    private static void EnsurePasswordProvided(CommandLine cli)
+    {
+        if (cli.Has("pass") || cli.Has("key-pass") || Console.IsInputRedirected)
+        {
+            return;
+        }
+
+        string? password = ConsoleSecrets.PromptHidden("Vault password: ");
+        if (!string.IsNullOrEmpty(password))
+        {
+            cli.Options["pass"] = password;
         }
     }
 }

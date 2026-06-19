@@ -1,5 +1,7 @@
 ﻿// TheVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
 // TheVault.CommandLine
+using Konscious.Security.Cryptography;
+
 namespace TheVault.Security;
 
 public static partial class CryptoService
@@ -10,7 +12,8 @@ public static partial class CryptoService
 
     public const int TagBytes = 16;
 
-    public const int DefaultPbkdf2Iterations = 210000;
+    public const string Argon2idAlgorithm = "Argon2id";
+    public const string Pbkdf2Algorithm = "PBKDF2-HMAC-SHA256";
 
     public static byte[] RandomBytes(int count)
     {
@@ -19,22 +22,61 @@ public static partial class CryptoService
         return array;
     }
 
+    /// <summary>
+    /// Derives the master key from the password using the algorithm recorded in the KDF info.
+    /// New vaults/keys use Argon2id (memory-hard, GPU-resistant); the PBKDF2 branch is kept so
+    /// older containers stay readable.
+    /// </summary>
     public static byte[] DeriveKey(string password, KdfInfo kdf)
     {
         if (string.IsNullOrEmpty(password))
         {
             throw new ArgumentException("Password must not be empty.");
         }
+
         byte[] salt = Convert.FromBase64String(kdf.SaltBase64);
-        return Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, kdf.Iterations, HashAlgorithmName.SHA256, kdf.KeyBytes);
+        byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
+
+        switch (kdf.Algorithm)
+        {
+            case Argon2idAlgorithm:
+                using (Argon2id argon2 = new Argon2id(passwordBytes)
+                {
+                    Salt = salt,
+                    DegreeOfParallelism = Math.Max(1, kdf.Parallelism),
+                    MemorySize = Math.Max(8, kdf.MemoryKiB),
+                    Iterations = Math.Max(1, kdf.Iterations)
+                })
+                {
+                    return argon2.GetBytes(kdf.KeyBytes);
+                }
+
+            case Pbkdf2Algorithm:
+                return Rfc2898DeriveBytes.Pbkdf2(passwordBytes, salt, kdf.Iterations, HashAlgorithmName.SHA256, kdf.KeyBytes);
+
+            default:
+                throw new InvalidDataException("Unsupported KDF algorithm: " + kdf.Algorithm);
+        }
     }
 
-    public static KdfInfo NewKdf(int iterations = 210000)
+    /// <summary>
+    /// Derives an independent sub-key from the (already KDF-stretched) master key via HKDF.
+    /// Cheap, so callers derive the master key once and expand it for distinct purposes
+    /// (e.g. metadata MAC) without re-running the expensive password KDF.
+    /// </summary>
+    public static byte[] DeriveSubKey(byte[] masterKey, string info, int length = 32)
+    {
+        return HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, length, salt: null, info: Encoding.UTF8.GetBytes(info));
+    }
+
+    public static KdfInfo NewKdf()
     {
         return new KdfInfo
         {
-            Algorithm = "PBKDF2-HMAC-SHA256",
-            Iterations = iterations,
+            Algorithm = Argon2idAlgorithm,
+            Iterations = 3,
+            MemoryKiB = 65536,
+            Parallelism = 1,
             SaltBase64 = Convert.ToBase64String(RandomBytes(16)),
             KeyBytes = 32
         };
@@ -91,6 +133,29 @@ public static partial class CryptoService
         return plaintext;
     }
 
+    public static string ComputeMac(byte[] macKey, byte[] message)
+    {
+        using HMACSHA256 hmac = new HMACSHA256(macKey);
+        return Convert.ToBase64String(hmac.ComputeHash(message));
+    }
+
+    public static bool FixedTimeEqualsBase64(string a, string b)
+    {
+        byte[] left;
+        byte[] right;
+        try
+        {
+            left = Convert.FromBase64String(a);
+            right = Convert.FromBase64String(b);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(left, right);
+    }
+
     public static string Sha256Hex(string text)
     {
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(NormalizePemForHash(text)))).ToLowerInvariant();
@@ -144,8 +209,8 @@ public static partial class CryptoService
             Kdf = kdf,
             PrivateKey = privateKey
         };
-        File.WriteAllText(path, JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8);
-        File.WriteAllText(GetPublicKeySidecarPath(path), text, Encoding.UTF8);
+        AtomicFile.WriteAllText(path, JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8);
+        AtomicFile.WriteAllText(GetPublicKeySidecarPath(path), text, Encoding.UTF8);
     }
 
     public static RSA LoadPrivateKey(string path, string password)
@@ -196,9 +261,28 @@ public static partial class CryptoService
     public static bool VerifyOperation(string publicPem, string operationJson, string signatureBase64)
     {
         using RSA rSA = ImportPublicPem(publicPem);
+        return VerifyOperation(rSA, operationJson, signatureBase64);
+    }
+
+    public static bool VerifyOperation(RSA publicKey, string operationJson, string signatureBase64)
+    {
+        if (string.IsNullOrEmpty(signatureBase64))
+        {
+            return false;
+        }
+
         byte[] bytes = Encoding.UTF8.GetBytes(operationJson);
-        byte[] signature = Convert.FromBase64String(signatureBase64);
-        return rSA.VerifyData(bytes, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        byte[] signature;
+        try
+        {
+            signature = Convert.FromBase64String(signatureBase64);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        return publicKey.VerifyData(bytes, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
     }
 
     public readonly record struct EncryptedBuffer(byte[] Nonce, byte[] Ciphertext, byte[] Tag);

@@ -43,6 +43,7 @@ internal static class VaultObjectStorageService
         string bindingId,
         string virtualPath,
         byte[] fileKey,
+        bool compress,
         CancellationToken cancellationToken,
         Action<long, long>? reportProgress = null)
     {
@@ -53,27 +54,29 @@ internal static class VaultObjectStorageService
         ArgumentNullException.ThrowIfNull(fileKey);
 
         await using FileStream sourceStream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        await using FileStream destinationStream = new FileStream(objectPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 128, FileOptions.Asynchronous);
         long totalBytes = sourceStream.Length;
         int chunkCount = ComputeChunkCount(totalBytes);
-        await WriteHeaderAsync(destinationStream, totalBytes, chunkCount, cancellationToken);
-
-        long processedBytes = 0L;
-        byte[] buffer = GC.AllocateUninitializedArray<byte>(ChunkPlaintextBytes);
-        for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
+        await AtomicFile.WriteAsync(objectPath, async destinationStream =>
         {
-            int bytesRead = await ReadAtLeastAsync(sourceStream, buffer, cancellationToken);
-            if (bytesRead <= 0)
-            {
-                break;
-            }
+            await WriteHeaderAsync(destinationStream, totalBytes, chunkCount, cancellationToken);
 
-            byte[] plaintextChunk = buffer.AsSpan(0, bytesRead).ToArray();
-            StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, fileKey);
-            await WriteChunkAsync(destinationStream, chunk, cancellationToken);
-            processedBytes += bytesRead;
-            reportProgress?.Invoke(processedBytes, totalBytes);
-        }
+            long processedBytes = 0L;
+            byte[] buffer = GC.AllocateUninitializedArray<byte>(ChunkPlaintextBytes);
+            for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
+            {
+                int bytesRead = await ReadAtLeastAsync(sourceStream, buffer, cancellationToken);
+                if (bytesRead <= 0)
+                {
+                    break;
+                }
+
+                byte[] plaintextChunk = buffer.AsSpan(0, bytesRead).ToArray();
+                StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, fileKey, compress);
+                await WriteChunkAsync(destinationStream, chunk, cancellationToken);
+                processedBytes += bytesRead;
+                reportProgress?.Invoke(processedBytes, totalBytes);
+            }
+        }, cancellationToken, 1024 * 128);
     }
 
     public static async Task WriteObjectFromBytesAsync(
@@ -82,6 +85,7 @@ internal static class VaultObjectStorageService
         string bindingId,
         string virtualPath,
         byte[] fileKey,
+        bool compress,
         CancellationToken cancellationToken,
         Action<long, long>? reportProgress = null)
     {
@@ -91,21 +95,23 @@ internal static class VaultObjectStorageService
         ArgumentException.ThrowIfNullOrWhiteSpace(virtualPath);
         ArgumentNullException.ThrowIfNull(fileKey);
 
-        await using FileStream destinationStream = new FileStream(objectPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 128, FileOptions.Asynchronous);
         int chunkCount = ComputeChunkCount(content.LongLength);
-        await WriteHeaderAsync(destinationStream, content.LongLength, chunkCount, cancellationToken);
-
-        long processedBytes = 0L;
-        for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
+        await AtomicFile.WriteAsync(objectPath, async destinationStream =>
         {
-            int offset = chunkIndex * ChunkPlaintextBytes;
-            int count = Math.Min(ChunkPlaintextBytes, content.Length - offset);
-            byte[] plaintextChunk = content.AsSpan(offset, count).ToArray();
-            StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, fileKey);
-            await WriteChunkAsync(destinationStream, chunk, cancellationToken);
-            processedBytes += count;
-            reportProgress?.Invoke(processedBytes, content.LongLength);
-        }
+            await WriteHeaderAsync(destinationStream, content.LongLength, chunkCount, cancellationToken);
+
+            long processedBytes = 0L;
+            for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
+            {
+                int offset = chunkIndex * ChunkPlaintextBytes;
+                int count = Math.Min(ChunkPlaintextBytes, content.Length - offset);
+                byte[] plaintextChunk = content.AsSpan(offset, count).ToArray();
+                StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, fileKey, compress);
+                await WriteChunkAsync(destinationStream, chunk, cancellationToken);
+                processedBytes += count;
+                reportProgress?.Invoke(processedBytes, content.LongLength);
+            }
+        }, cancellationToken, 1024 * 128);
     }
 
     public static async Task<byte[]> ReadObjectBytesAsync(
@@ -171,11 +177,11 @@ internal static class VaultObjectStorageService
         }
     }
 
-    private static StoredChunk CreateStoredChunk(byte[] plaintextChunk, string virtualPath, string bindingId, int chunkIndex, byte[] fileKey)
+    private static StoredChunk CreateStoredChunk(byte[] plaintextChunk, string virtualPath, string bindingId, int chunkIndex, byte[] fileKey, bool compress)
     {
         byte compressionAlgorithm = CompressionNone;
         byte[] payload = plaintextChunk;
-        if (ShouldAttemptCompression(virtualPath, plaintextChunk.Length))
+        if (compress && ShouldAttemptCompression(virtualPath, plaintextChunk.Length))
         {
             try
             {
