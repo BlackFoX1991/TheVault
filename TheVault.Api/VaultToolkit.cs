@@ -113,6 +113,70 @@ public sealed class VaultToolkit : IVaultToolkit
         return new PublicKeyExportResult(outputPath, keyId, publicPem, messages);
     }
 
+    public IReadOnlyList<string> RepairVault(VaultConnectionOptions connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return ConsoleCapture.Capture(() => _service.Verify(VaultCommandLineFactory.ForConnection(connection, "verify", ("repair", "true"))));
+    }
+
+    public async Task<IReadOnlyList<string>> RepairVaultAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return await ConsoleCapture.CaptureAsync(() => _service.VerifyAsync(VaultCommandLineFactory.ForConnection(connection, "verify", ("repair", "true")), cancellationToken));
+    }
+
+    public IReadOnlyList<string> SetVaultName(VaultConnectionOptions connection, string? newName)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return ConsoleCapture.Capture(() => _service.SetVaultName(VaultCommandLineFactory.ForConnection(connection, "set-name", ("name", newName))));
+    }
+
+    public async Task<IReadOnlyList<string>> SetVaultNameAsync(VaultConnectionOptions connection, string? newName, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return await ConsoleCapture.CaptureAsync(() => _service.SetVaultNameAsync(VaultCommandLineFactory.ForConnection(connection, "set-name", ("name", newName)), cancellationToken));
+    }
+
+    public IReadOnlyList<string> ChangeVaultPassword(VaultConnectionOptions connection, string newVaultPassword)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newVaultPassword);
+        return ConsoleCapture.Capture(() => _service.ChangeVaultPassword(VaultCommandLineFactory.ForConnection(connection, "change-password", ("new-pass", newVaultPassword))));
+    }
+
+    public async Task<IReadOnlyList<string>> ChangeVaultPasswordAsync(VaultConnectionOptions connection, string newVaultPassword, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newVaultPassword);
+        return await ConsoleCapture.CaptureAsync(() => _service.ChangeVaultPasswordAsync(VaultCommandLineFactory.ForConnection(connection, "change-password", ("new-pass", newVaultPassword)), cancellationToken));
+    }
+
+    public IReadOnlyList<string> ChangeKeyPassword(string keyPath, string oldKeyPassword, string newKeyPassword)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newKeyPassword);
+        return ConsoleCapture.Capture(() => _service.ChangeKeyPassword(VaultCommandLineFactory.Create("change-key-password", ("key", keyPath), ("pass", oldKeyPassword), ("new-pass", newKeyPassword))));
+    }
+
+    public async Task<IReadOnlyList<string>> ChangeKeyPasswordAsync(string keyPath, string oldKeyPassword, string newKeyPassword, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newKeyPassword);
+        return await ConsoleCapture.CaptureAsync(() => _service.ChangeKeyPasswordAsync(VaultCommandLineFactory.Create("change-key-password", ("key", keyPath), ("pass", oldKeyPassword), ("new-pass", newKeyPassword)), cancellationToken));
+    }
+
+    public IReadOnlyList<string> ResetRollbackAnchor(VaultConnectionOptions connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return ConsoleCapture.Capture(() => _service.ResetAnchor(VaultCommandLineFactory.ForConnection(connection, "reset-anchor")));
+    }
+
+    public async Task<IReadOnlyList<string>> ResetRollbackAnchorAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return await ConsoleCapture.CaptureAsync(() => _service.ResetAnchorAsync(VaultCommandLineFactory.ForConnection(connection, "reset-anchor"), cancellationToken));
+    }
+
     private static CommandLine BuildCliForInit(InitializeVaultRequest request)
     {
         return VaultCommandLineFactory.Create(
@@ -121,7 +185,12 @@ public sealed class VaultToolkit : IVaultToolkit
             ("pass", request.VaultPassword),
             ("key", request.KeyPath),
             ("key-pass", request.KeyPassword),
-            ("force", request.Force ? "true" : null));
+            ("force", request.Force ? "true" : null),
+            ("compress", request.Compress ? "true" : null),
+            ("name", request.Name),
+            ("argon-memory", request.ArgonMemoryKiB?.ToString()),
+            ("argon-iterations", request.ArgonIterations?.ToString()),
+            ("argon-parallelism", request.ArgonParallelism?.ToString()));
     }
 
     private static string ResolveKeyPath(string vaultPath, string? keyPath)

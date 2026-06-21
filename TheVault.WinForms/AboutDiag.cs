@@ -13,6 +13,7 @@ namespace TheVault.WinForms
         public AboutDiag()
         {
             InitializeComponent();
+            label1.Text = $"TheVault {TheVault.VaultVersion.Display}{Environment.NewLine}© 2026 Artur Loewen{Environment.NewLine}{Environment.NewLine}Secured, structurized and virtual file system";
         }
 
         private void linkLabel1_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)

@@ -5,6 +5,12 @@ namespace TheVault.Services;
 /// same directory and then performing an atomic rename over the target. This
 /// prevents a crash or power loss mid-write from leaving a truncated/corrupt
 /// file behind - which for the vault index or metadata would mean total data loss.
+///
+/// <para>The temporary file's contents are flushed all the way to the physical medium
+/// (<see cref="FileStream.Flush(bool)"/> with <c>flushToDisk: true</c>) <em>before</em> the rename, so a
+/// power loss cannot leave the renamed target pointing at data still sitting in the OS write cache.
+/// Note the directory entry created by the rename is not separately fsync'd (.NET exposes no portable
+/// way to do so); on the journaled filesystems this runs on the rename itself is atomic/recoverable.</para>
 /// </summary>
 internal static class AtomicFile
 {
@@ -14,7 +20,16 @@ internal static class AtomicFile
         string tempPath = GetTempPath(path);
         try
         {
-            File.WriteAllText(tempPath, contents, encoding);
+            using (FileStream stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                using (StreamWriter writer = new StreamWriter(stream, encoding, leaveOpen: true))
+                {
+                    writer.Write(contents);
+                }
+
+                stream.Flush(flushToDisk: true);
+            }
+
             File.Move(tempPath, path, overwrite: true);
         }
         catch
@@ -30,7 +45,17 @@ internal static class AtomicFile
         string tempPath = GetTempPath(path);
         try
         {
-            await File.WriteAllTextAsync(tempPath, contents, encoding, cancellationToken);
+            await using (FileStream stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous))
+            {
+                await using (StreamWriter writer = new StreamWriter(stream, encoding, leaveOpen: true))
+                {
+                    await writer.WriteAsync(contents.AsMemory(), cancellationToken);
+                }
+
+                // No async fsync exists in .NET; the synchronous flush-to-disk is the durability barrier.
+                stream.Flush(flushToDisk: true);
+            }
+
             File.Move(tempPath, path, overwrite: true);
         }
         catch
@@ -58,6 +83,8 @@ internal static class AtomicFile
             {
                 await writeAsync(stream);
                 await stream.FlushAsync(cancellationToken);
+                // Force the OS write cache to the physical medium before the rename makes the file visible.
+                stream.Flush(flushToDisk: true);
             }
 
             File.Move(tempPath, path, overwrite: true);

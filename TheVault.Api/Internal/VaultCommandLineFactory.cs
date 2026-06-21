@@ -36,6 +36,11 @@ internal static class VaultCommandLineFactory
             yield return ("key-pass", connection.KeyPassword);
         }
 
+        if (connection.AllowUnencryptedKey)
+        {
+            yield return ("allow-unencrypted-key", "true");
+        }
+
         foreach ((string key, string? value) in options)
         {
             yield return (key, value);

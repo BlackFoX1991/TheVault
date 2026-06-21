@@ -24,6 +24,102 @@ internal sealed class UiStateStore
 
     public static UiStateStore Instance => _instance.Value;
 
+    public bool ShowStartupWizard
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _state.ShowStartupWizard;
+            }
+        }
+        set
+        {
+            lock (_sync)
+            {
+                _state.ShowStartupWizard = value;
+                PersistState();
+            }
+        }
+    }
+
+    public bool RememberWindowLayout
+    {
+        get { lock (_sync) { return _state.RememberWindowLayout; } }
+        set { lock (_sync) { _state.RememberWindowLayout = value; PersistState(); } }
+    }
+
+    public bool DefaultCompressContent
+    {
+        get { lock (_sync) { return _state.DefaultCompressContent; } }
+        set { lock (_sync) { _state.DefaultCompressContent = value; PersistState(); } }
+    }
+
+    public bool DefaultPreferExternalKey
+    {
+        get { lock (_sync) { return _state.DefaultPreferExternalKey; } }
+        set { lock (_sync) { _state.DefaultPreferExternalKey = value; PersistState(); } }
+    }
+
+    public int AutoLockMinutes
+    {
+        get { lock (_sync) { return _state.AutoLockMinutes; } }
+        set { lock (_sync) { _state.AutoLockMinutes = value < 0 ? 0 : value; PersistState(); } }
+    }
+
+    public bool VerifyOnOpen
+    {
+        get { lock (_sync) { return _state.VerifyOnOpen; } }
+        set { lock (_sync) { _state.VerifyOnOpen = value; PersistState(); } }
+    }
+
+    public void RemoveRecentVault(string vaultPath)
+    {
+        if (string.IsNullOrWhiteSpace(vaultPath))
+        {
+            return;
+        }
+
+        string normalizedVaultPath = NormalizePath(vaultPath);
+        lock (_sync)
+        {
+            if (_state.RecentVaults.RemoveAll(entry => string.Equals(entry.VaultPath, normalizedVaultPath, StringComparison.OrdinalIgnoreCase)) > 0)
+            {
+                PersistState();
+            }
+        }
+    }
+
+    public void ClearRecentVaults()
+    {
+        lock (_sync)
+        {
+            if (_state.RecentVaults.Count == 0)
+            {
+                return;
+            }
+
+            _state.RecentVaults.Clear();
+            PersistState();
+        }
+    }
+
+    public RecentVaultEntry? FindVault(string vaultPath)
+    {
+        if (string.IsNullOrWhiteSpace(vaultPath))
+        {
+            return null;
+        }
+
+        string normalizedVaultPath = NormalizePath(vaultPath);
+        lock (_sync)
+        {
+            RecentVaultEntry? match = _state.RecentVaults
+                .FirstOrDefault(entry => string.Equals(entry.VaultPath, normalizedVaultPath, StringComparison.OrdinalIgnoreCase));
+            return match is null ? null : Clone(match);
+        }
+    }
+
     public WindowLayoutSettings? GetMainWindowLayout()
     {
         lock (_sync)
@@ -56,7 +152,7 @@ internal sealed class UiStateStore
         }
     }
 
-    public void RememberRecentVault(string vaultPath, string? keyPath)
+    public void RememberRecentVault(string vaultPath, string? keyPath, string? name = null, bool preferExternalKey = false)
     {
         if (string.IsNullOrWhiteSpace(vaultPath))
         {
@@ -73,6 +169,8 @@ internal sealed class UiStateStore
             {
                 VaultPath = normalizedVaultPath,
                 KeyPath = normalizedKeyPath,
+                Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim(),
+                PreferExternalKey = preferExternalKey,
                 LastOpenedUtc = DateTime.UtcNow
             });
 
@@ -160,6 +258,8 @@ internal sealed class UiStateStore
         {
             VaultPath = source.VaultPath,
             KeyPath = source.KeyPath,
+            Name = source.Name,
+            PreferExternalKey = source.PreferExternalKey,
             LastOpenedUtc = source.LastOpenedUtc
         };
     }

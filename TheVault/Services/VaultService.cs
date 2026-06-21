@@ -1,6 +1,4 @@
-﻿// TheVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
-// TheVault.CommandLine
-namespace TheVault.Services;
+﻿namespace TheVault.Services;
 
 public sealed partial class VaultService
 {
@@ -19,8 +17,6 @@ public sealed partial class VaultService
         VaultOutput.Write("Format: " + vaultMetadata.Format);
         VaultOutput.Write("Version: " + vaultMetadata.Version);
         VaultOutput.Write("VaultId: " + vaultMetadata.VaultId);
-        VaultOutput.Write("CreatedUtc: " + vaultMetadata.CreatedUtc);
-        VaultOutput.Write("OwnerId: " + vaultMetadata.OwnerId);
         VaultOutput.Write("IndexFile: " + vaultMetadata.IndexFile);
         VaultOutput.Write("KDF: " + vaultMetadata.Kdf.Algorithm + ", iterations=" + vaultMetadata.Kdf.Iterations);
         string? text = cli.Get("pass");
@@ -29,7 +25,15 @@ public sealed partial class VaultService
             byte[] vaultKey = CryptoService.DeriveKey(text, vaultMetadata.Kdf);
             try
             {
+                // Verifying the MAC also decrypts the confidential fields (owner, name, created, ...).
                 VerifyMetadataMac(vaultMetadata, vaultKey);
+                VaultOutput.Write("CreatedUtc: " + vaultMetadata.CreatedUtc);
+                VaultOutput.Write("OwnerId: " + vaultMetadata.OwnerId);
+                if (!string.IsNullOrWhiteSpace(vaultMetadata.Name))
+                {
+                    VaultOutput.Write("Name: " + vaultMetadata.Name);
+                }
+
                 VaultIndex vaultIndex = LoadIndex(vaultPath, vaultMetadata, vaultKey);
                 VaultOutput.Write("Nodes: " + vaultIndex.Nodes.Count);
                 VaultOutput.Write("Users: " + vaultIndex.Users.Count);
@@ -65,46 +69,6 @@ public sealed partial class VaultService
     public byte[] ReadFileBytes(CommandLine cli)
     {
         return ReadFileBytesAsync(cli).GetAwaiter().GetResult();
-    }
-
-    private static void WriteFileBytesInternal(VaultContext vaultContext, string path, byte[] content, OperationProgressTracker? tracker = null)
-    {
-        if (!vaultContext.Index.Nodes.TryGetValue(path, out VfsNode? value))
-        {
-            string parentPath = VfsPath.ParentOf(path);
-            EnsureDirectory(vaultContext.Index, parentPath);
-            EnsureRight(vaultContext, parentPath, "create");
-            CreateEncryptedFile(vaultContext, path, content, "write-create");
-            tracker?.Advance("Encrypting and storing file", path);
-            SaveIndex(vaultContext);
-            tracker?.Advance("Saving index", vaultContext.VaultPath);
-            VaultOutput.Write("Created file: " + path);
-            return;
-        }
-        if (value.Type != "file")
-        {
-            throw new InvalidOperationException("Virtual path is not a file: " + path);
-        }
-        EnsureRight(vaultContext, path, "write");
-        byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
-        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(path, fileKeyForActor, content, vaultContext.Metadata.ContentCompression);
-        string objectName = NewObjectName();
-        SaveObject(vaultContext.VaultPath, objectName, packet);
-        value.ObjectName = objectName;
-        value.Size = content.LongLength;
-        value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
-        PromoteVaultVersionForCompressedPayload(vaultContext, packet);
-        tracker?.Advance("Encrypting and storing file", path);
-        AddJournal(vaultContext, "write", path, new
-        {
-            type = "write",
-            path = path,
-            objectName = objectName,
-            size = content.LongLength
-        });
-        SaveIndex(vaultContext);
-        tracker?.Advance("Saving index", vaultContext.VaultPath);
-        VaultOutput.Write("Written: " + path);
     }
 
     public void Cat(CommandLine cli)
@@ -249,67 +213,6 @@ public sealed partial class VaultService
         }
     }
 
-    private static void ImportRealFile(VaultContext ctx, string sourcePath, string destinationPath, string? journalType)
-    {
-        if (!File.Exists(sourcePath))
-        {
-            throw new FileNotFoundException("Source file not found.", sourcePath);
-        }
-        EnsureDestinationAvailable(ctx, destinationPath);
-        byte[] data = File.ReadAllBytes(sourcePath);
-        CreateEncryptedFile(ctx, destinationPath, data, journalType);
-    }
-
-    private static (int Directories, int Files) ImportRealDirectory(VaultContext ctx, string sourceDirectoryPath, string destinationPath, VaultExecutionOptions? options = null)
-    {
-        List<string> directories = (from text in Directory.GetDirectories(sourceDirectoryPath, "*", SearchOption.AllDirectories)
-                                    select text).ToList();
-        List<string> files = (from text in Directory.GetFiles(sourceDirectoryPath, "*", SearchOption.AllDirectories)
-                              select text).ToList();
-
-        OperationProgressTracker tracker = new(options, directories.Count + files.Count + 2, "items");
-        tracker.Report("Preparing directory import", destinationPath);
-        CreateDirectoryNode(ctx, destinationPath, null);
-        tracker.Advance("Creating folder", destinationPath);
-        int num = 1;
-        int num2 = 0;
-        foreach (var item in (from text in directories
-                              select new
-                              {
-                                  SourcePath = text,
-                                  RelativePath = NormalizeRelativeFileSystemPath(Path.GetRelativePath(sourceDirectoryPath, text))
-                              } into entry
-                              orderby entry.RelativePath.Count((char ch) => ch == '/')
-                              select entry).ThenBy(entry => entry.RelativePath, StringComparer.OrdinalIgnoreCase).ToList())
-        {
-            string path = VfsPath.Normalize(destinationPath + "/" + item.RelativePath);
-            CreateDirectoryNode(ctx, path, null);
-            num++;
-            tracker.Advance("Creating folder", path);
-        }
-        foreach (var item2 in (from text in files
-                               select new
-                               {
-                                   SourcePath = text,
-                                   RelativePath = NormalizeRelativeFileSystemPath(Path.GetRelativePath(sourceDirectoryPath, text))
-                               }).OrderBy(entry => entry.RelativePath, StringComparer.OrdinalIgnoreCase).ToList())
-        {
-            string destinationPath2 = VfsPath.Normalize(destinationPath + "/" + item2.RelativePath);
-            ImportRealFile(ctx, item2.SourcePath, destinationPath2, null);
-            num2++;
-            tracker.Advance("Importing file", destinationPath2);
-        }
-        AddJournal(ctx, "import", destinationPath, new
-        {
-            type = "import-dir",
-            source = sourceDirectoryPath,
-            path = destinationPath,
-            directories = num,
-            files = num2
-        });
-        return (Directories: num, Files: num2);
-    }
-
     private static string ResolveImportDestination(VaultIndex index, string requestedVpath, string sourcePath)
     {
         if (!index.Nodes.TryGetValue(requestedVpath, out VfsNode? value))
@@ -331,161 +234,6 @@ public sealed partial class VaultService
             return fileName;
         }
         throw new InvalidOperationException("The source path must point to a file or directory, not a filesystem root.");
-    }
-
-    private static string NormalizeRelativeFileSystemPath(string relativePath)
-    {
-        return relativePath.Replace('\\', '/');
-    }
-
-    private static void CreateEncryptedFile(VaultContext ctx, string vpath, byte[] data, string? journalType)
-    {
-        byte[] fileKey = CryptoService.RandomBytes(32);
-        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(vpath, fileKey, data, ctx.Metadata.ContentCompression);
-        string objectName = NewObjectName();
-        SaveObject(ctx.VaultPath, objectName, packet);
-        PromoteVaultVersionForCompressedPayload(ctx, packet);
-        VfsNode value = new VfsNode
-        {
-            Type = "file",
-            Name = VfsPath.NameOf(vpath),
-            Path = vpath,
-            ParentPath = VfsPath.ParentOf(vpath),
-            ObjectName = objectName,
-            Size = data.LongLength,
-            KeySlots = BuildInitialFileKeySlots(ctx, vpath, fileKey)
-        };
-        ctx.Index.Nodes[vpath] = value;
-        if (!string.IsNullOrWhiteSpace(journalType))
-        {
-            AddJournal(ctx, journalType, vpath, new
-            {
-                type = journalType,
-                path = vpath,
-                objectName = objectName,
-                size = data.LongLength
-            });
-        }
-    }
-
-    private static void CopyNode(VaultContext ctx, string sourcePath, string destinationPath, OperationProgressTracker? tracker = null)
-    {
-        VfsNode existingNode = GetExistingNode(ctx.Index, sourcePath);
-        EnsurePathMutationAllowed(sourcePath, destinationPath, "copy");
-        EnsureDestinationAvailable(ctx, destinationPath);
-        if (existingNode.Type == "file")
-        {
-            CopyFileNode(ctx, existingNode, destinationPath);
-            tracker?.Advance("Copying file", destinationPath);
-            return;
-        }
-        EnsureRight(ctx, sourcePath, "list");
-        CopyDirectoryNode(ctx, sourcePath, destinationPath, tracker);
-    }
-
-    private static void MoveNode(VaultContext ctx, string sourcePath, string destinationPath, OperationProgressTracker? tracker = null)
-    {
-        VfsNode existingNode = GetExistingNode(ctx.Index, sourcePath);
-        EnsurePathMutationAllowed(sourcePath, destinationPath, "move");
-        if (VfsPath.IsChildOf(destinationPath, sourcePath))
-        {
-            throw new InvalidOperationException("A directory cannot be moved into one of its descendants.");
-        }
-        EnsureDestinationAvailable(ctx, destinationPath);
-        EnsureRight(ctx, sourcePath, "delete");
-        if (existingNode.Type == "file")
-        {
-            CopyFileNode(ctx, existingNode, destinationPath);
-            tracker?.Advance("Copying file", destinationPath);
-            DeleteNode(ctx, sourcePath, requireRights: false, tracker);
-        }
-        else
-        {
-            EnsureRight(ctx, sourcePath, "list");
-            CopyDirectoryNode(ctx, sourcePath, destinationPath, tracker);
-            DeleteNode(ctx, sourcePath, requireRights: false, tracker);
-        }
-    }
-
-    private static void DeleteNode(VaultContext ctx, string path, bool requireRights, OperationProgressTracker? tracker = null)
-    {
-        VfsNode existingNode = GetExistingNode(ctx.Index, path);
-        if (path == "/")
-        {
-            throw new InvalidOperationException("The virtual root cannot be deleted.");
-        }
-        if (requireRights)
-        {
-            EnsureRight(ctx, path, "delete");
-            if (existingNode.Type == "dir")
-            {
-                EnsureRight(ctx, path, "list");
-            }
-        }
-        foreach (VfsNode item in (from n in GetSubtreeSnapshot(ctx.Index, path)
-                                  orderby PathDepth(n.Path) descending
-                                  select n).ThenByDescending<VfsNode, string>((VfsNode n) => n.Path, StringComparer.Ordinal).ToList())
-        {
-            DeleteObjectIfPresent(ctx.VaultPath, item.ObjectName);
-            ctx.Index.Nodes.Remove(item.Path);
-            tracker?.Advance("Deleting item", item.Path);
-        }
-    }
-
-    private static void CopyDirectoryNode(VaultContext ctx, string sourcePath, string destinationPath, OperationProgressTracker? tracker = null)
-    {
-        foreach (VfsNode item in GetSubtreeSnapshot(ctx.Index, sourcePath))
-        {
-            string text = RebasePath(item.Path, sourcePath, destinationPath);
-            if (item.Type == "dir")
-            {
-                EnsureRight(ctx, item.Path, "list");
-                ctx.Index.Nodes[text] = CloneDirectoryNode(item, text);
-                tracker?.Advance("Copying folder", text);
-            }
-            else
-            {
-                CopyFileNode(ctx, item, text);
-                tracker?.Advance("Copying file", text);
-            }
-        }
-    }
-
-    private static void CopyFileNode(VaultContext ctx, VfsNode sourceNode, string destinationPath)
-    {
-        EnsureRight(ctx, sourceNode.Path, "read");
-        byte[] array = ReadVirtualFile(ctx, sourceNode.Path);
-        byte[] fileKeyForActor = GetFileKeyForActor(ctx, sourceNode);
-        EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(destinationPath, fileKeyForActor, array, ctx.Metadata.ContentCompression);
-        string objectName = NewObjectName();
-        SaveObject(ctx.VaultPath, objectName, packet);
-        PromoteVaultVersionForCompressedPayload(ctx, packet);
-        ctx.Index.Nodes[destinationPath] = new VfsNode
-        {
-            Type = "file",
-            Name = VfsPath.NameOf(destinationPath),
-            Path = destinationPath,
-            ParentPath = VfsPath.ParentOf(destinationPath),
-            ObjectName = objectName,
-            Size = array.LongLength,
-            KeySlots = CloneKeySlots(sourceNode.KeySlots)
-        };
-    }
-
-    private static byte[] ReadVirtualFile(VaultContext ctx, string vpath)
-    {
-        if (!ctx.Index.Nodes.TryGetValue(vpath, out VfsNode? value))
-        {
-            throw new InvalidOperationException("Virtual file not found: " + vpath);
-        }
-        if (value.Type != "file")
-        {
-            throw new InvalidOperationException("Virtual path is not a file: " + vpath);
-        }
-        EnsureRight(ctx, vpath, "read");
-        byte[] fileKeyForActor = GetFileKeyForActor(ctx, value);
-        EncryptedPacket encryptedPacket = LoadObject(ctx.VaultPath, value.ObjectName ?? throw new InvalidDataException("File object missing."));
-        return VaultCompressionService.ReadDecryptedFilePacket(fileKeyForActor, vpath, encryptedPacket);
     }
 
     private static byte[] GetFileKeyForActor(VaultContext ctx, VfsNode node)
@@ -526,7 +274,14 @@ public sealed partial class VaultService
                 {
                     throw new InvalidOperationException("Cannot propagate a directory grant to descendant file '" + item.Path + "' because the current key cannot decrypt that file key.", innerException);
                 }
-                UpsertFileKeySlot(item, userId, publicPem, inheritedDirectoryRightsForUser, fileKeyForActor);
+                try
+                {
+                    UpsertFileKeySlot(item, userId, publicPem, inheritedDirectoryRightsForUser, fileKeyForActor);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(fileKeyForActor);
+                }
                 item.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
             }
         }
@@ -687,10 +442,67 @@ public sealed partial class VaultService
         return index.Nodes.AllPaths();
     }
 
-    private static VaultNodeStore CreateNodeStore(string vaultPath, byte[] vaultKey, string vaultId)
+    private static VaultNodeStore CreateNodeStore(string vaultPath, byte[] vaultKey, VaultMetadata metadata)
     {
-        byte[] segmentKey = CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + vaultId);
-        return new VaultNodeStore(vaultPath, segmentKey, vaultId);
+        byte[] segmentKey = CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + metadata.VaultId);
+        return new VaultNodeStore(vaultPath, segmentKey, metadata.VaultId, metadata.StateDigests, IsStateManifestEnabled(metadata), metadata.NodeCount);
+    }
+
+    // --- Freshness manifest (#2: rollback detection) ----------------------------------------
+    // A vault is manifest-protected once its metadata carries digests; legacy vaults (empty map)
+    // skip all freshness checking so they keep loading unchanged.
+
+    private static bool IsStateManifestEnabled(VaultMetadata metadata)
+    {
+        return metadata.StateDigests.Count > 0;
+    }
+
+    // AES-GCM with random 96-bit nonces stays safe up to ~2^32 encryptions per key. The state generation
+    // counter is a conservative proxy for how many times the vault-derived keys have been reused; warn
+    // (periodically) well before the bound so the user can re-key (rotate password) or start fresh.
+    private const long NonceBoundWarnThreshold = 1L << 30;
+
+    private static void WarnIfNearNonceBound(VaultMetadata metadata)
+    {
+        if (metadata.Generation >= NonceBoundWarnThreshold && metadata.Generation % NonceBoundWarnThreshold == 0)
+        {
+            VaultOutput.Write(
+                $"WARNING: this vault has reached {metadata.Generation} state generations. AES-GCM random nonces stay safe up to ~2^32 encryptions per key; " +
+                "rotate the vault password (re-keys all state) or start a fresh vault well before that bound.");
+        }
+    }
+
+    /// <summary>Merges the result of a state write into the MAC-protected freshness manifest: records
+    /// the new index/segment digests, drops deleted segments, and advances the generation counter.</summary>
+    private static void ApplyStateManifest(VaultMetadata metadata, string indexDigest, VaultNodeStore.SegmentSaveResult segments)
+    {
+        metadata.StateDigests["index"] = indexDigest;
+        foreach (KeyValuePair<string, string> written in segments.Written)
+        {
+            metadata.StateDigests[written.Key] = written.Value;
+        }
+
+        foreach (string removed in segments.Removed)
+        {
+            metadata.StateDigests.Remove(removed);
+        }
+
+        metadata.Generation++;
+    }
+
+    private static void VerifyIndexDigest(VaultMetadata metadata, EncryptedPacket indexPacket)
+    {
+        if (!IsStateManifestEnabled(metadata))
+        {
+            return;
+        }
+
+        if (!metadata.StateDigests.TryGetValue("index", out string? expected)
+            || !string.Equals(expected, CryptoService.PacketDigest(indexPacket), StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "Encrypted index does not match the freshness manifest (rolled back or tampered). Run 'verify --repair' if this followed a crash.");
+        }
     }
 
     private static string RebasePath(string sourcePath, string sourceRoot, string destinationRoot)
@@ -941,6 +753,14 @@ public sealed partial class VaultService
     /// </summary>
     private static int VerifyJournalIntegrity(IReadOnlyList<JournalEntry> journal, VaultIndex index, VaultMetadata metadata)
     {
+        bool chained = IsChainedJournal(metadata);
+        if (chained)
+        {
+            // Structural chain + anchor check first, so reordering/truncation is reported even before
+            // the (more expensive) per-entry signature verification.
+            ValidateJournalChain(journal, metadata);
+        }
+
         Dictionary<string, RSA> importedKeys = new(StringComparer.Ordinal);
         try
         {
@@ -959,7 +779,8 @@ public sealed partial class VaultService
                     importedKeys[publicPem] = rsa;
                 }
 
-                if (!CryptoService.VerifyOperation(rsa, entry.OperationJson, entry.SignatureBase64))
+                string signedMessage = chained ? BuildJournalSigningPayload(metadata.VaultId, entry) : entry.OperationJson;
+                if (!CryptoService.VerifyOperation(rsa, signedMessage, entry.SignatureBase64))
                 {
                     throw new InvalidDataException(
                         $"Vault journal integrity check failed: invalid signature on entry {entry.Id} ('{entry.Type}' {entry.Path}).");
@@ -1012,16 +833,102 @@ public sealed partial class VaultService
 
     private static void AddJournal(VaultContext ctx, string type, string path, object operation)
     {
-        string operationJson = JsonSerializer.Serialize(operation, JsonOptions.Compact);
-        string signatureBase = CryptoService.SignOperation(ctx.ActorKey, operationJson);
+        // Signing is deferred to the flush: a chained journal signs over the entry's sequence number
+        // and previous-hash, which are only known once the current chain head has been read.
         ctx.PendingJournal.Add(new JournalEntry
         {
             Type = type,
             Path = path,
             ActorId = ctx.ActorId,
-            OperationJson = operationJson,
-            SignatureBase64 = signatureBase
+            OperationJson = JsonSerializer.Serialize(operation, JsonOptions.Compact)
         });
+    }
+
+    // --- Journal hash chaining --------------------------------------------------------------
+    // A chained journal links every entry to its predecessor via PrevHash and anchors the chain
+    // head (count + hash) in the MAC-protected metadata. That makes truncation, reordering and
+    // duplication of the encrypted audit log detectable. Legacy journals (metadata.JournalCount is
+    // null) keep the original signatures-over-operationJson behavior.
+
+    private static bool IsChainedJournal(VaultMetadata metadata)
+    {
+        return metadata.JournalCount.HasValue;
+    }
+
+    private static string JournalGenesisHash(string vaultId)
+    {
+        return CryptoService.Sha256Base64(Encoding.UTF8.GetBytes("TheVault.JournalGenesis:v1:" + vaultId));
+    }
+
+    /// <summary>Canonical, signed representation of a chained entry. Binds the entry to its chain
+    /// position, predecessor, vault and actor so none of those can be altered without resigning.</summary>
+    private static string BuildJournalSigningPayload(string vaultId, JournalEntry entry)
+    {
+        return JsonSerializer.Serialize(new
+        {
+            v = vaultId,
+            seq = entry.Sequence,
+            prev = entry.PrevHash,
+            actor = entry.ActorId,
+            type = entry.Type,
+            path = entry.Path,
+            time = entry.TimeUtc,
+            op = entry.OperationJson
+        }, JsonOptions.Compact);
+    }
+
+    private static string ComputeJournalEntryHash(string vaultId, JournalEntry entry)
+    {
+        return CryptoService.Sha256Base64(Encoding.UTF8.GetBytes(BuildJournalSigningPayload(vaultId, entry)));
+    }
+
+    /// <summary>
+    /// Walks the chain for structural integrity (dense sequence numbers and matching PrevHash links)
+    /// and verifies it against the MAC-protected anchor: the prefix up to <c>JournalCount</c> must
+    /// hash to <c>JournalHeadHash</c>, and the log must not be shorter than the anchor (truncation).
+    /// Trailing entries beyond the anchor are tolerated so a crash between appending and persisting
+    /// the anchor self-heals on the next write. Returns the full chain head (count, hash).
+    /// </summary>
+    private static (long Count, string HeadHash) ValidateJournalChain(IReadOnlyList<JournalEntry> entries, VaultMetadata metadata)
+    {
+        string vaultId = metadata.VaultId;
+        string genesis = JournalGenesisHash(vaultId);
+        long anchorCount = metadata.JournalCount ?? 0;
+        string anchorHead = metadata.JournalHeadHash ?? genesis;
+
+        string runningHash = genesis;
+        string? headAtAnchor = anchorCount == 0 ? genesis : null;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            JournalEntry entry = entries[i];
+            if (entry.Sequence != i)
+            {
+                throw new InvalidDataException($"Vault journal chain is broken: entry at position {i} has sequence {entry.Sequence}.");
+            }
+
+            if (!string.Equals(entry.PrevHash, runningHash, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException($"Vault journal chain is broken at entry {entry.Sequence} (previous-hash mismatch; reordered or tampered).");
+            }
+
+            runningHash = ComputeJournalEntryHash(vaultId, entry);
+            if (i + 1 == anchorCount)
+            {
+                headAtAnchor = runningHash;
+            }
+        }
+
+        if (entries.Count < anchorCount)
+        {
+            throw new InvalidDataException($"Vault journal was truncated: {entries.Count} entries present but the anchor records {anchorCount}.");
+        }
+
+        if (!string.Equals(headAtAnchor, anchorHead, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Vault journal does not match its metadata anchor (truncated or tampered).");
+        }
+
+        return (entries.Count, runningHash);
     }
 
     private VaultContext LoadContext(CommandLine cli)
@@ -1033,8 +940,9 @@ public sealed partial class VaultService
         VaultMetadata metadata = LoadMetadata(vaultPath);
         byte[] vaultKey = CryptoService.DeriveKey(text, metadata.Kdf);
         VerifyMetadataMac(metadata, vaultKey);
+        VaultAnchorStore.VerifyNoRollback(path, vaultKey, metadata);
         VaultIndex vaultIndex = LoadIndex(vaultPath, metadata, vaultKey);
-        RSA rSA = CryptoService.LoadPrivateKey(path, password);
+        RSA rSA = CryptoService.LoadPrivateKey(path, password, cli.Flag("allow-unencrypted-key"));
         string text2 = CryptoService.ExportPublicPem(rSA);
         string text3 = CryptoService.Sha256Hex(text2);
         if (!vaultIndex.Users.ContainsKey(text3))
@@ -1046,11 +954,17 @@ public sealed partial class VaultService
                 PublicPem = text2
             };
         }
-        return new VaultContext(vaultPath, metadata, vaultIndex, rSA, text3, text, vaultKey);
+        VaultContext context = new VaultContext(vaultPath, metadata, vaultIndex, rSA, text3, vaultKey)
+        {
+            KeyPath = path
+        };
+        VaultAnchorStore.Record(path, vaultKey, metadata);
+        return context;
     }
 
     private static VaultMetadata LoadMetadata(string vaultPath)
     {
+        VaultRotationRecovery.RecoverIfNeeded(vaultPath);
         string text = Path.Combine(vaultPath, "vault.json");
         if (!File.Exists(text))
         {
@@ -1082,6 +996,8 @@ public sealed partial class VaultService
     /// <summary>Computes and stamps the metadata integrity MAC. Must run on every metadata write.</summary>
     private static void StampMetadataMac(VaultMetadata metadata, byte[] vaultKey)
     {
+        // Pack the confidential fields into the encrypted blob before they are authenticated by the MAC.
+        EncryptConfidentialMetadata(metadata, vaultKey);
         metadata.MetadataMacBase64 = null;
         byte[] canonical = JsonSerializer.SerializeToUtf8Bytes(metadata, JsonOptions.Pretty);
         byte[] macKey = DeriveMetadataMacKey(vaultKey, metadata.VaultId);
@@ -1122,6 +1038,87 @@ public sealed partial class VaultService
         {
             throw new InvalidDataException("Vault metadata integrity check failed (wrong password or tampered vault.json).");
         }
+
+        // MAC is valid: now reveal the confidential fields into the in-memory metadata.
+        DecryptConfidentialMetadata(metadata, vaultKey);
+    }
+
+    /// <summary>The confidential metadata fields carried inside <see cref="VaultMetadata.EncryptedMeta"/>.</summary>
+    private sealed class ConfidentialMetadata
+    {
+        public string CreatedUtc { get; set; } = string.Empty;
+        public string? Name { get; set; }
+        public string OwnerId { get; set; } = string.Empty;
+        public string OwnerPublicPem { get; set; } = string.Empty;
+        public bool ContentCompression { get; set; }
+        public long Generation { get; set; }
+        public Dictionary<string, string> StateDigests { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public long? JournalCount { get; set; }
+        public string? JournalHeadHash { get; set; }
+        public long? NodeCount { get; set; }
+    }
+
+    private static byte[] MetadataAad(string vaultId)
+    {
+        return Encoding.UTF8.GetBytes("TheVault.Meta:" + vaultId);
+    }
+
+    private static void EncryptConfidentialMetadata(VaultMetadata metadata, byte[] vaultKey)
+    {
+        ConfidentialMetadata dto = new ConfidentialMetadata
+        {
+            CreatedUtc = metadata.CreatedUtc,
+            Name = metadata.Name,
+            OwnerId = metadata.OwnerId,
+            OwnerPublicPem = metadata.OwnerPublicPem,
+            ContentCompression = metadata.ContentCompression,
+            Generation = metadata.Generation,
+            StateDigests = metadata.StateDigests,
+            JournalCount = metadata.JournalCount,
+            JournalHeadHash = metadata.JournalHeadHash,
+            NodeCount = metadata.NodeCount
+        };
+
+        byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(dto, JsonOptions.Compact);
+        try
+        {
+            metadata.EncryptedMeta = CryptoService.EncryptAesGcm(vaultKey, plaintext, MetadataAad(metadata.VaultId));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    private static void DecryptConfidentialMetadata(VaultMetadata metadata, byte[] vaultKey)
+    {
+        if (metadata.EncryptedMeta is null)
+        {
+            return;
+        }
+
+        byte[] plaintext = CryptoService.DecryptAesGcm(vaultKey, metadata.EncryptedMeta, MetadataAad(metadata.VaultId));
+        ConfidentialMetadata dto;
+        try
+        {
+            dto = JsonSerializer.Deserialize<ConfidentialMetadata>(plaintext, JsonOptions.Compact)
+                ?? throw new InvalidDataException("Invalid encrypted metadata.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+
+        metadata.CreatedUtc = dto.CreatedUtc;
+        metadata.Name = dto.Name;
+        metadata.OwnerId = dto.OwnerId;
+        metadata.OwnerPublicPem = dto.OwnerPublicPem;
+        metadata.ContentCompression = dto.ContentCompression;
+        metadata.Generation = dto.Generation;
+        metadata.StateDigests = dto.StateDigests ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        metadata.JournalCount = dto.JournalCount;
+        metadata.JournalHeadHash = dto.JournalHeadHash;
+        metadata.NodeCount = dto.NodeCount;
     }
 
     private static void SaveMetadata(string vaultPath, VaultMetadata metadata, byte[] vaultKey)
@@ -1139,26 +1136,12 @@ public sealed partial class VaultService
             throw new FileNotFoundException("Encrypted index not found.", text);
         }
         EncryptedPacket packet = JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted index packet.");
+        VerifyIndexDigest(metadata, packet);
         byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
         VaultIndex? obj = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptAesGcm(vaultKey, packet, bytes), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
-        obj.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata.VaultId);
+        obj.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata);
         obj.Users = new Dictionary<string, UserEntry>(obj.Users, StringComparer.OrdinalIgnoreCase);
         return obj;
-    }
-
-    private static void SaveIndex(VaultContext ctx)
-    {
-        SaveIndex(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultKey);
-        FlushJournalAsync(ctx, CancellationToken.None).GetAwaiter().GetResult();
-    }
-
-    private static void SaveIndex(string vaultPath, VaultMetadata metadata, VaultIndex index, byte[] vaultKey)
-    {
-        byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
-        byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(index, JsonOptions.Pretty);
-        EncryptedPacket value = CryptoService.EncryptAesGcm(vaultKey, plaintext, bytes);
-        AtomicFile.WriteAllText(Path.Combine(vaultPath, metadata.IndexFile), JsonSerializer.Serialize(value, JsonOptions.Pretty), Encoding.UTF8);
-        index.Nodes.SaveDirtyAsync(CancellationToken.None).GetAwaiter().GetResult();
     }
 
     private static void SaveObject(string vaultPath, string objectName, EncryptedPacket packet)
@@ -1247,6 +1230,32 @@ public sealed partial class VaultService
         {
             _completedUnits = Math.Min(_completedUnits + 1, TotalUnits);
             ReportProgress(_options, status, currentItem, _completedUnits, TotalUnits, UnitName);
+        }
+    }
+
+    private static string? NormalizeOptionalName(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    /// <summary>Applies optional Argon2 hardening overrides (<c>--argon-memory</c> KiB,
+    /// <c>--argon-iterations</c>, <c>--argon-parallelism</c>) onto a freshly created KDF. The values are
+    /// persisted in the vault metadata, so opening stays reproducible and portable.</summary>
+    private static void ApplyKdfOverrides(KdfInfo kdf, CommandLine cli)
+    {
+        if (int.TryParse(cli.Get("argon-memory"), out int memoryKiB) && memoryKiB >= 8)
+        {
+            kdf.MemoryKiB = memoryKiB;
+        }
+
+        if (int.TryParse(cli.Get("argon-iterations"), out int iterations) && iterations >= 1)
+        {
+            kdf.Iterations = iterations;
+        }
+
+        if (int.TryParse(cli.Get("argon-parallelism"), out int parallelism) && parallelism >= 1)
+        {
+            kdf.Parallelism = parallelism;
         }
     }
 

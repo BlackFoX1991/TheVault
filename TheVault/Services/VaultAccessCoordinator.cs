@@ -32,6 +32,12 @@ internal static class VaultAccessCoordinator
     {
         private const int FileLockRetryDelayMs = 50;
 
+        // A sharing violation (IOException) is expected while another process holds the vault and is
+        // retried indefinitely. UnauthorizedAccessException, by contrast, is usually a permanent
+        // condition (filesystem ACLs, a read-only volume); bound the retries so a genuine permission
+        // error surfaces as a failure instead of an infinite spin (~5s at the configured delay).
+        private const int MaxUnauthorizedRetries = 100;
+
         private readonly SemaphoreSlim _entryGate = new(1, 1);
         private readonly SemaphoreSlim _resourceGate = new(1, 1);
         private readonly object _syncRoot = new();
@@ -147,6 +153,7 @@ internal static class VaultAccessCoordinator
                 Directory.CreateDirectory(directory);
             }
 
+            int unauthorizedRetries = 0;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -160,8 +167,10 @@ internal static class VaultAccessCoordinator
                     // Held by another process; back off and retry.
                     await Task.Delay(FileLockRetryDelayMs, cancellationToken);
                 }
-                catch (UnauthorizedAccessException)
+                catch (UnauthorizedAccessException) when (unauthorizedRetries++ < MaxUnauthorizedRetries)
                 {
+                    // Possibly a transient sharing/AV race; retry a bounded number of times. Once the
+                    // budget is exhausted the exception propagates instead of spinning forever.
                     await Task.Delay(FileLockRetryDelayMs, cancellationToken);
                 }
             }

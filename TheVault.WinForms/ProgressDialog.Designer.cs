@@ -220,7 +220,9 @@ partial class ProgressDialog
         // 
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(480, 192);
+        // Sized with headroom so the four detail rows (Status/Current item/Elapsed/Remaining) all fit;
+        // the previous 192px client clipped the bottom rows (the content needs ~266px including padding).
+        ClientSize = new Size(480, 280);
         ControlBox = false;
         Controls.Add(rootTableLayoutPanel);
         DoubleBuffered = true;

@@ -12,7 +12,9 @@ public sealed class VaultContext : IDisposable
 
     public string ActorId { get; }
 
-    public string VaultPassword { get; }
+    /// <summary>Full path to the actor's private key file. Used to locate the portable anti-rollback
+    /// anchor that travels next to the key. Empty when not applicable.</summary>
+    public string KeyPath { get; set; } = string.Empty;
 
     /// <summary>The master key derived once from the vault password; reused for index
     /// encryption and (via HKDF) the metadata MAC so the expensive KDF runs only once.</summary>
@@ -22,14 +24,13 @@ public sealed class VaultContext : IDisposable
     /// journal log after the index has been persisted.</summary>
     public List<JournalEntry> PendingJournal { get; } = new List<JournalEntry>();
 
-    public VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, RSA actorKey, string actorId, string vaultPassword, byte[] vaultKey)
+    public VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, RSA actorKey, string actorId, byte[] vaultKey)
     {
         VaultPath = vaultPath;
         Metadata = metadata;
         Index = index;
         ActorKey = actorKey;
         ActorId = actorId;
-        VaultPassword = vaultPassword;
         VaultKey = vaultKey;
     }
 

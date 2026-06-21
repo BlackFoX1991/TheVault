@@ -8,6 +8,29 @@ namespace TheVault.Cli;
 /// </summary>
 internal static class ConsoleSecrets
 {
+    /// <summary>
+    /// Prompts for a NEW secret twice (entry + confirmation) without echoing. Returns the secret only
+    /// when both entries match; otherwise reports the mismatch and returns <c>null</c> so the caller can
+    /// fall back to the explicit option. Returns <c>null</c> under redirected input (scripted use).
+    /// </summary>
+    public static string? PromptHiddenConfirmed(string prompt, string confirmPrompt)
+    {
+        string? first = PromptHidden(prompt);
+        if (string.IsNullOrEmpty(first))
+        {
+            return null;
+        }
+
+        string? second = PromptHidden(confirmPrompt);
+        if (!string.Equals(first, second, StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine("Passwords did not match.");
+            return null;
+        }
+
+        return first;
+    }
+
     public static string? PromptHidden(string prompt)
     {
         if (Console.IsInputRedirected)

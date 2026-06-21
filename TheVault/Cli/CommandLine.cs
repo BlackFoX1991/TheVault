@@ -1,6 +1,4 @@
-﻿// TheVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
-// TheVault.CommandLine
-namespace TheVault.Cli;
+﻿namespace TheVault.Cli;
 
 public sealed class CommandLine
 {
@@ -94,5 +92,29 @@ public sealed class CommandLine
     public bool Has(string key)
     {
         return Options.ContainsKey(key);
+    }
+
+    /// <summary>
+    /// Evaluates a boolean flag. Unlike <see cref="Has"/> (which only checks presence), an explicit
+    /// falsey value is honoured, so <c>--force false</c> / <c>--compress 0</c> / <c>--repair off</c> do
+    /// NOT enable the flag. A bare <c>--flag</c> (no value) counts as true.
+    /// </summary>
+    public bool Flag(string key)
+    {
+        if (!Options.TryGetValue(key, out string? value))
+        {
+            return false;
+        }
+
+        string normalized = (value ?? string.Empty).Trim();
+        if (normalized.Length == 0)
+        {
+            return true;
+        }
+
+        return !(string.Equals(normalized, "false", StringComparison.OrdinalIgnoreCase)
+            || normalized == "0"
+            || string.Equals(normalized, "no", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "off", StringComparison.OrdinalIgnoreCase));
     }
 }

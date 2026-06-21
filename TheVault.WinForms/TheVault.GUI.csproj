@@ -31,7 +31,6 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>the_vault_multisize.ico</ApplicationIcon>
-    <Platforms>x64</Platforms>
   </PropertyGroup>
 
 </Project>

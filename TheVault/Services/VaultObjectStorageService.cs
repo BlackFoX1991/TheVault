@@ -8,7 +8,14 @@ internal static class VaultObjectStorageService
 
     private const int ChunkPlaintextBytes = 4 * 1024 * 1024;
     private const int MinimumCompressionBytes = 8 * 1024;
-    private const byte FormatVersion = 1;
+
+    // v1 bound each chunk's AAD to (bindingId, chunkIndex) only, which leaves the (plaintext) chunk
+    // count in the header unauthenticated - an attacker with file access could drop trailing chunks
+    // and silently truncate the decrypted file. v2 additionally binds the total chunk count into the
+    // AAD, so removing a chunk makes the remaining chunks fail authentication. v1 objects stay
+    // readable.
+    private const byte LegacyFormatVersion = 1;
+    private const byte CurrentFormatVersion = 2;
     private const byte CompressionNone = 0;
     private const byte CompressionLzma2 = 1;
     private const int CompressionLevel = 4;
@@ -71,7 +78,7 @@ internal static class VaultObjectStorageService
                 }
 
                 byte[] plaintextChunk = buffer.AsSpan(0, bytesRead).ToArray();
-                StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, fileKey, compress);
+                StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, chunkCount, fileKey, compress);
                 await WriteChunkAsync(destinationStream, chunk, cancellationToken);
                 processedBytes += bytesRead;
                 reportProgress?.Invoke(processedBytes, totalBytes);
@@ -106,7 +113,7 @@ internal static class VaultObjectStorageService
                 int offset = chunkIndex * ChunkPlaintextBytes;
                 int count = Math.Min(ChunkPlaintextBytes, content.Length - offset);
                 byte[] plaintextChunk = content.AsSpan(offset, count).ToArray();
-                StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, fileKey, compress);
+                StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, chunkCount, fileKey, compress);
                 await WriteChunkAsync(destinationStream, chunk, cancellationToken);
                 processedBytes += count;
                 reportProgress?.Invoke(processedBytes, content.LongLength);
@@ -170,14 +177,14 @@ internal static class VaultObjectStorageService
         for (int chunkIndex = 0; chunkIndex < header.ChunkCount; chunkIndex++)
         {
             StoredChunk chunk = await ReadChunkAsync(sourceStream, cancellationToken);
-            byte[] plaintextChunk = DecryptChunk(chunk, bindingId, chunkIndex, fileKey);
+            byte[] plaintextChunk = DecryptChunk(chunk, bindingId, chunkIndex, header.ChunkCount, header.FormatVersion, fileKey);
             await destinationStream.WriteAsync(plaintextChunk, cancellationToken);
             writtenBytes += plaintextChunk.LongLength;
             reportProgress?.Invoke(writtenBytes, header.UncompressedSize);
         }
     }
 
-    private static StoredChunk CreateStoredChunk(byte[] plaintextChunk, string virtualPath, string bindingId, int chunkIndex, byte[] fileKey, bool compress)
+    private static StoredChunk CreateStoredChunk(byte[] plaintextChunk, string virtualPath, string bindingId, int chunkIndex, int chunkCount, byte[] fileKey, bool compress)
     {
         byte compressionAlgorithm = CompressionNone;
         byte[] payload = plaintextChunk;
@@ -198,14 +205,14 @@ internal static class VaultObjectStorageService
             }
         }
 
-        byte[] aad = BuildChunkAad(bindingId, chunkIndex);
+        byte[] aad = BuildChunkAad(bindingId, chunkIndex, chunkCount, CurrentFormatVersion);
         CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptAesGcmRaw(fileKey, payload, aad);
         return new StoredChunk(compressionAlgorithm, plaintextChunk.Length, encrypted.Nonce, encrypted.Tag, encrypted.Ciphertext);
     }
 
-    private static byte[] DecryptChunk(StoredChunk chunk, string bindingId, int chunkIndex, byte[] fileKey)
+    private static byte[] DecryptChunk(StoredChunk chunk, string bindingId, int chunkIndex, int chunkCount, byte formatVersion, byte[] fileKey)
     {
-        byte[] aad = BuildChunkAad(bindingId, chunkIndex);
+        byte[] aad = BuildChunkAad(bindingId, chunkIndex, chunkCount, formatVersion);
         byte[] payload = CryptoService.DecryptAesGcmRaw(fileKey, chunk.Nonce, chunk.Ciphertext, chunk.Tag, aad);
         if (chunk.CompressionAlgorithm == CompressionNone)
         {
@@ -247,7 +254,7 @@ internal static class VaultObjectStorageService
     private static async Task WriteHeaderAsync(Stream stream, long uncompressedSize, int chunkCount, CancellationToken cancellationToken)
     {
         await stream.WriteAsync(Magic, cancellationToken);
-        await stream.WriteAsync(new[] { FormatVersion, (byte)0, (byte)0, (byte)0 }, cancellationToken);
+        await stream.WriteAsync(new[] { CurrentFormatVersion, (byte)0, (byte)0, (byte)0 }, cancellationToken);
         await WriteInt32Async(stream, chunkCount, cancellationToken);
         await WriteInt64Async(stream, uncompressedSize, cancellationToken);
     }
@@ -261,14 +268,25 @@ internal static class VaultObjectStorageService
         }
 
         byte[] preamble = await ReadExactAsync(stream, 4, cancellationToken);
-        if (preamble[0] != FormatVersion)
+        byte formatVersion = preamble[0];
+        if (formatVersion is not (LegacyFormatVersion or CurrentFormatVersion))
         {
-            throw new InvalidDataException($"Unsupported object file version: {preamble[0]}");
+            throw new InvalidDataException($"Unsupported object file version: {formatVersion}");
         }
 
         int chunkCount = await ReadInt32Async(stream, cancellationToken);
         long uncompressedSize = await ReadInt64Async(stream, cancellationToken);
-        return new StoredObjectHeader(uncompressedSize, chunkCount);
+
+        // The chunk count is derived solely from the (plaintext) size, independent of compression, so
+        // the two header fields must agree. Rejecting an inconsistent header bounds the allocation in
+        // ReadObjectBytesAsync and turns a tampered/corrupt header into a clear error rather than a
+        // truncated read or an oversized buffer.
+        if (uncompressedSize < 0 || chunkCount < 0 || chunkCount != ComputeChunkCount(uncompressedSize))
+        {
+            throw new InvalidDataException("Object header is inconsistent (size/chunk-count mismatch).");
+        }
+
+        return new StoredObjectHeader(uncompressedSize, chunkCount, formatVersion);
     }
 
     private static async Task WriteChunkAsync(Stream stream, StoredChunk chunk, CancellationToken cancellationToken)
@@ -290,15 +308,48 @@ internal static class VaultObjectStorageService
         int nonceLength = await ReadInt32Async(stream, cancellationToken);
         int tagLength = await ReadInt32Async(stream, cancellationToken);
         int ciphertextLength = await ReadInt32Async(stream, cancellationToken);
+
+        // Validate the length fields BEFORE allocating: they come straight off disk and a tampered or
+        // corrupt object could otherwise drive a huge (or negative) allocation. The nonce/tag sizes are
+        // fixed by AES-GCM; an AEAD ciphertext is the same length as its plaintext payload, which never
+        // exceeds one plaintext chunk (compression only stores a payload when it is strictly smaller).
+        ValidateChunkLengths(uncompressedLength, nonceLength, tagLength, ciphertextLength);
+
         byte[] nonce = await ReadExactAsync(stream, nonceLength, cancellationToken);
         byte[] tag = await ReadExactAsync(stream, tagLength, cancellationToken);
         byte[] ciphertext = await ReadExactAsync(stream, ciphertextLength, cancellationToken);
         return new StoredChunk(compressionAlgorithm[0], uncompressedLength, nonce, tag, ciphertext);
     }
 
-    private static byte[] BuildChunkAad(string bindingId, int chunkIndex)
+    private static void ValidateChunkLengths(int uncompressedLength, int nonceLength, int tagLength, int ciphertextLength)
     {
-        return Encoding.UTF8.GetBytes($"TheVault.Object:{bindingId}:{chunkIndex}");
+        if (nonceLength != CryptoService.NonceBytes)
+        {
+            throw new InvalidDataException($"Object chunk has an invalid nonce length ({nonceLength}).");
+        }
+
+        if (tagLength != CryptoService.TagBytes)
+        {
+            throw new InvalidDataException($"Object chunk has an invalid tag length ({tagLength}).");
+        }
+
+        if (uncompressedLength is < 0 or > ChunkPlaintextBytes)
+        {
+            throw new InvalidDataException($"Object chunk has an out-of-range plaintext length ({uncompressedLength}).");
+        }
+
+        if (ciphertextLength is < 0 or > ChunkPlaintextBytes)
+        {
+            throw new InvalidDataException($"Object chunk has an out-of-range ciphertext length ({ciphertextLength}).");
+        }
+    }
+
+    private static byte[] BuildChunkAad(string bindingId, int chunkIndex, int chunkCount, byte formatVersion)
+    {
+        // v1 must keep its original, count-free AAD so existing objects stay decryptable.
+        return formatVersion <= LegacyFormatVersion
+            ? Encoding.UTF8.GetBytes($"TheVault.Object:{bindingId}:{chunkIndex}")
+            : Encoding.UTF8.GetBytes($"TheVault.Object:v2:{bindingId}:{chunkIndex}/{chunkCount}");
     }
 
     private static int ComputeChunkCount(long contentLength)
@@ -369,7 +420,7 @@ internal static class VaultObjectStorageService
         return BitConverter.ToInt64(buffer, 0);
     }
 
-    private readonly record struct StoredObjectHeader(long UncompressedSize, int ChunkCount);
+    private readonly record struct StoredObjectHeader(long UncompressedSize, int ChunkCount, byte FormatVersion);
 
     private readonly record struct StoredChunk(byte CompressionAlgorithm, int UncompressedLength, byte[] Nonce, byte[] Tag, byte[] Ciphertext);
 }

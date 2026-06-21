@@ -5,9 +5,14 @@ partial class MainForm
     private IContainer components = null!;
     private MenuStrip mainMenuStrip = null!;
     private ToolStripMenuItem sessionToolStripMenuItem = null!;
+    private ToolStripMenuItem newVaultToolStripMenuItem = null!;
     private ToolStripMenuItem connectToolStripMenuItem = null!;
     private ToolStripMenuItem sessionInfoToolStripMenuItem = null!;
     private ToolStripMenuItem usersToolStripMenuItem = null!;
+    private ToolStripMenuItem verifyIntegrityToolStripMenuItem = null!;
+    private ToolStripMenuItem recentVaultsToolStripMenuItem = null!;
+    private ToolStripMenuItem vaultSettingsToolStripMenuItem = null!;
+    private ToolStripMenuItem appSettingsToolStripMenuItem = null!;
     private ToolStripSeparator sessionMenuToolStripSeparator = null!;
     private ToolStripMenuItem keyToolsToolStripMenuItem = null!;
     private ToolStripMenuItem generateKeyToolStripMenuItem = null!;
@@ -33,6 +38,7 @@ partial class MainForm
     private ToolStripSeparator vaultMenuToolStripSeparator3 = null!;
     private ToolStripMenuItem propertiesToolStripMenuItem = null!;
     private ToolStrip mainToolStrip = null!;
+    private ToolStripButton newVaultToolStripButton = null!;
     private ToolStripButton connectToolStripButton = null!;
     private ToolStripButton refreshToolStripButton = null!;
     private ToolStripButton upToolStripButton = null!;
@@ -52,6 +58,11 @@ partial class MainForm
     private ColumnHeader sizeColumnHeader = null!;
     private ColumnHeader modifiedColumnHeader = null!;
     private ColumnHeader accessColumnHeader = null!;
+    private ToolStrip breadcrumbToolStrip = null!;
+    private ToolStripSeparator mainToolStripSeparator3 = null!;
+    private ToolStripLabel filterToolStripLabel = null!;
+    private ToolStripTextBox filterToolStripTextBox = null!;
+    private ToolStripButton searchVaultToolStripButton = null!;
     private StatusStrip statusStrip = null!;
     private ToolStripStatusLabel pathToolStripStatusLabel = null!;
     private ToolStripStatusLabel itemsToolStripStatusLabel = null!;
@@ -101,9 +112,14 @@ partial class MainForm
         ComponentResourceManager resources = new ComponentResourceManager(typeof(MainForm));
         mainMenuStrip = new MenuStrip();
         sessionToolStripMenuItem = new ToolStripMenuItem();
+        newVaultToolStripMenuItem = new ToolStripMenuItem();
         connectToolStripMenuItem = new ToolStripMenuItem();
         sessionInfoToolStripMenuItem = new ToolStripMenuItem();
         usersToolStripMenuItem = new ToolStripMenuItem();
+        verifyIntegrityToolStripMenuItem = new ToolStripMenuItem();
+        recentVaultsToolStripMenuItem = new ToolStripMenuItem();
+        vaultSettingsToolStripMenuItem = new ToolStripMenuItem();
+        appSettingsToolStripMenuItem = new ToolStripMenuItem();
         sessionMenuToolStripSeparator = new ToolStripSeparator();
         keyToolsToolStripMenuItem = new ToolStripMenuItem();
         generateKeyToolStripMenuItem = new ToolStripMenuItem();
@@ -141,6 +157,7 @@ partial class MainForm
         openToolStripButton = new ToolStripButton();
         exportToolStripButton = new ToolStripButton();
         propertiesToolStripButton = new ToolStripButton();
+        newVaultToolStripButton = new ToolStripButton();
         browserSplitContainer = new SplitContainer();
         splitContainer1 = new SplitContainer();
         folderTreeView = new TreeView();
@@ -186,8 +203,14 @@ partial class MainForm
         statusStrip = new StatusStrip();
         pathToolStripStatusLabel = new ToolStripStatusLabel();
         itemsToolStripStatusLabel = new ToolStripStatusLabel();
+        breadcrumbToolStrip = new ToolStrip();
+        mainToolStripSeparator3 = new ToolStripSeparator();
+        filterToolStripLabel = new ToolStripLabel();
+        filterToolStripTextBox = new ToolStripTextBox();
+        searchVaultToolStripButton = new ToolStripButton();
         mainMenuStrip.SuspendLayout();
         mainToolStrip.SuspendLayout();
+        breadcrumbToolStrip.SuspendLayout();
         ((ISupportInitialize)browserSplitContainer).BeginInit();
         browserSplitContainer.Panel1.SuspendLayout();
         browserSplitContainer.Panel2.SuspendLayout();
@@ -213,18 +236,26 @@ partial class MainForm
         // 
         // sessionToolStripMenuItem
         // 
-        sessionToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { connectToolStripMenuItem, sessionInfoToolStripMenuItem, usersToolStripMenuItem, sessionMenuToolStripSeparator, keyToolsToolStripMenuItem, exitToolStripMenuItem });
+        sessionToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { newVaultToolStripMenuItem, connectToolStripMenuItem, recentVaultsToolStripMenuItem, sessionInfoToolStripMenuItem, usersToolStripMenuItem, verifyIntegrityToolStripMenuItem, vaultSettingsToolStripMenuItem, appSettingsToolStripMenuItem, sessionMenuToolStripSeparator, keyToolsToolStripMenuItem, exitToolStripMenuItem });
         sessionToolStripMenuItem.Name = "sessionToolStripMenuItem";
         sessionToolStripMenuItem.Size = new Size(58, 20);
         sessionToolStripMenuItem.Text = "Session";
-        // 
+        //
+        // newVaultToolStripMenuItem
+        //
+        newVaultToolStripMenuItem.Name = "newVaultToolStripMenuItem";
+        newVaultToolStripMenuItem.ShortcutKeys = Keys.Control | Keys.N;
+        newVaultToolStripMenuItem.Size = new Size(185, 22);
+        newVaultToolStripMenuItem.Text = "New Vault...";
+        newVaultToolStripMenuItem.Click += NewVaultToolStripMenuItem_Click;
+        //
         // connectToolStripMenuItem
-        // 
+        //
         connectToolStripMenuItem.Image = (Image)resources.GetObject("connectToolStripMenuItem.Image");
         connectToolStripMenuItem.Name = "connectToolStripMenuItem";
-        connectToolStripMenuItem.ShortcutKeys = Keys.Control | Keys.L;
+        connectToolStripMenuItem.ShortcutKeys = Keys.Control | Keys.O;
         connectToolStripMenuItem.Size = new Size(185, 22);
-        connectToolStripMenuItem.Text = "Connect...";
+        connectToolStripMenuItem.Text = "Open Vault...";
         connectToolStripMenuItem.Click += ConnectToolStripMenuItem_Click;
         // 
         // sessionInfoToolStripMenuItem
@@ -243,7 +274,35 @@ partial class MainForm
         usersToolStripMenuItem.Size = new Size(185, 22);
         usersToolStripMenuItem.Text = "Known Users...";
         usersToolStripMenuItem.Click += UsersToolStripMenuItem_Click;
-        // 
+        //
+        // verifyIntegrityToolStripMenuItem
+        //
+        verifyIntegrityToolStripMenuItem.Name = "verifyIntegrityToolStripMenuItem";
+        verifyIntegrityToolStripMenuItem.Size = new Size(185, 22);
+        verifyIntegrityToolStripMenuItem.Text = "Verify Integrity...";
+        verifyIntegrityToolStripMenuItem.Click += VerifyIntegrityToolStripMenuItem_Click;
+        //
+        // recentVaultsToolStripMenuItem
+        //
+        recentVaultsToolStripMenuItem.Name = "recentVaultsToolStripMenuItem";
+        recentVaultsToolStripMenuItem.Size = new Size(185, 22);
+        recentVaultsToolStripMenuItem.Text = "Recent Vaults";
+        recentVaultsToolStripMenuItem.DropDownOpening += RecentVaultsToolStripMenuItem_DropDownOpening;
+        //
+        // vaultSettingsToolStripMenuItem
+        //
+        vaultSettingsToolStripMenuItem.Name = "vaultSettingsToolStripMenuItem";
+        vaultSettingsToolStripMenuItem.Size = new Size(185, 22);
+        vaultSettingsToolStripMenuItem.Text = "Vault Settings...";
+        vaultSettingsToolStripMenuItem.Click += VaultSettingsToolStripMenuItem_Click;
+        //
+        // appSettingsToolStripMenuItem
+        //
+        appSettingsToolStripMenuItem.Name = "appSettingsToolStripMenuItem";
+        appSettingsToolStripMenuItem.Size = new Size(185, 22);
+        appSettingsToolStripMenuItem.Text = "Application Settings...";
+        appSettingsToolStripMenuItem.Click += AppSettingsToolStripMenuItem_Click;
+        //
         // sessionMenuToolStripSeparator
         // 
         sessionMenuToolStripSeparator.Name = "sessionMenuToolStripSeparator";
@@ -437,21 +496,61 @@ partial class MainForm
         // 
         mainToolStrip.AutoSize = false;
         mainToolStrip.GripStyle = ToolStripGripStyle.Hidden;
-        mainToolStrip.Items.AddRange(new ToolStripItem[] { connectToolStripButton, refreshToolStripButton, upToolStripButton, mainToolStripSeparator1, newFolderToolStripButton, importFileToolStripButton, importFolderToolStripButton, mainToolStripSeparator2, openToolStripButton, exportToolStripButton, propertiesToolStripButton });
+        mainToolStrip.Items.AddRange(new ToolStripItem[] { newVaultToolStripButton, connectToolStripButton, refreshToolStripButton, upToolStripButton, mainToolStripSeparator1, newFolderToolStripButton, importFileToolStripButton, importFolderToolStripButton, mainToolStripSeparator2, openToolStripButton, exportToolStripButton, propertiesToolStripButton, mainToolStripSeparator3, filterToolStripLabel, filterToolStripTextBox, searchVaultToolStripButton });
         mainToolStrip.Location = new Point(0, 24);
         mainToolStrip.Name = "mainToolStrip";
         mainToolStrip.Padding = new Padding(8, 4, 8, 4);
         mainToolStrip.Size = new Size(1184, 77);
         mainToolStrip.TabIndex = 1;
-        // 
+        //
+        // mainToolStripSeparator3
+        //
+        mainToolStripSeparator3.Name = "mainToolStripSeparator3";
+        //
+        // filterToolStripLabel
+        //
+        filterToolStripLabel.Name = "filterToolStripLabel";
+        filterToolStripLabel.Text = "Filter:";
+        //
+        // filterToolStripTextBox
+        //
+        filterToolStripTextBox.Name = "filterToolStripTextBox";
+        filterToolStripTextBox.Size = new Size(180, 25);
+        filterToolStripTextBox.ToolTipText = "Filter the current folder by name";
+        filterToolStripTextBox.TextChanged += FilterToolStripTextBox_TextChanged;
+        //
+        // searchVaultToolStripButton
+        //
+        searchVaultToolStripButton.Name = "searchVaultToolStripButton";
+        searchVaultToolStripButton.Text = "Search vault";
+        searchVaultToolStripButton.ToolTipText = "Search the whole vault from the current folder for the filter text";
+        searchVaultToolStripButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
+        searchVaultToolStripButton.Click += SearchVaultToolStripButton_Click;
+        //
+        // breadcrumbToolStrip
+        //
+        breadcrumbToolStrip.GripStyle = ToolStripGripStyle.Hidden;
+        breadcrumbToolStrip.Location = new Point(0, 101);
+        breadcrumbToolStrip.Name = "breadcrumbToolStrip";
+        breadcrumbToolStrip.Padding = new Padding(8, 2, 8, 2);
+        breadcrumbToolStrip.Size = new Size(1184, 25);
+        breadcrumbToolStrip.TabIndex = 3;
+        //
+        // newVaultToolStripButton
+        //
+        newVaultToolStripButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
+        newVaultToolStripButton.Name = "newVaultToolStripButton";
+        newVaultToolStripButton.Text = "New Vault";
+        newVaultToolStripButton.Click += NewVaultToolStripMenuItem_Click;
+        //
         // connectToolStripButton
-        // 
+        //
         connectToolStripButton.DisplayStyle = ToolStripItemDisplayStyle.Image;
         connectToolStripButton.Image = (Image)resources.GetObject("connectToolStripButton.Image");
         connectToolStripButton.ImageScaling = ToolStripItemImageScaling.None;
         connectToolStripButton.Name = "connectToolStripButton";
         connectToolStripButton.Size = new Size(44, 66);
-        connectToolStripButton.Text = "Connect";
+        connectToolStripButton.Text = "Open Vault";
         connectToolStripButton.Click += ConnectToolStripMenuItem_Click;
         // 
         // refreshToolStripButton
@@ -740,7 +839,7 @@ partial class MainForm
         entryListView.FullRowSelect = true;
         entryListView.GridLines = true;
         entryListView.Location = new Point(6, 12);
-        entryListView.MultiSelect = false;
+        entryListView.MultiSelect = true;
         entryListView.Name = "entryListView";
         entryListView.Size = new Size(852, 514);
         entryListView.TabIndex = 0;
@@ -926,6 +1025,7 @@ partial class MainForm
         ClientSize = new Size(1184, 661);
         Controls.Add(browserSplitContainer);
         Controls.Add(statusStrip);
+        Controls.Add(breadcrumbToolStrip);
         Controls.Add(mainToolStrip);
         Controls.Add(mainMenuStrip);
         DoubleBuffered = true;
@@ -939,6 +1039,8 @@ partial class MainForm
         mainMenuStrip.PerformLayout();
         mainToolStrip.ResumeLayout(false);
         mainToolStrip.PerformLayout();
+        breadcrumbToolStrip.ResumeLayout(false);
+        breadcrumbToolStrip.PerformLayout();
         browserSplitContainer.Panel1.ResumeLayout(false);
         browserSplitContainer.Panel2.ResumeLayout(false);
         ((ISupportInitialize)browserSplitContainer).EndInit();

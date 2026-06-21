@@ -46,4 +46,9 @@ public interface IVaultClient
     Task DeleteAsync(string vpath, VaultExecutionOptions? options = null);
     VaultNodeDetails Grant(string vpath, string userPublicKeyPath, string rights = "read", string? name = null);
     Task<VaultNodeDetails> GrantAsync(string vpath, string userPublicKeyPath, string rights = "read", string? name = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Verifies the vault's journal hash chain and freshness manifest. Returns the status
+    /// messages on success; throws when an integrity check fails.</summary>
+    IReadOnlyList<string> Verify();
+    Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken = default);
 }

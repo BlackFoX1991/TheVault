@@ -2,7 +2,7 @@
   "profiles": {
     "TheVault": {
       "commandName": "Project",
-      "commandLineArgs": "repl --path \"test\" --pass \"testuser\""
+      "commandLineArgs": "tui --path \"C:\\Users\\Artur\\Desktop\\mytest\" --pass 266540a00"
     }
   }
 }

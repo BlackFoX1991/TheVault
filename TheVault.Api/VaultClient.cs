@@ -252,6 +252,16 @@ public sealed class VaultClient : IVaultClient
         return GrantInternalAsync(vpath, userPublicKeyPath, rights, name, cancellationToken);
     }
 
+    public IReadOnlyList<string> Verify()
+    {
+        return ConsoleCapture.Capture(() => _service.Verify(BuildCli("verify")));
+    }
+
+    public Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken = default)
+    {
+        return ConsoleCapture.CaptureAsync(() => _service.VerifyAsync(BuildCli("verify"), cancellationToken));
+    }
+
     private CommandLine BuildCli(string command, params (string Key, string? Value)[] options)
     {
         return VaultCommandLineFactory.ForConnection(Connection, command, options);

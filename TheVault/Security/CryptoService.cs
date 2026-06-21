@@ -1,6 +1,4 @@
-﻿// TheVault, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null
-// TheVault.CommandLine
-using Konscious.Security.Cryptography;
+﻿using Konscious.Security.Cryptography;
 
 namespace TheVault.Security;
 
@@ -36,26 +34,34 @@ public static partial class CryptoService
 
         byte[] salt = Convert.FromBase64String(kdf.SaltBase64);
         byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
-
-        switch (kdf.Algorithm)
+        try
         {
-            case Argon2idAlgorithm:
-                using (Argon2id argon2 = new Argon2id(passwordBytes)
-                {
-                    Salt = salt,
-                    DegreeOfParallelism = Math.Max(1, kdf.Parallelism),
-                    MemorySize = Math.Max(8, kdf.MemoryKiB),
-                    Iterations = Math.Max(1, kdf.Iterations)
-                })
-                {
-                    return argon2.GetBytes(kdf.KeyBytes);
-                }
+            switch (kdf.Algorithm)
+            {
+                case Argon2idAlgorithm:
+                    using (Argon2id argon2 = new Argon2id(passwordBytes)
+                    {
+                        Salt = salt,
+                        DegreeOfParallelism = Math.Max(1, kdf.Parallelism),
+                        MemorySize = Math.Max(8, kdf.MemoryKiB),
+                        Iterations = Math.Max(1, kdf.Iterations)
+                    })
+                    {
+                        return argon2.GetBytes(kdf.KeyBytes);
+                    }
 
-            case Pbkdf2Algorithm:
-                return Rfc2898DeriveBytes.Pbkdf2(passwordBytes, salt, kdf.Iterations, HashAlgorithmName.SHA256, kdf.KeyBytes);
+                case Pbkdf2Algorithm:
+                    return Rfc2898DeriveBytes.Pbkdf2(passwordBytes, salt, kdf.Iterations, HashAlgorithmName.SHA256, kdf.KeyBytes);
 
-            default:
-                throw new InvalidDataException("Unsupported KDF algorithm: " + kdf.Algorithm);
+                default:
+                    throw new InvalidDataException("Unsupported KDF algorithm: " + kdf.Algorithm);
+            }
+        }
+        finally
+        {
+            // Wipe the UTF-8 password copy; the immutable string the caller passed cannot be cleared
+            // (a known .NET limitation), but this avoids leaving a second copy of the secret around.
+            CryptographicOperations.ZeroMemory(passwordBytes);
         }
     }
 
@@ -105,6 +111,14 @@ public static partial class CryptoService
             aad);
     }
 
+    /// <remarks>
+    /// Uses a fresh random 96-bit nonce per call. Under a single key this is safe up to roughly 2^32
+    /// encryptions (birthday bound on nonce collisions); beyond that nonce reuse becomes likely and
+    /// would break AES-GCM's guarantees. The long-lived keys here (vault key, segment key, journal
+    /// key) are well within that bound for realistic use. If a vault ever needs to sustain billions of
+    /// writes under one key, switch to a counter-based nonce or a larger-nonce AEAD (e.g.
+    /// XChaCha20-Poly1305) - that is a deliberate format change, not done here.
+    /// </remarks>
     public static EncryptedBuffer EncryptAesGcmRaw(byte[] key, byte[] plaintext, byte[]? aad = null)
     {
         if (key.Length != 32)
@@ -154,6 +168,21 @@ public static partial class CryptoService
         }
 
         return CryptographicOperations.FixedTimeEquals(left, right);
+    }
+
+    public static string Sha256Base64(byte[] data)
+    {
+        return Convert.ToBase64String(SHA256.HashData(data));
+    }
+
+    /// <summary>
+    /// Encoding-independent digest of an encrypted packet, computed from a canonical (compact)
+    /// serialization rather than the on-disk bytes. Used for the vault's freshness manifest so a
+    /// packet can be re-digested identically on save and on load regardless of file encoding.
+    /// </summary>
+    public static string PacketDigest(EncryptedPacket packet)
+    {
+        return Sha256Base64(JsonSerializer.SerializeToUtf8Bytes(packet, JsonOptions.Compact));
     }
 
     public static string Sha256Hex(string text)
@@ -213,7 +242,11 @@ public static partial class CryptoService
         AtomicFile.WriteAllText(GetPublicKeySidecarPath(path), text, Encoding.UTF8);
     }
 
-    public static RSA LoadPrivateKey(string path, string password)
+    /// <summary>Message shown when an unencrypted raw-PEM private key is rejected by default.</summary>
+    public const string RawKeyRejectedMessage =
+        "Refusing to load an unencrypted private key (raw PEM). Wrap it into an encrypted key container with 'protect-key', or pass --allow-unencrypted-key to override.";
+
+    public static RSA LoadPrivateKey(string path, string password, bool allowRawPem = false)
     {
         if (!File.Exists(path))
         {
@@ -222,6 +255,11 @@ public static partial class CryptoService
         string text = File.ReadAllText(path, Encoding.UTF8).Trim();
         if (text.StartsWith("-----BEGIN", StringComparison.Ordinal))
         {
+            if (!allowRawPem)
+            {
+                throw new InvalidDataException(RawKeyRejectedMessage);
+            }
+
             return ImportPrivatePem(text);
         }
         EncryptedKeyContainer encryptedKeyContainer = JsonSerializer.Deserialize<EncryptedKeyContainer>(text, JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid key container JSON.");

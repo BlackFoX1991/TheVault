@@ -95,6 +95,34 @@ internal static class VaultJournalStore
         return (await ReadAllAsync(vaultPath, journalKey, vaultId, strict: false, cancellationToken)).Count;
     }
 
+    /// <summary>
+    /// Re-encrypts the whole journal under a new key (used by vault-password rotation). The record
+    /// contents, signatures and hash-chain links are preserved verbatim - only the AES-GCM record
+    /// encryption changes - so the chain anchor in the metadata stays valid. The AAD is derived from
+    /// the (unchanged) vault id. No-op when there is no journal yet.
+    /// </summary>
+    public static async Task RewriteAsync(string vaultPath, byte[] oldJournalKey, byte[] newJournalKey, string vaultId, CancellationToken cancellationToken)
+    {
+        string logPath = GetLogPath(vaultPath);
+        if (!File.Exists(logPath))
+        {
+            return;
+        }
+
+        List<JournalEntry> entries = await ReadAllAsync(vaultPath, oldJournalKey, vaultId, strict: true, cancellationToken);
+        byte[] aad = BuildAad(vaultId);
+        StringBuilder builder = new StringBuilder();
+        foreach (JournalEntry entry in entries)
+        {
+            byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(entry, JsonOptions.Compact);
+            EncryptedPacket packet = CryptoService.EncryptAesGcm(newJournalKey, plaintext, aad);
+            builder.Append(JsonSerializer.Serialize(packet, JsonOptions.Compact));
+            builder.Append('\n');
+        }
+
+        await AtomicFile.WriteAllTextAsync(logPath, builder.ToString(), Encoding.UTF8, cancellationToken);
+    }
+
     private static bool IsLastNonEmptyLine(string[] lines, int index)
     {
         for (int j = index + 1; j < lines.Length; j++)

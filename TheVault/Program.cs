@@ -7,6 +7,13 @@ internal static class Program
         try
         {
             CommandLine commandLine = CommandLine.Parse(args);
+
+            if (commandLine.Command is "version" or "--version" or "-v" or "-V")
+            {
+                Console.WriteLine("TheVault " + VaultVersion.Display);
+                return;
+            }
+
             bool showHelp = commandLine.Command is null or "help" or "--help" or "-h";
 
             if (showHelp)
@@ -78,6 +85,18 @@ internal static class Program
                 case "public-key":
                     vaultService.ExportPublicKey(commandLine);
                     return;
+                case "set-name":
+                    vaultService.SetVaultName(commandLine);
+                    return;
+                case "change-password":
+                    vaultService.ChangeVaultPassword(commandLine);
+                    return;
+                case "change-key-password":
+                    vaultService.ChangeKeyPassword(commandLine);
+                    return;
+                case "reset-anchor":
+                    vaultService.ResetAnchor(commandLine);
+                    return;
                 default:
                     Console.Error.WriteLine("Unknown command: " + commandLine.Command);
                     Help.Print();
@@ -98,15 +117,30 @@ internal static class Program
     /// </summary>
     private static void EnsurePasswordProvided(CommandLine cli)
     {
-        if (cli.Has("pass") || cli.Has("key-pass") || Console.IsInputRedirected)
+        // Scripted/non-interactive use keeps relying on the explicit options (no prompts possible).
+        if (Console.IsInputRedirected)
         {
             return;
         }
 
-        string? password = ConsoleSecrets.PromptHidden("Vault password: ");
-        if (!string.IsNullOrEmpty(password))
+        if (!cli.Has("pass") && !cli.Has("key-pass"))
         {
-            cli.Options["pass"] = password;
+            string? password = ConsoleSecrets.PromptHidden("Vault password: ");
+            if (!string.IsNullOrEmpty(password))
+            {
+                cli.Options["pass"] = password;
+            }
+        }
+
+        // Rotation commands take a NEW secret. Prompt for it (hidden, with confirmation) so it does not
+        // have to be passed as a --new-pass argument that lands in the shell history / process list.
+        if (cli.Command is "change-password" or "change-key-password" && !cli.Has("new-pass"))
+        {
+            string? newPassword = ConsoleSecrets.PromptHiddenConfirmed("New password: ", "Confirm new password: ");
+            if (!string.IsNullOrEmpty(newPassword))
+            {
+                cli.Options["new-pass"] = newPassword;
+            }
         }
     }
 }

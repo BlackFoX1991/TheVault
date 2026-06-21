@@ -96,6 +96,8 @@ partial class ProtectKeyDialog
         formTableLayoutPanel.Controls.Add(outputTableLayoutPanel, 1, 1);
         formTableLayoutPanel.Controls.Add(passwordLabel, 0, 2);
         formTableLayoutPanel.Controls.Add(passwordTextBox, 1, 2);
+        formTableLayoutPanel.AutoSize = true;
+        formTableLayoutPanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         formTableLayoutPanel.Dock = DockStyle.Fill;
         formTableLayoutPanel.Location = new Point(0, 27);
         formTableLayoutPanel.Margin = new Padding(0, 0, 0, 16);
@@ -125,6 +127,8 @@ partial class ProtectKeyDialog
         sourceTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
         sourceTableLayoutPanel.Controls.Add(sourcePathTextBox, 0, 0);
         sourceTableLayoutPanel.Controls.Add(browseSourceButton, 1, 0);
+        sourceTableLayoutPanel.AutoSize = true;
+        sourceTableLayoutPanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         sourceTableLayoutPanel.Dock = DockStyle.Fill;
         sourceTableLayoutPanel.Location = new Point(120, 0);
         sourceTableLayoutPanel.Margin = new Padding(0, 0, 0, 8);
@@ -136,7 +140,7 @@ partial class ProtectKeyDialog
         // 
         // sourcePathTextBox
         // 
-        sourcePathTextBox.Dock = DockStyle.Fill;
+        sourcePathTextBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         sourcePathTextBox.Location = new Point(0, 0);
         sourcePathTextBox.Margin = new Padding(0, 0, 8, 0);
         sourcePathTextBox.Name = "sourcePathTextBox";
@@ -172,6 +176,8 @@ partial class ProtectKeyDialog
         outputTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F));
         outputTableLayoutPanel.Controls.Add(outputPathTextBox, 0, 0);
         outputTableLayoutPanel.Controls.Add(browseOutputButton, 1, 0);
+        outputTableLayoutPanel.AutoSize = true;
+        outputTableLayoutPanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         outputTableLayoutPanel.Dock = DockStyle.Fill;
         outputTableLayoutPanel.Location = new Point(120, 39);
         outputTableLayoutPanel.Margin = new Padding(0, 0, 0, 8);
@@ -183,7 +189,7 @@ partial class ProtectKeyDialog
         // 
         // outputPathTextBox
         // 
-        outputPathTextBox.Dock = DockStyle.Fill;
+        outputPathTextBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         outputPathTextBox.Location = new Point(0, 0);
         outputPathTextBox.Margin = new Padding(0, 0, 8, 0);
         outputPathTextBox.Name = "outputPathTextBox";

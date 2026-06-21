@@ -1,30 +1,108 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
+
 namespace TheVault.WinForms;
 
-public partial class MainForm : Form
+public partial class MainForm : Form, IMessageFilter
 {
     private readonly Dictionary<string, VaultDirectoryView> _directoryCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TreeNode> _treeNodesByPath = new(StringComparer.Ordinal);
     private readonly List<OpenedFileSession> _openedFileSessions = new();
     private readonly HashSet<string> _dragImportPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _temporaryWorkspaceRoot;
-    private VaultSessionContext _sessionContext;
+    private readonly IVaultToolkit _toolkit;
+    private VaultSessionContext? _sessionContext;
     private VaultDirectoryView? _currentDirectoryView;
     private string _rootPath = "/";
     private string _currentPath = "/";
     private string _rootNodeText = "Vault";
     private bool _initialized;
     private bool _suppressTreeSelection;
+    private bool _suppressFilter;
+    private System.Windows.Forms.Timer? _autoLockTimer;
+    private DateTime _lastActivityUtc = DateTime.UtcNow;
+    private bool _isLocked;
+    private bool _layoutRestored;
+    private bool _messageFilterAdded;
 
-    public MainForm(VaultSessionContext sessionContext)
+    public MainForm(IVaultToolkit toolkit)
     {
-        _sessionContext = sessionContext ?? throw new ArgumentNullException(nameof(sessionContext));
+        _toolkit = toolkit ?? throw new ArgumentNullException(nameof(toolkit));
         _temporaryWorkspaceRoot = Path.Combine(Path.GetTempPath(), "TheVault.GUI");
 
         InitializeComponent();
-        
+
         CleanupTemporaryWorkspace();
 
         this.aboutToolStripMenuItem.Click += AboutToolStripMenuItem_Click;
+    }
+
+    /// <summary>The open vault for the current session. Throws when no vault is open; callers reachable
+    /// only while a vault is open (the vault commands are disabled otherwise) use this freely.</summary>
+    private VaultSessionContext Session => _sessionContext ?? throw new InvalidOperationException("No vault is open.");
+
+    private void NewVaultToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        using NewVaultDialog dialog = new NewVaultDialog(_toolkit);
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SessionContext is not null)
+        {
+            SetSession(dialog.SessionContext);
+        }
+    }
+
+    /// <summary>Switches the main window to a freshly opened/created session: loads its structure and, on
+    /// success, arms auto-lock and the optional verify-on-open. A failed load reverts to the empty state
+    /// (the app stays open so the user can try another vault).</summary>
+    private void SetSession(VaultSessionContext context)
+    {
+        _sessionContext = context;
+        SetVaultUiEnabled(true);
+        if (!LoadVaultStructure(null, reuseSessionMetadata: true))
+        {
+            _sessionContext = null;
+            UpdateEmptyState();
+            return;
+        }
+
+        ConfigureAutoLock();
+        MaybeVerifyOnOpen();
+    }
+
+    /// <summary>Resets the window to the "no vault open" state: clears the browser and disables every
+    /// vault command, leaving only New/Open (and Recent) available.</summary>
+    private void UpdateEmptyState()
+    {
+        _currentDirectoryView = null;
+        _directoryCache.Clear();
+        _treeNodesByPath.Clear();
+        folderTreeView.Nodes.Clear();
+        entryListView.Items.Clear();
+        lvwSessionInfo.Items.Clear();
+        SetVaultUiEnabled(false);
+        Text = $"TheVault {TheVault.VaultVersion.Display} Explorer - no vault open (use New or Open)";
+    }
+
+    /// <summary>Enables or disables the commands that require an open vault. New, Open and Recent stay
+    /// available at all times.</summary>
+    private void SetVaultUiEnabled(bool enabled)
+    {
+        vaultToolStripMenuItem.Enabled = enabled;
+        sessionInfoToolStripMenuItem.Enabled = enabled;
+        usersToolStripMenuItem.Enabled = enabled;
+        verifyIntegrityToolStripMenuItem.Enabled = enabled;
+        vaultSettingsToolStripMenuItem.Enabled = enabled;
+        keyToolsToolStripMenuItem.Enabled = enabled;
+
+        refreshToolStripButton.Enabled = enabled;
+        upToolStripButton.Enabled = enabled;
+        newFolderToolStripButton.Enabled = enabled;
+        importFileToolStripButton.Enabled = enabled;
+        importFolderToolStripButton.Enabled = enabled;
+        openToolStripButton.Enabled = enabled;
+        exportToolStripButton.Enabled = enabled;
+        propertiesToolStripButton.Enabled = enabled;
+        searchVaultToolStripButton.Enabled = enabled;
+        filterToolStripTextBox.Enabled = enabled;
     }
 
     private void AboutToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -42,28 +120,22 @@ public partial class MainForm : Form
         }
 
         _initialized = true;
-        if (!LoadVaultStructure(null))
-        {
-            Close();
-        }
+        UpdateEmptyState();
     }
 
     private void ConnectToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        using StartupWizardForm wizardForm = new StartupWizardForm(_sessionContext.Toolkit, _sessionContext.Connection);
-        if (wizardForm.ShowDialog(this) != DialogResult.OK || wizardForm.SessionContext is null)
+        using OpenVaultDialog dialog = new OpenVaultDialog(_toolkit, _sessionContext?.Connection);
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SessionContext is not null)
         {
-            return;
+            SetSession(dialog.SessionContext);
         }
-
-        _sessionContext = wizardForm.SessionContext;
-        LoadVaultStructure(null);
     }
 
     private void SessionInfoToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        VaultOverview overview = _sessionContext.Overview;
-        VaultSessionInfo sessionInfo = _sessionContext.SessionInfo;
+        VaultOverview overview = Session.Overview;
+        VaultSessionInfo sessionInfo = Session.SessionInfo;
         string message =
             $"Vault folder: {overview.VaultPath}{Environment.NewLine}" +
             $"Current path: {_currentPath}{Environment.NewLine}" +
@@ -89,13 +161,106 @@ public partial class MainForm : Form
 
     private void UsersToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        if (!TryRunOperationAsync("Loading Users", "Loading users known to the vault...", () => _sessionContext.Client.GetUsersAsync(), out IReadOnlyList<VaultUserView> users))
+        if (!TryRunOperationAsync("Loading Users", "Loading users known to the vault...", () => Session.Client.GetUsersAsync(), out IReadOnlyList<VaultUserView> users))
         {
             return;
         }
 
         using UsersDialog dialog = new UsersDialog(users);
         dialog.ShowDialog(this);
+    }
+
+    private void VerifyIntegrityToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        try
+        {
+            IReadOnlyList<string> messages = ProgressDialog.Execute(
+                this,
+                "Verify Integrity",
+                "Checking the journal hash chain and freshness manifest...",
+                options => Session.Client.VerifyAsync(options.CancellationToken));
+            MessageBox.Show(this, string.Join(Environment.NewLine, messages), "Integrity Verified", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            OfferRepairAfterIntegrityFailure(ex.Message);
+        }
+    }
+
+    private void OfferRepairAfterIntegrityFailure(string error)
+    {
+        // A confirmed rollback (anti-rollback anchor) is re-trustable if the user restored an old copy
+        // on purpose; offer that path instead of a (here useless) manifest repair.
+        if (error.Contains("Rollback", StringComparison.OrdinalIgnoreCase))
+        {
+            OfferAnchorResetAfterRollback(error);
+            return;
+        }
+
+        // Only the freshness manifest can be rebuilt; journal-chain failures are genuine tamper/loss
+        // and are not repairable, so do not offer repair for those.
+        if (!error.Contains("freshness manifest", StringComparison.Ordinal))
+        {
+            MessageBox.Show(this, error, "Integrity Check Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        DialogResult choice = MessageBox.Show(
+            this,
+            $"Integrity check failed:{Environment.NewLine}{error}{Environment.NewLine}{Environment.NewLine}" +
+            "If this followed a crash (not tampering), the freshness manifest can be rebuilt from the current on-disk state. Repair now?",
+            "Integrity Check Failed",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+        if (choice != DialogResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<string> messages = ProgressDialog.Execute(
+                this,
+                "Repair Vault",
+                "Rebuilding the freshness manifest from the current vault state...",
+                options => _toolkit.RepairVaultAsync(Session.Connection, options.CancellationToken));
+            MessageBox.Show(this, string.Join(Environment.NewLine, messages), "Repair Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            LoadVaultStructure(_currentPath);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Repair Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void OfferAnchorResetAfterRollback(string error)
+    {
+        DialogResult choice = MessageBox.Show(
+            this,
+            $"Possible rollback detected:{Environment.NewLine}{error}{Environment.NewLine}{Environment.NewLine}" +
+            "The vault looks older than what the key last recorded. If you restored an older copy ON PURPOSE, you can re-trust the current state. " +
+            "Do NOT do this if tampering is possible. Re-trust now?",
+            "Possible Rollback Detected",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+        if (choice != DialogResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            ProgressDialog.Execute(
+                this,
+                "Reset Anchor",
+                "Re-trusting the current vault state...",
+                options => _toolkit.ResetRollbackAnchorAsync(Session.Connection, options.CancellationToken));
+            LoadVaultStructure(_currentPath);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Reset Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void GenerateKeyToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -106,7 +271,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (!TryRunOperationAsync("Generating Key", "Generating the encrypted key container...", () => _sessionContext.Toolkit.GenerateKeyAsync(dialog.Request), out KeyGenerationResult result))
+        if (!TryRunOperationAsync("Generating Key", "Generating the encrypted key container...", () => _toolkit.GenerateKeyAsync(dialog.Request), out KeyGenerationResult result))
         {
             return;
         }
@@ -129,7 +294,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (!TryRunOperationAsync("Protecting Key", "Creating the protected key container...", () => _sessionContext.Toolkit.ProtectKeyAsync(dialog.Request), out ProtectedKeyResult result))
+        if (!TryRunOperationAsync("Protecting Key", "Creating the protected key container...", () => _toolkit.ProtectKeyAsync(dialog.Request), out ProtectedKeyResult result))
         {
             return;
         }
@@ -145,14 +310,14 @@ public partial class MainForm : Form
 
     private void ExportPublicKeyToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        string? initialKeyPath = _sessionContext.Connection.KeyPath ?? _sessionContext.SessionInfo.KeyPath;
+        string? initialKeyPath = Session.Connection.KeyPath ?? Session.SessionInfo.KeyPath;
         using ExportPublicKeyDialog dialog = new ExportPublicKeyDialog(initialKeyPath);
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Request is null)
         {
             return;
         }
 
-        if (!TryRunOperationAsync("Exporting Public Key", "Exporting the public key from the key container...", () => _sessionContext.Toolkit.ExportPublicKeyAsync(dialog.Request), out PublicKeyExportResult result))
+        if (!TryRunOperationAsync("Exporting Public Key", "Exporting the public key from the key container...", () => _toolkit.ExportPublicKeyAsync(dialog.Request), out PublicKeyExportResult result))
         {
             return;
         }
@@ -213,7 +378,7 @@ public partial class MainForm : Form
 
     private void ExportToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        ExportSelectedFile();
+        ExportSelectedEntries();
     }
 
     private void EditTextToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -223,20 +388,12 @@ public partial class MainForm : Form
 
     private void CopyToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        VaultEntryView? entry = GetSelectedEntry();
-        if (entry is not null)
-        {
-            RunPathOperation(PathOperationMode.Copy, entry.Path);
-        }
+        BulkPathOperation(PathOperationMode.Copy);
     }
 
     private void MoveToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        VaultEntryView? entry = GetSelectedEntry();
-        if (entry is not null)
-        {
-            RunPathOperation(PathOperationMode.Move, entry.Path);
-        }
+        BulkPathOperation(PathOperationMode.Move);
     }
 
     private void RenameToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -250,13 +407,7 @@ public partial class MainForm : Form
 
     private void DeleteToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        VaultEntryView? entry = GetSelectedEntry();
-        if (entry is null)
-        {
-            return;
-        }
-
-        DeletePath(entry.Path);
+        DeleteSelectedEntries();
     }
 
     private void PropertiesToolStripMenuItem_Click(object? sender, EventArgs e)
@@ -345,7 +496,7 @@ public partial class MainForm : Form
         VaultDirectoryView resolvedDirectory;
         if (!_directoryCache.TryGetValue(tag.Path, out VaultDirectoryView? cachedDirectory) || cachedDirectory is null)
         {
-            if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectoryAsync(tag.Path), out VaultDirectoryView loadedDirectory))
+            if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => Session.Client.BrowseDirectoryAsync(tag.Path), out VaultDirectoryView loadedDirectory))
             {
                 e.Cancel = true;
                 return;
@@ -485,13 +636,8 @@ public partial class MainForm : Form
 
         if (e.KeyCode == Keys.Delete)
         {
-            VaultEntryView? entry = GetSelectedEntry();
-            if (entry is not null)
-            {
-                DeletePath(entry.Path);
-                e.Handled = true;
-            }
-
+            DeleteSelectedEntries();
+            e.Handled = true;
             return;
         }
 
@@ -571,14 +717,14 @@ public partial class MainForm : Form
         HandleDrop(targetDirectory, e);
     }
 
-    private bool LoadVaultStructure(string? targetPath)
+    private bool LoadVaultStructure(string? targetPath, bool reuseSessionMetadata = false)
     {
-        if (!TryRunOperationAsync("Loading Vault", "Loading folders and files...", () => BuildLoadSnapshotAsync(targetPath), out VaultLoadSnapshot snapshot))
+        if (!TryRunOperationAsync("Loading Vault", "Loading folders and files...", () => BuildLoadSnapshotAsync(targetPath, reuseSessionMetadata), out VaultLoadSnapshot snapshot))
         {
             return false;
         }
 
-        _sessionContext.UpdateMetadata(snapshot.Overview, snapshot.SessionInfo);
+        Session.UpdateMetadata(snapshot.Overview, snapshot.SessionInfo);
         _directoryCache.Clear();
         foreach (KeyValuePair<string, VaultDirectoryView> pair in snapshot.Directories)
         {
@@ -593,26 +739,33 @@ public partial class MainForm : Form
         return true;
     }
 
-    private async Task<VaultLoadSnapshot> BuildLoadSnapshotAsync(string? targetPath)
+    private async Task<VaultLoadSnapshot> BuildLoadSnapshotAsync(string? targetPath, bool reuseSessionMetadata)
     {
-        VaultOverview overview = await _sessionContext.Client.GetOverviewAsync();
-        VaultSessionInfo sessionInfo = await _sessionContext.Client.GetSessionInfoAsync();
+        // Every vault API call re-derives the memory-hard vault key. Right after the session was created
+        // its overview/session-info are already current, so reuse them instead of paying for two more
+        // derivations. Refreshes after a mutation pass false to re-read them.
+        VaultOverview overview = reuseSessionMetadata ? Session.Overview : await Session.Client.GetOverviewAsync();
+        VaultSessionInfo sessionInfo = reuseSessionMetadata ? Session.SessionInfo : await Session.Client.GetSessionInfoAsync();
 
-        string preferredTarget = VaultPathUtility.Normalize(targetPath ?? await _sessionContext.Client.GetPreferredStartDirectoryAsync());
+        string preferredTarget = VaultPathUtility.Normalize(targetPath ?? await Session.Client.GetPreferredStartDirectoryAsync());
         string rootPath = "/";
         VaultNodeDetails rootDetails;
         VaultDirectoryView rootDirectory;
 
         try
         {
-            rootDetails = await _sessionContext.Client.GetNodeDetailsAsync(rootPath);
-            rootDirectory = await _sessionContext.Client.BrowseDirectoryAsync(rootPath);
+            // Independent reads: load the root's details and its listing concurrently (the vault allows
+            // multiple simultaneous in-process readers).
+            Task<VaultNodeDetails> rootDetailsTask = Session.Client.GetNodeDetailsAsync(rootPath);
+            Task<VaultDirectoryView> rootDirectoryTask = Session.Client.BrowseDirectoryAsync(rootPath);
+            rootDetails = await rootDetailsTask;
+            rootDirectory = await rootDirectoryTask;
         }
         catch
         {
-            rootPath = VaultPathUtility.Normalize(await _sessionContext.Client.GetPreferredStartDirectoryAsync());
-            rootDetails = await _sessionContext.Client.GetNodeDetailsAsync(rootPath);
-            rootDirectory = await _sessionContext.Client.BrowseDirectoryAsync(rootPath);
+            rootPath = VaultPathUtility.Normalize(await Session.Client.GetPreferredStartDirectoryAsync());
+            rootDetails = await Session.Client.GetNodeDetailsAsync(rootPath);
+            rootDirectory = await Session.Client.BrowseDirectoryAsync(rootPath);
             if (!VaultPathUtility.IsDescendantOrSelf(rootPath, preferredTarget))
             {
                 preferredTarget = rootPath;
@@ -644,7 +797,7 @@ public partial class MainForm : Form
 
         foreach (string path in VaultPathUtility.GetChain(rootPath, targetPath).Skip(1))
         {
-            directories[path] = await _sessionContext.Client.BrowseDirectoryAsync(path);
+            directories[path] = await Session.Client.BrowseDirectoryAsync(path);
         }
 
         return directories;
@@ -759,7 +912,7 @@ public partial class MainForm : Form
         VaultDirectoryView resolvedDirectory;
         if (!_directoryCache.TryGetValue(normalizedPath, out VaultDirectoryView? cachedDirectory) || cachedDirectory is null)
         {
-            if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectoryAsync(normalizedPath), out VaultDirectoryView loadedDirectory))
+            if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => Session.Client.BrowseDirectoryAsync(normalizedPath), out VaultDirectoryView loadedDirectory))
             {
                 return false;
             }
@@ -782,28 +935,9 @@ public partial class MainForm : Form
         _currentPath = path;
         _currentDirectoryView = directory;
 
-        entryListView.BeginUpdate();
-        entryListView.Items.Clear();
-
-        List<VaultEntryView> orderedEntries = directory.Entries
-            .OrderByDescending(IsDirectory)
-            .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        foreach (VaultEntryView entry in orderedEntries)
-        {
-            ListViewItem item = new ListViewItem(entry.Name);
-            item.SubItems.Add(IsDirectory(entry) ? "Folder" : entry.Type);
-            item.SubItems.Add(FormatSize(entry));
-            item.SubItems.Add(entry.ModifiedUtc);
-            item.SubItems.Add(BuildAccessText(entry));
-            item.Tag = entry;
-            entryListView.Items.Add(item);
-        }
-
-        entryListView.EndUpdate();
-        pathToolStripStatusLabel.Text = $"Path: {VaultPathUtility.GetDisplayPath(path)}";
-        itemsToolStripStatusLabel.Text = $"Items: {directory.Entries.Count}";
+        ClearFilterText();
+        RebuildBreadcrumb(path);
+        RenderCurrentEntries();
 
         if (selectTreeNode && _treeNodesByPath.TryGetValue(path, out TreeNode? node))
         {
@@ -817,9 +951,20 @@ public partial class MainForm : Form
         UpdateActionStates();
     }
 
+    private void AddEntryRow(VaultEntryView entry, string displayName)
+    {
+        ListViewItem item = new ListViewItem(displayName);
+        item.SubItems.Add(IsDirectory(entry) ? "Folder" : entry.Type);
+        item.SubItems.Add(FormatSize(entry));
+        item.SubItems.Add(entry.ModifiedUtc);
+        item.SubItems.Add(BuildAccessText(entry));
+        item.Tag = entry;
+        entryListView.Items.Add(item);
+    }
+
     private void UpdateWindowTitle()
     {
-        Text = $"TheVault Explorer - [{_sessionContext.Client.Connection.VaultPath}] :: {VaultPathUtility.GetDisplayPath(_currentPath)}";
+        Text = $"TheVault {TheVault.VaultVersion.Display} Explorer - [{Session.Client.Connection.VaultPath}] :: {VaultPathUtility.GetDisplayPath(_currentPath)}";
     }
 
     private void OpenSelectedEntry()
@@ -844,10 +989,10 @@ public partial class MainForm : Form
         try
         {
             string tempDirectory = Path.Combine(_temporaryWorkspaceRoot, Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(tempDirectory);
+            EnsureHardenedDirectory(tempDirectory);
 
             string tempFilePath = Path.Combine(tempDirectory, entry.Name);
-            ProgressDialog.Execute(this, "Opening File", "Exporting the file to a temporary location...", options => _sessionContext.Client.ExportFileAsync(entry.Path, tempFilePath, options));
+            ProgressDialog.Execute(this, "Opening File", "Exporting the file to a temporary location...", options => Session.Client.ExportFileAsync(entry.Path, tempFilePath, options));
 
             string originalHash = ComputeFileHash(tempFilePath);
             ProcessStartInfo startInfo = new ProcessStartInfo(tempFilePath)
@@ -930,7 +1075,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (TryRunOperationAsync("Importing File", "Writing the modified file back to the vault...", options => _sessionContext.Client.WriteFromFileAsync(session.VaultPath, session.TempFilePath, options), out VaultNodeDetails _))
+        if (TryRunOperationAsync("Importing File", "Writing the modified file back to the vault...", options => Session.Client.WriteFromFileAsync(session.VaultPath, session.TempFilePath, options), out VaultNodeDetails _))
         {
             TryDeleteDirectory(session.TempDirectory);
             LoadVaultStructure(_currentPath);
@@ -955,7 +1100,7 @@ public partial class MainForm : Form
         }
 
         string folderPath = VaultPathUtility.Resolve(parentPath, input);
-        if (TryRunOperationAsync("Creating Folder", "Creating the folder inside the vault...", options => _sessionContext.Client.CreateDirectoryAsync(folderPath, options), out VaultNodeDetails _))
+        if (TryRunOperationAsync("Creating Folder", "Creating the folder inside the vault...", options => Session.Client.CreateDirectoryAsync(folderPath, options), out VaultNodeDetails _))
         {
             LoadVaultStructure(folderPath);
         }
@@ -997,17 +1142,16 @@ public partial class MainForm : Form
             "New Text File",
             "Enter the vault path and the initial text content for the new file.",
             suggestedPath,
-            string.Empty,
+            Array.Empty<byte>(),
             allowPathEdit: true,
-            allowSave: true,
-            isText: true);
+            allowSave: true);
 
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
-        if (TryRunOperationAsync("Writing Text File", "Creating the text file inside the vault...", options => _sessionContext.Client.WriteTextAsync(dialog.VaultPath, dialog.ContentText, options), out VaultNodeDetails _))
+        if (TryRunOperationAsync("Writing Text File", "Creating the text file inside the vault...", options => Session.Client.WriteBytesAsync(dialog.VaultPath, dialog.ContentBytes, options), out VaultNodeDetails _))
         {
             LoadVaultStructure(VaultPathUtility.GetParent(dialog.VaultPath));
         }
@@ -1057,33 +1201,10 @@ public partial class MainForm : Form
             return;
         }
 
-        if (TryRunOperationAsync("Importing Folder", "Encrypting and importing the selected folder...", options => _sessionContext.Client.ImportAsync(dialog.SelectedPath, targetDirectory, options), out ImportResult _))
+        if (TryRunOperationAsync("Importing Folder", "Encrypting and importing the selected folder...", options => Session.Client.ImportAsync(dialog.SelectedPath, targetDirectory, options), out ImportResult _))
         {
             LoadVaultStructure(targetDirectory);
         }
-    }
-
-    private void ExportSelectedFile()
-    {
-        VaultEntryView? entry = GetSelectedEntry();
-        if (entry is null || IsDirectory(entry))
-        {
-            return;
-        }
-
-        using SaveFileDialog dialog = new SaveFileDialog
-        {
-            Title = "Export File",
-            FileName = entry.Name,
-            OverwritePrompt = true
-        };
-
-        if (dialog.ShowDialog(this) != DialogResult.OK)
-        {
-            return;
-        }
-
-        TryRunOperationAsync("Exporting File", "Decrypting and exporting the selected file...", options => _sessionContext.Client.ExportFileAsync(entry.Path, dialog.FileName, options), out FileExportResult _);
     }
 
     private void EditSelectedTextFile()
@@ -1094,36 +1215,33 @@ public partial class MainForm : Form
             return;
         }
 
-        if (!TryRunOperationAsync("Loading File", "Reading the file content from the vault...", () => _sessionContext.Client.ReadFileContentAsync(entry.Path), out VaultFileContent content))
+        if (!TryRunOperationAsync("Loading File", "Reading the file content from the vault...", () => Session.Client.ReadFileBytesAsync(entry.Path), out byte[] fileBytes))
         {
             return;
         }
 
-        string title = entry.CanWrite && content.IsText ? "Edit Text File" : "View Text File";
-        string description = content.IsText
-            ? "Review or edit the text content below."
-            : "This file is not text content. The preview is read-only.";
+        string title = entry.CanWrite ? "Edit Text File" : "View Text File";
+        string description = "Review or edit the file content below. The original text encoding is detected and preserved.";
 
         using TextFileEditorDialog dialog = new TextFileEditorDialog(
             title,
             description,
             entry.Path,
-            content.DisplayText,
+            fileBytes,
             allowPathEdit: false,
-            allowSave: entry.CanWrite,
-            isText: content.IsText);
+            allowSave: entry.CanWrite);
 
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
-        if (!entry.CanWrite || !content.IsText)
+        if (!entry.CanWrite)
         {
             return;
         }
 
-        if (TryRunOperationAsync("Saving Text File", "Writing the updated text content back to the vault...", options => _sessionContext.Client.WriteTextAsync(entry.Path, dialog.ContentText, options), out VaultNodeDetails _))
+        if (TryRunOperationAsync("Saving Text File", "Writing the updated content back to the vault...", options => Session.Client.WriteBytesAsync(entry.Path, dialog.ContentBytes, options), out VaultNodeDetails _))
         {
             LoadVaultStructure(_currentPath);
         }
@@ -1176,7 +1294,7 @@ public partial class MainForm : Form
             reloadPath = _rootPath;
         }
 
-        if (TryRunOperationAsync("Deleting Item", "Deleting the selected vault item...", options => _sessionContext.Client.DeleteAsync(normalizedPath, options)))
+        if (TryRunOperationAsync("Deleting Item", "Deleting the selected vault item...", options => Session.Client.DeleteAsync(normalizedPath, options)))
         {
             LoadVaultStructure(reloadPath);
         }
@@ -1184,7 +1302,7 @@ public partial class MainForm : Form
 
     private void ShowProperties(string path)
     {
-        using NodePropertiesDialog dialog = new NodePropertiesDialog(_sessionContext.Client, path);
+        using NodePropertiesDialog dialog = new NodePropertiesDialog(Session.Client, path);
         dialog.ShowDialog(this);
         if (dialog.PermissionsChanged)
         {
@@ -1210,16 +1328,24 @@ public partial class MainForm : Form
 
     private void UpdateActionStates()
     {
-        VaultEntryView? selectedEntry = GetSelectedEntry();
-        bool hasEntry = selectedEntry is not null;
-        bool entryIsDirectory = hasEntry && IsDirectory(selectedEntry!);
-        bool canOpenEntry = hasEntry && (entryIsDirectory || selectedEntry!.CanRead);
-        bool canEditTextEntry = hasEntry && !entryIsDirectory && selectedEntry!.CanRead;
-        bool canExportEntry = hasEntry && !entryIsDirectory && selectedEntry!.CanRead;
+        if (_sessionContext is null)
+        {
+            return;
+        }
+
+        List<VaultEntryView> selectedEntries = GetSelectedEntries();
+        int selectionCount = selectedEntries.Count;
+        VaultEntryView? selectedEntry = selectionCount > 0 ? selectedEntries[0] : null;
+        bool single = selectionCount == 1;
+        bool hasEntry = selectionCount >= 1;
+        bool entryIsDirectory = single && IsDirectory(selectedEntry!);
+        bool canOpenEntry = single && (entryIsDirectory || selectedEntry!.CanRead);
+        bool canEditTextEntry = single && !entryIsDirectory && selectedEntry!.CanRead;
+        bool canExportEntry = selectedEntries.Any(entry => !IsDirectory(entry) && entry.CanRead);
         bool canCopyEntry = hasEntry;
-        bool canMoveEntry = hasEntry && selectedEntry!.CanDelete;
-        bool canRenameEntry = canMoveEntry;
-        bool canDeleteEntry = hasEntry && selectedEntry!.CanDelete;
+        bool canMoveEntry = hasEntry && selectedEntries.All(entry => entry.CanDelete);
+        bool canRenameEntry = single && selectedEntry!.CanDelete;
+        bool canDeleteEntry = canMoveEntry;
         bool canCreate = _currentDirectoryView?.CanCreate == true;
         bool hasPropertiesTarget = hasEntry || folderTreeView.SelectedNode is not null || _currentDirectoryView is not null;
         bool canGoUp = _currentPath != _rootPath;
@@ -1283,8 +1409,8 @@ public partial class MainForm : Form
 
     private void UpdateSessionLvw()
     {
-        VaultOverview overview = _sessionContext.Overview;
-        VaultSessionInfo sessionInfo = _sessionContext.SessionInfo;
+        VaultOverview overview = Session.Overview;
+        VaultSessionInfo sessionInfo = Session.SessionInfo;
 
         lvwSessionInfo.BeginUpdate();
         lvwSessionInfo.Items.Clear();
@@ -1566,15 +1692,15 @@ public partial class MainForm : Form
 
     private async Task ImportPathsAsync(IReadOnlyList<string> sourcePaths, string targetDirectory, VaultExecutionOptions options)
     {
-        await _sessionContext.Client.ImportManyAsync(sourcePaths, targetDirectory, options);
+        await Session.Client.ImportManyAsync(sourcePaths, targetDirectory, options);
     }
 
     private async Task ExportDragPayloadAsync(VaultDragPayload payload, string stagingRoot, string exportPath, VaultExecutionOptions options)
     {
-        Directory.CreateDirectory(stagingRoot);
+        EnsureHardenedDirectory(stagingRoot);
         if (!payload.IsDirectory)
         {
-            await _sessionContext.Client.ExportFileAsync(payload.SourcePath, exportPath, options);
+            await Session.Client.ExportFileAsync(payload.SourcePath, exportPath, options);
             return;
         }
 
@@ -1594,7 +1720,7 @@ public partial class MainForm : Form
             return;
         }
 
-        await _sessionContext.Client.ExportManyAsync(plan.Files.Select(file => new VaultExportRequest(file.SourcePath, file.OutputPath)).ToArray(), options);
+        await Session.Client.ExportManyAsync(plan.Files.Select(file => new VaultExportRequest(file.SourcePath, file.OutputPath)).ToArray(), options);
     }
 
     private async Task<DirectoryExportPlan> BuildDirectoryExportPlanAsync(string sourcePath, string outputDirectory)
@@ -1607,7 +1733,7 @@ public partial class MainForm : Form
 
     private async Task BuildDirectoryExportPlanRecursiveAsync(string sourcePath, string outputDirectory, List<string> directories, List<ExportWorkItem> files)
     {
-        VaultDirectoryView directory = await _sessionContext.Client.BrowseDirectoryAsync(sourcePath);
+        VaultDirectoryView directory = await Session.Client.BrowseDirectoryAsync(sourcePath);
         foreach (VaultEntryView entry in directory.Entries.OrderByDescending(IsDirectory).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase))
         {
             string childOutputPath = Path.Combine(outputDirectory, SanitizeFileSystemName(entry.Name));
@@ -1649,8 +1775,8 @@ public partial class MainForm : Form
     {
         bool success = mode switch
         {
-            PathOperationMode.Copy => TryRunOperationAsync("Copying Item", "Copying the selected item inside the vault...", options => _sessionContext.Client.CopyAsync(sourcePath, targetPath, options), out VaultNodeDetails _),
-            _ => TryRunOperationAsync("Moving Item", "Moving the selected item inside the vault...", options => _sessionContext.Client.MoveAsync(sourcePath, targetPath, options), out VaultNodeDetails _)
+            PathOperationMode.Copy => TryRunOperationAsync("Copying Item", "Copying the selected item inside the vault...", options => Session.Client.CopyAsync(sourcePath, targetPath, options), out VaultNodeDetails _),
+            _ => TryRunOperationAsync("Moving Item", "Moving the selected item inside the vault...", options => Session.Client.MoveAsync(sourcePath, targetPath, options), out VaultNodeDetails _)
         };
 
         if (!success)
@@ -1809,7 +1935,7 @@ public partial class MainForm : Form
             return true;
         }
 
-        if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => _sessionContext.Client.BrowseDirectoryAsync(normalizedPath), out directory))
+        if (!TryRunOperationAsync("Loading Folder", "Loading folder contents...", () => Session.Client.BrowseDirectoryAsync(normalizedPath), out directory))
         {
             return false;
         }
@@ -1878,13 +2004,13 @@ public partial class MainForm : Form
     {
         try
         {
-            Directory.CreateDirectory(_temporaryWorkspaceRoot);
+            EnsureHardenedDirectory(_temporaryWorkspaceRoot);
             foreach (string directory in Directory.GetDirectories(_temporaryWorkspaceRoot))
             {
                 DateTime lastWriteUtc = Directory.GetLastWriteTimeUtc(directory);
                 if (lastWriteUtc < DateTime.UtcNow.AddDays(-1))
                 {
-                    Directory.Delete(directory, true);
+                    SecureDeleteDirectory(directory);
                 }
             }
         }
@@ -1894,19 +2020,759 @@ public partial class MainForm : Form
         }
     }
 
-    private static void TryDeleteDirectory(string directoryPath)
+    private List<VaultEntryView> GetSelectedEntries()
+    {
+        List<VaultEntryView> entries = new List<VaultEntryView>();
+        foreach (ListViewItem item in entryListView.SelectedItems)
+        {
+            if (item.Tag is VaultEntryView entry)
+            {
+                entries.Add(entry);
+            }
+        }
+
+        return entries;
+    }
+
+    private void DeleteSelectedEntries()
+    {
+        List<VaultEntryView> entries = GetSelectedEntries();
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        if (entries.Count == 1)
+        {
+            DeletePath(entries[0].Path);
+            return;
+        }
+
+        DialogResult choice = MessageBox.Show(
+            this,
+            $"Delete {entries.Count} selected items from the vault?",
+            "Delete Items",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+        if (choice != DialogResult.Yes)
+        {
+            return;
+        }
+
+        List<string> paths = entries
+            .Select(entry => VaultPathUtility.Normalize(entry.Path))
+            .Where(path => path != _rootPath)
+            .ToList();
+
+        if (TryRunOperationAsync("Deleting Items", "Deleting the selected items...", options => DeleteManyAsync(paths, options)))
+        {
+            LoadVaultStructure(_currentPath);
+        }
+    }
+
+    private async Task DeleteManyAsync(IReadOnlyList<string> paths, VaultExecutionOptions options)
+    {
+        foreach (string path in paths)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            await Session.Client.DeleteAsync(path, options);
+        }
+    }
+
+    private void ExportSelectedEntries()
+    {
+        List<VaultEntryView> files = GetSelectedEntries().Where(entry => !IsDirectory(entry)).ToList();
+        if (files.Count == 0)
+        {
+            MessageBox.Show(this, "Select one or more files to export.", "Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        if (files.Count == 1)
+        {
+            ExportSingleFile(files[0]);
+            return;
+        }
+
+        using FolderBrowserDialog dialog = new FolderBrowserDialog
+        {
+            Description = "Choose the folder to export the selected files into.",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = true
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        string targetDirectory = dialog.SelectedPath;
+        List<VaultExportRequest> requests = files
+            .Select(file => new VaultExportRequest(file.Path, Path.Combine(targetDirectory, SanitizeFileSystemName(file.Name))))
+            .ToList();
+
+        TryRunOperationAsync(
+            "Exporting Files",
+            "Decrypting and exporting the selected files...",
+            options => Session.Client.ExportManyAsync(requests, options));
+    }
+
+    private void ExportSingleFile(VaultEntryView entry)
+    {
+        using SaveFileDialog dialog = new SaveFileDialog
+        {
+            Title = "Export File",
+            FileName = entry.Name,
+            OverwritePrompt = true
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        TryRunOperationAsync("Exporting File", "Decrypting and exporting the selected file...", options => Session.Client.ExportFileAsync(entry.Path, dialog.FileName, options), out FileExportResult _);
+    }
+
+    private void BulkPathOperation(PathOperationMode mode)
+    {
+        List<VaultEntryView> entries = GetSelectedEntries()
+            .Where(entry => VaultPathUtility.Normalize(entry.Path) != _rootPath)
+            .ToList();
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        if (entries.Count == 1)
+        {
+            RunPathOperation(mode, entries[0].Path);
+            return;
+        }
+
+        string verb = mode == PathOperationMode.Copy ? "Copy" : "Move";
+        string? input = TextPromptDialog.Prompt(this, $"{verb} {entries.Count} Items", "Target vault folder for the selected items:");
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return;
+        }
+
+        string targetDirectory = VaultPathUtility.Resolve(_currentPath, input);
+        if (TryRunOperationAsync($"{verb}ing Items", $"{verb}ing the selected items...", options => BulkCopyMoveAsync(mode, entries, targetDirectory, options)))
+        {
+            LoadVaultStructure(mode == PathOperationMode.Move ? targetDirectory : _currentPath);
+        }
+    }
+
+    private async Task BulkCopyMoveAsync(PathOperationMode mode, IReadOnlyList<VaultEntryView> entries, string targetDirectory, VaultExecutionOptions options)
+    {
+        foreach (VaultEntryView entry in entries)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            string target = VaultPathUtility.Combine(targetDirectory, entry.Name);
+            if (mode == PathOperationMode.Copy)
+            {
+                await Session.Client.CopyAsync(entry.Path, target, options);
+            }
+            else
+            {
+                await Session.Client.MoveAsync(entry.Path, target, options);
+            }
+        }
+    }
+
+    private string FilterText => filterToolStripTextBox.Text?.Trim() ?? string.Empty;
+
+    private void ClearFilterText()
+    {
+        if (filterToolStripTextBox.Text.Length == 0)
+        {
+            return;
+        }
+
+        _suppressFilter = true;
+        filterToolStripTextBox.Text = string.Empty;
+        _suppressFilter = false;
+    }
+
+    private void FilterToolStripTextBox_TextChanged(object? sender, EventArgs e)
+    {
+        if (_suppressFilter)
+        {
+            return;
+        }
+
+        RenderCurrentEntries();
+    }
+
+    private void RenderCurrentEntries()
+    {
+        if (_currentDirectoryView is null)
+        {
+            return;
+        }
+
+        string filter = FilterText;
+        List<VaultEntryView> entries = _currentDirectoryView.Entries
+            .Where(entry => filter.Length == 0 || entry.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(IsDirectory)
+            .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        entryListView.BeginUpdate();
+        entryListView.Items.Clear();
+        foreach (VaultEntryView entry in entries)
+        {
+            AddEntryRow(entry, entry.Name);
+        }
+
+        entryListView.EndUpdate();
+
+        pathToolStripStatusLabel.Text = $"Path: {VaultPathUtility.GetDisplayPath(_currentPath)}";
+        itemsToolStripStatusLabel.Text = filter.Length == 0
+            ? $"Items: {_currentDirectoryView.Entries.Count}"
+            : $"Items: {entries.Count} / {_currentDirectoryView.Entries.Count} (filtered)";
+        UpdateActionStates();
+    }
+
+    private void RebuildBreadcrumb(string path)
+    {
+        breadcrumbToolStrip.SuspendLayout();
+        breadcrumbToolStrip.Items.Clear();
+
+        ToolStripButton rootButton = new ToolStripButton(_rootNodeText)
+        {
+            Tag = _rootPath,
+            DisplayStyle = ToolStripItemDisplayStyle.Text
+        };
+        rootButton.Click += BreadcrumbSegment_Click;
+        breadcrumbToolStrip.Items.Add(rootButton);
+
+        if (!string.Equals(path, _rootPath, StringComparison.Ordinal) && VaultPathUtility.IsDescendantOrSelf(_rootPath, path))
+        {
+            foreach (string segmentPath in VaultPathUtility.GetChain(_rootPath, path).Skip(1))
+            {
+                breadcrumbToolStrip.Items.Add(new ToolStripLabel(">"));
+                ToolStripButton segmentButton = new ToolStripButton(VaultPathUtility.GetName(segmentPath))
+                {
+                    Tag = segmentPath,
+                    DisplayStyle = ToolStripItemDisplayStyle.Text
+                };
+                segmentButton.Click += BreadcrumbSegment_Click;
+                breadcrumbToolStrip.Items.Add(segmentButton);
+            }
+        }
+
+        breadcrumbToolStrip.ResumeLayout();
+    }
+
+    private void BreadcrumbSegment_Click(object? sender, EventArgs e)
+    {
+        if (sender is ToolStripButton button && button.Tag is string path)
+        {
+            NavigateToDirectory(path);
+        }
+    }
+
+    private void SearchVaultToolStripButton_Click(object? sender, EventArgs e)
+    {
+        string term = FilterText;
+        if (term.Length == 0)
+        {
+            MessageBox.Show(this, "Enter text in the filter box first, then click \"Search vault\".", "Search", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        if (!TryRunOperationAsync("Searching", $"Searching the vault for \"{term}\"...", options => SearchVaultAsync(_currentPath, term, options), out List<VaultEntryView> results))
+        {
+            return;
+        }
+
+        ShowSearchResults(term, results);
+    }
+
+    private async Task<List<VaultEntryView>> SearchVaultAsync(string startPath, string term, VaultExecutionOptions options)
+    {
+        List<VaultEntryView> matches = new List<VaultEntryView>();
+        Queue<string> pending = new Queue<string>();
+        pending.Enqueue(startPath);
+
+        while (pending.Count > 0)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            string directory = pending.Dequeue();
+
+            VaultDirectoryView view;
+            try
+            {
+                view = await Session.Client.BrowseDirectoryAsync(directory, options.CancellationToken);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (VaultEntryView entry in view.Entries)
+            {
+                if (entry.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches.Add(entry);
+                }
+
+                if (IsDirectory(entry))
+                {
+                    pending.Enqueue(entry.Path);
+                }
+            }
+        }
+
+        return matches;
+    }
+
+    private void ShowSearchResults(string term, List<VaultEntryView> results)
+    {
+        entryListView.BeginUpdate();
+        entryListView.Items.Clear();
+        foreach (VaultEntryView entry in results
+            .OrderByDescending(IsDirectory)
+            .ThenBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            AddEntryRow(entry, VaultPathUtility.GetDisplayPath(entry.Path));
+        }
+
+        entryListView.EndUpdate();
+        pathToolStripStatusLabel.Text = $"Search results for \"{term}\" (Enter/double-click to open; clear the filter box to return)";
+        itemsToolStripStatusLabel.Text = $"Matches: {results.Count}";
+        UpdateActionStates();
+    }
+
+    private void VaultSettingsToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        using VaultSettingsDialog dialog = new VaultSettingsDialog(Session);
+        dialog.ShowDialog(this);
+
+        if (dialog.UpdatedConnection is not null)
+        {
+            ReopenSession(dialog.UpdatedConnection);
+        }
+        else if (dialog.NeedsReload)
+        {
+            LoadVaultStructure(_currentPath);
+        }
+    }
+
+    private void AppSettingsToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        using AppSettingsDialog dialog = new AppSettingsDialog();
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            ConfigureAutoLock();
+        }
+    }
+
+    private void ReopenSession(VaultConnectionOptions connection)
+    {
+        if (!TryRunOperationAsync("Reopening Vault", "Reconnecting with the updated credentials...",
+            () => OpenSessionAsync(connection), out VaultSessionContext newSession))
+        {
+            return;
+        }
+
+        _sessionContext = newSession;
+        LoadVaultStructure(null);
+    }
+
+    private async Task<VaultSessionContext> OpenSessionAsync(VaultConnectionOptions connection)
+    {
+        IVaultClient client = _toolkit.CreateClient(connection);
+        VaultOverview overview = await client.GetOverviewAsync();
+        VaultSessionInfo sessionInfo = await client.GetSessionInfoAsync();
+        return new VaultSessionContext(_toolkit, client, connection, overview, sessionInfo);
+    }
+
+    private void RecentVaultsToolStripMenuItem_DropDownOpening(object? sender, EventArgs e)
+    {
+        recentVaultsToolStripMenuItem.DropDownItems.Clear();
+        IReadOnlyList<RecentVaultEntry> recents = UiStateStore.Instance.GetRecentVaults();
+        if (recents.Count == 0)
+        {
+            recentVaultsToolStripMenuItem.DropDownItems.Add(new ToolStripMenuItem("(none)") { Enabled = false });
+            return;
+        }
+
+        foreach (RecentVaultEntry entry in recents)
+        {
+            string label = string.IsNullOrWhiteSpace(entry.Name) ? entry.VaultPath : $"{entry.Name} - {entry.VaultPath}";
+            ToolStripMenuItem item = new ToolStripMenuItem(label) { Tag = entry.VaultPath };
+            item.Click += RecentVaultItem_Click;
+            recentVaultsToolStripMenuItem.DropDownItems.Add(item);
+        }
+    }
+
+    private void RecentVaultItem_Click(object? sender, EventArgs e)
+    {
+        if (sender is not ToolStripMenuItem item || item.Tag is not string vaultPath)
+        {
+            return;
+        }
+
+        RecentVaultEntry? known = UiStateStore.Instance.FindVault(vaultPath);
+        VaultConnectionOptions seed = new VaultConnectionOptions(vaultPath, string.Empty, known?.KeyPath);
+        using OpenVaultDialog dialog = new OpenVaultDialog(_toolkit, seed, known?.Name, known?.PreferExternalKey ?? false);
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SessionContext is not null)
+        {
+            SetSession(dialog.SessionContext);
+        }
+    }
+
+    private void MaybeVerifyOnOpen()
+    {
+        if (!UiStateStore.Instance.VerifyOnOpen)
+        {
+            return;
+        }
+
+        try
+        {
+            ProgressDialog.Execute(this, "Verify Integrity", "Checking the journal hash chain and freshness manifest...",
+                options => Session.Client.VerifyAsync(options.CancellationToken));
+        }
+        catch (Exception ex)
+        {
+            OfferRepairAfterIntegrityFailure(ex.Message);
+        }
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        RestoreWindowLayout();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        SaveWindowLayout();
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        if (_messageFilterAdded)
+        {
+            Application.RemoveMessageFilter(this);
+            _messageFilterAdded = false;
+        }
+
+        _autoLockTimer?.Stop();
+        SecureCleanupAllTemporaryWorkspace();
+        base.OnFormClosed(e);
+    }
+
+    private void RestoreWindowLayout()
+    {
+        if (_layoutRestored || !UiStateStore.Instance.RememberWindowLayout)
+        {
+            return;
+        }
+
+        _layoutRestored = true;
+        WindowLayoutSettings? layout = UiStateStore.Instance.GetMainWindowLayout();
+        if (layout is null || layout.Width <= 0 || layout.Height <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Rectangle bounds = new Rectangle(layout.Left, layout.Top, layout.Width, layout.Height);
+            if (IsOnScreen(bounds))
+            {
+                StartPosition = FormStartPosition.Manual;
+                Bounds = bounds;
+            }
+
+            if (layout.BrowserSplitterDistance is int browser)
+            {
+                TrySetSplitter(browserSplitContainer, browser);
+            }
+
+            if (layout.SidebarSplitterDistance is int sidebar)
+            {
+                TrySetSplitter(splitContainer1, sidebar);
+            }
+
+            WindowState = layout.WindowState == FormWindowState.Minimized ? FormWindowState.Normal : layout.WindowState;
+        }
+        catch
+        {
+            // Ignore a corrupt persisted layout.
+        }
+    }
+
+    private void SaveWindowLayout()
+    {
+        if (!UiStateStore.Instance.RememberWindowLayout)
+        {
+            return;
+        }
+
+        Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        UiStateStore.Instance.SaveMainWindowLayout(new WindowLayoutSettings
+        {
+            WindowState = WindowState == FormWindowState.Minimized ? FormWindowState.Normal : WindowState,
+            Left = bounds.Left,
+            Top = bounds.Top,
+            Width = bounds.Width,
+            Height = bounds.Height,
+            BrowserSplitterDistance = SafeSplitter(browserSplitContainer),
+            SidebarSplitterDistance = SafeSplitter(splitContainer1)
+        });
+    }
+
+    private static int? SafeSplitter(SplitContainer container)
+    {
+        try { return container.SplitterDistance; } catch { return null; }
+    }
+
+    private static void TrySetSplitter(SplitContainer container, int distance)
+    {
+        try { container.SplitterDistance = distance; } catch { }
+    }
+
+    private static bool IsOnScreen(Rectangle bounds)
+    {
+        foreach (Screen screen in Screen.AllScreens)
+        {
+            if (screen.WorkingArea.IntersectsWith(bounds))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ConfigureAutoLock()
+    {
+        if (UiStateStore.Instance.AutoLockMinutes <= 0)
+        {
+            _autoLockTimer?.Stop();
+            return;
+        }
+
+        if (_autoLockTimer is null)
+        {
+            _autoLockTimer = new System.Windows.Forms.Timer { Interval = 15000 };
+            _autoLockTimer.Tick += AutoLockTimer_Tick;
+        }
+
+        if (!_messageFilterAdded)
+        {
+            Application.AddMessageFilter(this);
+            _messageFilterAdded = true;
+        }
+
+        _lastActivityUtc = DateTime.UtcNow;
+        _autoLockTimer.Start();
+    }
+
+    private void AutoLockTimer_Tick(object? sender, EventArgs e)
+    {
+        int minutes = UiStateStore.Instance.AutoLockMinutes;
+        if (minutes <= 0 || _isLocked || !Enabled)
+        {
+            return;
+        }
+
+        if (DateTime.UtcNow - _lastActivityUtc >= TimeSpan.FromMinutes(minutes))
+        {
+            LockSession();
+        }
+    }
+
+    public bool PreFilterMessage(ref Message m)
+    {
+        switch (m.Msg)
+        {
+            case 0x0100:
+            case 0x0200:
+            case 0x0201:
+            case 0x0204:
+            case 0x020A:
+                _lastActivityUtc = DateTime.UtcNow;
+                break;
+        }
+
+        return false;
+    }
+
+    private void LockSession()
+    {
+        if (_isLocked)
+        {
+            return;
+        }
+
+        _isLocked = true;
+        browserSplitContainer.Visible = false;
+        try
+        {
+            while (true)
+            {
+                using LockDialog dialog = new LockDialog(Session.Overview.VaultPath);
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    Close();
+                    return;
+                }
+
+                if (TryUnlock(dialog.Password))
+                {
+                    break;
+                }
+
+                MessageBox.Show(this, "Incorrect vault password.", "Locked", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            browserSplitContainer.Visible = true;
+            _isLocked = false;
+            _lastActivityUtc = DateTime.UtcNow;
+        }
+    }
+
+    private bool TryUnlock(string password)
     {
         try
         {
-            if (Directory.Exists(directoryPath))
+            VaultConnectionOptions probe = Session.Connection with { VaultPassword = password };
+            ProgressDialog.Execute(this, "Unlocking", "Verifying the vault password...",
+                options => _toolkit.CreateClient(probe).GetOverviewAsync(options.CancellationToken));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void EnsureHardenedDirectory(string path)
+    {
+        Directory.CreateDirectory(path);
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            DirectoryInfo info = new DirectoryInfo(path);
+            DirectorySecurity security = info.GetAccessControl();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            foreach (FileSystemAccessRule existing in security.GetAccessRules(true, false, typeof(SecurityIdentifier)))
             {
-                Directory.Delete(directoryPath, true);
+                security.RemoveAccessRule(existing);
+            }
+
+            SecurityIdentifier? user = WindowsIdentity.GetCurrent().User;
+            if (user is not null)
+            {
+                security.AddAccessRule(new FileSystemAccessRule(
+                    user,
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+            }
+
+            info.SetAccessControl(security);
+        }
+        catch
+        {
+            // Best-effort ACL tightening; the per-user temp location is the primary protection.
+        }
+    }
+
+    private void SecureCleanupAllTemporaryWorkspace()
+    {
+        try
+        {
+            if (!Directory.Exists(_temporaryWorkspaceRoot))
+            {
+                return;
+            }
+
+            foreach (string directory in Directory.GetDirectories(_temporaryWorkspaceRoot))
+            {
+                SecureDeleteDirectory(directory);
             }
         }
         catch
         {
-            // Keep the exported file if cleanup is not possible.
+            // Best-effort cleanup only.
         }
+    }
+
+    private static void SecureDeleteDirectory(string directoryPath)
+    {
+        try
+        {
+            if (!Directory.Exists(directoryPath))
+            {
+                return;
+            }
+
+            foreach (string file in Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories))
+            {
+                TryOverwriteFile(file);
+            }
+
+            Directory.Delete(directoryPath, true);
+        }
+        catch
+        {
+            // Best-effort; the directory may still be deleted by the OS later.
+        }
+    }
+
+    private static void TryOverwriteFile(string filePath)
+    {
+        try
+        {
+            FileInfo info = new FileInfo(filePath);
+            if (!info.Exists)
+            {
+                return;
+            }
+
+            info.Attributes = FileAttributes.Normal;
+            long length = info.Length;
+            using FileStream stream = new FileStream(filePath, FileMode.Open, FileAccess.Write, FileShare.None);
+            int bufferSize = (int)Math.Clamp(length, 1L, 81920L);
+            byte[] buffer = new byte[bufferSize];
+            RandomNumberGenerator.Fill(buffer);
+
+            long remaining = length;
+            while (remaining > 0)
+            {
+                int chunk = (int)Math.Min(remaining, buffer.Length);
+                stream.Write(buffer, 0, chunk);
+                remaining -= chunk;
+            }
+
+            stream.Flush(true);
+        }
+        catch
+        {
+            // If overwrite fails, the subsequent delete still removes the entry.
+        }
+    }
+
+    private static void TryDeleteDirectory(string directoryPath)
+    {
+        // Decrypted plaintext copies are overwritten before deletion so they do not linger on disk.
+        SecureDeleteDirectory(directoryPath);
     }
 
     private sealed class VaultDirectoryNodeTag

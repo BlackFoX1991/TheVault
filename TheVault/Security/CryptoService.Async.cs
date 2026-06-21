@@ -22,7 +22,7 @@ public static partial class CryptoService
         await AtomicFile.WriteAllTextAsync(GetPublicKeySidecarPath(path), publicPem, Encoding.UTF8, cancellationToken);
     }
 
-    public static async Task<RSA> LoadPrivateKeyAsync(string path, string password, CancellationToken cancellationToken = default)
+    public static async Task<RSA> LoadPrivateKeyAsync(string path, string password, bool allowRawPem = false, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path))
         {
@@ -32,6 +32,11 @@ public static partial class CryptoService
         string text = (await File.ReadAllTextAsync(path, Encoding.UTF8, cancellationToken)).Trim();
         if (text.StartsWith("-----BEGIN", StringComparison.Ordinal))
         {
+            if (!allowRawPem)
+            {
+                throw new InvalidDataException(RawKeyRejectedMessage);
+            }
+
             return ImportPrivatePem(text);
         }
 

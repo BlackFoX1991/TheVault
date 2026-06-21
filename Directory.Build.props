@@ -1,0 +1,27 @@
+<Project>
+
+  <!--
+    Central version for all TheVault projects (CLI, API, GUI). Pre-1.0: the format still breaks
+    deliberately between feature waves and there is no release/backup story yet, so the project stays
+    in the 0.x range. Bump the minor for each feature wave; reset to 1.0.0 once the format is frozen.
+  -->
+  <PropertyGroup>
+    <Version>0.7.0</Version>
+    <AssemblyVersion>0.7.0.0</AssemblyVersion>
+    <FileVersion>0.7.0.0</FileVersion>
+    <Product>TheVault</Product>
+    <Company>BlackFoX1991</Company>
+    <Authors>BlackFoX1991</Authors>
+    <Copyright>© 2026 Artur Loewen</Copyright>
+  </PropertyGroup>
+
+  <!--
+    Build 64-bit everywhere without the per-platform output split. PlatformTarget=x64 forces 64-bit
+    codegen while the active Platform stays AnyCPU, so every project (and a plain `dotnet build`) emits
+    to a single bin\<Config>\<tfm> path instead of a separate bin\x64\... tree.
+  -->
+  <PropertyGroup>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+</Project>
