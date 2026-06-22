@@ -4,7 +4,7 @@ The desktop application is an Explorer-style front end for everything the engine
 Windows (`net10.0-windows`).
 
 ```powershell
-dotnet run --project TheVault.WinForms
+TheVault.GUI
 ```
 
 The app starts with **no vault open**. Create or open one from the main window.
