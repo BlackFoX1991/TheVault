@@ -27,6 +27,8 @@ public partial class MainForm : Form, IMessageFilter
     private ImageList _entrySmallImageList = null!;
     private ImageList _entryLargeImageList = null!;
     private CancellationTokenSource? _selectionInfoCts;
+    private CancellationTokenSource? _folderSizeCts;
+    private readonly Dictionary<string, VaultDirectoryStats> _folderSizes = new(StringComparer.Ordinal);
     private readonly Dictionary<View, ToolStripMenuItem> _viewModeMenuItems = new();
     private readonly Dictionary<View, ToolStripMenuItem> _viewModeToolbarItems = new();
 
@@ -761,6 +763,86 @@ public partial class MainForm : Form, IMessageFilter
         _ = ComputeFolderSelectionInfoAsync(entry.Path, entry.Name, cts.Token);
     }
 
+    /// <summary>Fills the Size column for the folders in the current listing with their recursive total
+    /// size. Cached values are applied instantly; missing ones are fetched once for the whole directory
+    /// (a single context load via <see cref="IVaultClient.GetChildDirectoryStatsAsync"/>) in the
+    /// background, with the previous fetch cancelled on every re-render/navigation.</summary>
+    private void RefreshFolderSizes()
+    {
+        _folderSizeCts?.Cancel();
+        _folderSizeCts?.Dispose();
+        _folderSizeCts = null;
+
+        if (_currentDirectoryView is null)
+        {
+            return;
+        }
+
+        if (ApplyFolderSizes())
+        {
+            CancellationTokenSource cts = new CancellationTokenSource();
+            _folderSizeCts = cts;
+            _ = FetchFolderSizesAsync(_currentPath, cts.Token);
+        }
+    }
+
+    /// <summary>Writes cached folder sizes into the Size column and a "calculating" placeholder for the
+    /// rest. Returns whether any folder still lacks a cached size.</summary>
+    private bool ApplyFolderSizes()
+    {
+        bool anyMissing = false;
+        foreach (ListViewItem item in entryListView.Items)
+        {
+            if (item.Tag is not VaultEntryView entry || !IsDirectory(entry))
+            {
+                continue;
+            }
+
+            if (_folderSizes.TryGetValue(entry.Path, out VaultDirectoryStats? stats))
+            {
+                item.SubItems[2].Text = FormatBytes(stats.TotalSize);
+            }
+            else
+            {
+                item.SubItems[2].Text = "…";
+                anyMissing = true;
+            }
+        }
+
+        return anyMissing;
+    }
+
+    private async Task FetchFolderSizesAsync(string directoryPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlyDictionary<string, VaultDirectoryStats> stats =
+                await Session.Client.GetChildDirectoryStatsAsync(directoryPath, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<string, VaultDirectoryStats> pair in stats)
+            {
+                _folderSizes[pair.Key] = pair.Value;
+            }
+
+            if (string.Equals(_currentPath, directoryPath, StringComparison.Ordinal))
+            {
+                ApplyFolderSizes();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer listing.
+        }
+        catch
+        {
+            // Folder sizes are a non-critical convenience; leave the placeholders on failure.
+        }
+    }
+
     private async Task ComputeFolderSelectionInfoAsync(string folderPath, string folderName, CancellationToken cancellationToken)
     {
         try
@@ -890,6 +972,7 @@ public partial class MainForm : Form, IMessageFilter
 
         Session.UpdateMetadata(snapshot.Overview, snapshot.SessionInfo);
         _directoryCache.Clear();
+        _folderSizes.Clear();
         foreach (KeyValuePair<string, VaultDirectoryView> pair in snapshot.Directories)
         {
             _directoryCache[pair.Key] = pair.Value;
@@ -2581,6 +2664,8 @@ public partial class MainForm : Form, IMessageFilter
 
         entryListView.EndUpdate();
 
+        RefreshFolderSizes();
+
         pathToolStripStatusLabel.Text = $"Path: {VaultPathUtility.GetDisplayPath(_currentPath)}";
         itemsToolStripStatusLabel.Text = filter.Length == 0
             ? $"Items: {_currentDirectoryView.Entries.Count}"
@@ -2823,6 +2908,7 @@ public partial class MainForm : Form, IMessageFilter
 
         _autoLockTimer?.Stop();
         _selectionInfoCts?.Cancel();
+        _folderSizeCts?.Cancel();
 
         lock (_openedFileSessions)
         {
