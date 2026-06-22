@@ -115,6 +115,13 @@ public partial class PathOperationDialog : Form
             return;
         }
 
+        if (!ValidateTargetName(resolvedTargetPath, out string nameError))
+        {
+            MessageBox.Show(this, nameError, "Invalid Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            (Mode == PathOperationMode.Rename ? newNameTextBox : destinationPathTextBox).Focus();
+            return;
+        }
+
         if (string.Equals(resolvedTargetPath, _sourcePath, StringComparison.Ordinal))
         {
             MessageBox.Show(this, "The target path must be different from the source path.", "No Change", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -124,5 +131,13 @@ public partial class PathOperationDialog : Form
         TargetPath = resolvedTargetPath;
         DialogResult = DialogResult.OK;
         Close();
+    }
+
+    /// <summary>Validates that every segment of the resolved target path follows the Windows naming rules
+    /// (so a rename never produces a name, and a copy/move never produces a folder, that cannot exist on
+    /// a real filesystem).</summary>
+    private static bool ValidateTargetName(string resolvedTargetPath, out string error)
+    {
+        return WindowsNameValidator.TryValidateRelativePath(resolvedTargetPath, out error);
     }
 }

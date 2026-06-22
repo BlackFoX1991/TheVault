@@ -23,6 +23,21 @@ internal sealed class AppUiState
     /// <summary>Whether the vault integrity is verified automatically right after opening.</summary>
     public bool VerifyOnOpen { get; set; }
 
+    /// <summary>Per-file-extension icons shown in the explorer list. The key is the lowercase extension
+    /// including the leading dot (e.g. <c>.pdf</c>); the value is a Base64-encoded PNG.</summary>
+    public Dictionary<string, string> FileTypeIcons { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Base64-encoded PNG shown for directories. <c>null</c> uses the built-in default.</summary>
+    public string? FolderIcon { get; set; }
+
+    /// <summary>Base64-encoded PNG shown for files without a per-extension icon. <c>null</c> uses the
+    /// built-in default.</summary>
+    public string? GenericFileIcon { get; set; }
+
+    /// <summary>The explorer list view mode, stored as the name of a <see cref="View"/> value
+    /// (e.g. <c>Details</c>, <c>LargeIcon</c>). Defaults to <see cref="View.Details"/>.</summary>
+    public string EntryListViewMode { get; set; } = nameof(View.Details);
+
     public List<RecentVaultEntry> RecentVaults { get; set; } = new();
 }
 

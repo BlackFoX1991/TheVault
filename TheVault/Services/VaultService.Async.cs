@@ -716,6 +716,46 @@ public sealed partial class VaultService
         return new VaultDirectoryView(path, entries, HasRight(ctx, path, "create"), HasRight(ctx, path, "admin"), HasRight(ctx, path, "delete"));
     }
 
+    /// <summary>Totals the size and item count of a directory subtree in a single pass over the in-memory
+    /// node index, loading the vault context only once (unlike repeated <see cref="BrowseDirectoryAsync"/>
+    /// calls). Honors the same <c>list</c> permission model: subtrees the caller may not list are not
+    /// descended into, so no size/count of hidden content is exposed.</summary>
+    public async Task<VaultDirectoryStats> ComputeDirectoryStatsAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string root = VfsPath.Normalize(cli.Get("vpath", "/"));
+        EnsureDirectory(ctx.Index, root);
+        EnsureRight(ctx, root, "list");
+
+        long totalSize = 0;
+        long itemCount = 0;
+        Stack<string> pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string directory = pending.Pop();
+            foreach (VfsNode child in EnumerateChildren(ctx.Index, directory))
+            {
+                itemCount++;
+                if (child.Type == "dir")
+                {
+                    if (HasRight(ctx, child.Path, "list"))
+                    {
+                        pending.Push(child.Path);
+                    }
+                }
+                else
+                {
+                    totalSize += child.Size;
+                }
+            }
+        }
+
+        return new VaultDirectoryStats(totalSize, itemCount);
+    }
+
     public async Task<VaultNodeDetails> GetNodeDetailsAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
         await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);

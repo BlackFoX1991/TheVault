@@ -115,13 +115,20 @@ public partial class OpenVaultDialog : Form
     }
 
     /// <summary>When external-key lookup is enabled and a key is found under
-    /// <c>&lt;drive&gt;\VAULT_KEYS\&lt;name&gt;</c>, that path wins; otherwise the configured key is used.</summary>
+    /// <c>&lt;drive&gt;\VAULT_KEYS\&lt;name&gt;</c>, that path wins; otherwise the configured key is used.
+    /// The name comes from the recent-vault entry when available, otherwise it falls back to the vault
+    /// folder name; if that still finds nothing, an unambiguous single key under VAULT_KEYS is used.</summary>
     private string? ResolveKeyPath()
     {
         string? configuredKeyPath = NormalizeOptionalText(keyPathTextBox.Text);
         if (preferExternalKeyCheckBox.Checked)
         {
-            string? externalKeyPath = ExternalKeyLocator.Locate(_initialName);
+            string? vaultName = string.IsNullOrWhiteSpace(_initialName)
+                ? DeriveVaultNameFromPath(vaultPathTextBox.Text)
+                : _initialName;
+
+            string? externalKeyPath = ExternalKeyLocator.Locate(vaultName)
+                ?? ExternalKeyLocator.LocateSingleCandidate();
             if (externalKeyPath is not null)
             {
                 return externalKeyPath;
@@ -129,6 +136,25 @@ public partial class OpenVaultDialog : Form
         }
 
         return configuredKeyPath;
+    }
+
+    /// <summary>Derives a vault name from its folder path (the trailing folder name), used to locate the
+    /// external key when no explicit name is known (e.g. opening a vault not in the recent list).</summary>
+    private static string? DeriveVaultNameFromPath(string? vaultPath)
+    {
+        if (string.IsNullOrWhiteSpace(vaultPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return NormalizeOptionalText(Path.GetFileName(Path.TrimEndingDirectorySeparator(vaultPath.Trim())));
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void PersistRecentVault()
