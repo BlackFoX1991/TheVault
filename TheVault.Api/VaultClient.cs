@@ -65,6 +65,11 @@ public sealed class VaultClient : IVaultClient
         return _service.BrowseDirectoryAsync(BuildCli("ls", ("vpath", vpath)), cancellationToken);
     }
 
+    public Task<VaultDirectoryStats> GetDirectoryStatsAsync(string vpath = "/", CancellationToken cancellationToken = default)
+    {
+        return _service.ComputeDirectoryStatsAsync(BuildCli("ls", ("vpath", vpath)), cancellationToken);
+    }
+
     public VaultTreeNode GetTree(string vpath = "/")
     {
         return BuildTree(VfsPath.Normalize(vpath));

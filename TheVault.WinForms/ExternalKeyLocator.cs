@@ -49,6 +49,67 @@ internal static class ExternalKeyLocator
     }
 
     /// <summary>
+    /// Fallback for when the vault name is unknown: returns the single key found under
+    /// <c>&lt;drive&gt;\VAULT_KEYS\…</c> across all external drives, but only when exactly one candidate
+    /// exists. This lets an unambiguous single-vault setup auto-load without knowing the name, while
+    /// refusing to guess when several keys are present.
+    /// </summary>
+    public static string? LocateSingleCandidate()
+    {
+        return LocateSingleCandidate(EnumerateReadyDriveRoots(), TryGetSystemDriveRoot());
+    }
+
+    /// <summary>Testable core for <see cref="LocateSingleCandidate()"/>.</summary>
+    internal static string? LocateSingleCandidate(IEnumerable<string> driveRoots, string? systemRoot)
+    {
+        string? candidate = null;
+        foreach (string driveRoot in driveRoots)
+        {
+            if (systemRoot is not null && string.Equals(driveRoot, systemRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string keysRoot = Path.Combine(driveRoot, RootFolderName);
+            foreach (string directory in EnumerateKeyDirectories(keysRoot))
+            {
+                string? keyFile = TryFindKeyFile(directory);
+                if (keyFile is null)
+                {
+                    continue;
+                }
+
+                if (candidate is not null)
+                {
+                    return null; // More than one key – ambiguous, require a name.
+                }
+
+                candidate = keyFile;
+            }
+        }
+
+        return candidate;
+    }
+
+    /// <summary>The VAULT_KEYS root plus its immediate per-vault subfolders, skipping unreadable drives.</summary>
+    private static IEnumerable<string> EnumerateKeyDirectories(string keysRoot)
+    {
+        try
+        {
+            if (!Directory.Exists(keysRoot))
+            {
+                return Array.Empty<string>();
+            }
+
+            return Directory.GetDirectories(keysRoot).Prepend(keysRoot);
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    /// <summary>
     /// Picks where a brand-new vault's owner key should be written when external-key storage is enabled:
     /// <c>&lt;firstReadyNonSystemRoot&gt;\VAULT_KEYS\&lt;vaultName&gt;\owner.key.json</c>. Returns <c>null</c>
     /// when no external (non-system) drive is ready or no name is given, so the caller can fail loudly

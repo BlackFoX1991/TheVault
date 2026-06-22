@@ -73,6 +73,82 @@ internal sealed class UiStateStore
         set { lock (_sync) { _state.VerifyOnOpen = value; PersistState(); } }
     }
 
+    public View EntryListViewMode
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return Enum.TryParse(_state.EntryListViewMode, out View mode) ? mode : View.Details;
+            }
+        }
+        set
+        {
+            lock (_sync)
+            {
+                string name = value.ToString();
+                if (string.Equals(_state.EntryListViewMode, name, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _state.EntryListViewMode = name;
+                PersistState();
+            }
+        }
+    }
+
+    public string? FolderIcon
+    {
+        get { lock (_sync) { return _state.FolderIcon; } }
+    }
+
+    public string? GenericFileIcon
+    {
+        get { lock (_sync) { return _state.GenericFileIcon; } }
+    }
+
+    public IReadOnlyDictionary<string, string> GetFileTypeIcons()
+    {
+        lock (_sync)
+        {
+            return new Dictionary<string, string>(_state.FileTypeIcons, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>Replaces the icon configuration in a single atomic write. A <c>null</c> value clears
+    /// the corresponding default icon; entries with empty values are ignored.</summary>
+    public void SaveIconSettings(string? folderIcon, string? genericFileIcon, IReadOnlyDictionary<string, string> fileTypeIcons)
+    {
+        ArgumentNullException.ThrowIfNull(fileTypeIcons);
+
+        lock (_sync)
+        {
+            _state.FolderIcon = string.IsNullOrWhiteSpace(folderIcon) ? null : folderIcon;
+            _state.GenericFileIcon = string.IsNullOrWhiteSpace(genericFileIcon) ? null : genericFileIcon;
+
+            _state.FileTypeIcons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, string> pair in fileTypeIcons)
+            {
+                string extension = NormalizeExtension(pair.Key);
+                if (extension.Length > 1 && !string.IsNullOrWhiteSpace(pair.Value))
+                {
+                    _state.FileTypeIcons[extension] = pair.Value;
+                }
+            }
+
+            PersistState();
+        }
+    }
+
+    /// <summary>Normalizes a file extension to lowercase with a single leading dot (e.g. <c>PDF</c> or
+    /// <c>.PDF</c> become <c>.pdf</c>). Returns <c>"."</c> for blank input.</summary>
+    public static string NormalizeExtension(string? extension)
+    {
+        string trimmed = (extension ?? string.Empty).Trim().TrimStart('.').ToLowerInvariant();
+        return "." + trimmed;
+    }
+
     public void RemoveRecentVault(string vaultPath)
     {
         if (string.IsNullOrWhiteSpace(vaultPath))

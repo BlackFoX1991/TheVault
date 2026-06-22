@@ -305,11 +305,11 @@ partial class AppSettingsDialog
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         CancelButton = cancelButton;
-        ClientSize = new Size(560, 556);
+        ClientSize = new Size(560, 812);
         Controls.Add(rootTableLayoutPanel);
         DoubleBuffered = true;
         MinimizeBox = false;
-        MinimumSize = new Size(576, 595);
+        MinimumSize = new Size(576, 700);
         Name = "AppSettingsDialog";
         Padding = new Padding(16);
         ShowInTaskbar = false;

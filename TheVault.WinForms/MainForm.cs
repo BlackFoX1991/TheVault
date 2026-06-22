@@ -24,6 +24,21 @@ public partial class MainForm : Form, IMessageFilter
     private bool _isLocked;
     private bool _layoutRestored;
     private bool _messageFilterAdded;
+    private ImageList _entrySmallImageList = null!;
+    private ImageList _entryLargeImageList = null!;
+    private CancellationTokenSource? _selectionInfoCts;
+    private readonly Dictionary<View, ToolStripMenuItem> _viewModeMenuItems = new();
+    private readonly Dictionary<View, ToolStripMenuItem> _viewModeToolbarItems = new();
+
+    /// <summary>The explorer list view modes offered in the View menu and toolbar dropdown.</summary>
+    private static readonly (View Mode, string Label)[] ViewModeChoices =
+    {
+        (View.Details, "Details"),
+        (View.List, "List"),
+        (View.LargeIcon, "Large icons"),
+        (View.SmallIcon, "Small icons"),
+        (View.Tile, "Tiles"),
+    };
 
     public MainForm(IVaultToolkit toolkit)
     {
@@ -35,6 +50,80 @@ public partial class MainForm : Form, IMessageFilter
         CleanupTemporaryWorkspace();
 
         this.aboutToolStripMenuItem.Click += AboutToolStripMenuItem_Click;
+
+        InitializeEntryIconsAndViewModes();
+    }
+
+    /// <summary>Wires the explorer list to the configurable file-type icons and builds the view-mode
+    /// switcher (View menu + toolbar dropdown). Both are kept in sync via <see cref="ApplyEntryListViewMode"/>.</summary>
+    private void InitializeEntryIconsAndViewModes()
+    {
+        _entrySmallImageList = new ImageList();
+        _entryLargeImageList = new ImageList();
+        components.Add(_entrySmallImageList);
+        components.Add(_entryLargeImageList);
+        entryListView.SmallImageList = _entrySmallImageList;
+        entryListView.LargeImageList = _entryLargeImageList;
+        RebuildEntryImageLists();
+
+        ToolStripMenuItem viewMenu = new ToolStripMenuItem("&View");
+        ToolStripDropDownButton viewToolbarButton = new ToolStripDropDownButton("View")
+        {
+            DisplayStyle = ToolStripItemDisplayStyle.Text,
+        };
+
+        foreach ((View mode, string label) in ViewModeChoices)
+        {
+            ToolStripMenuItem menuItem = new ToolStripMenuItem(label) { Tag = mode };
+            menuItem.Click += ViewModeItem_Click;
+            viewMenu.DropDownItems.Add(menuItem);
+            _viewModeMenuItems[mode] = menuItem;
+
+            ToolStripMenuItem toolbarItem = new ToolStripMenuItem(label) { Tag = mode };
+            toolbarItem.Click += ViewModeItem_Click;
+            viewToolbarButton.DropDownItems.Add(toolbarItem);
+            _viewModeToolbarItems[mode] = toolbarItem;
+        }
+
+        int aboutIndex = mainMenuStrip.Items.IndexOf(aboutToolStripMenuItem);
+        mainMenuStrip.Items.Insert(aboutIndex < 0 ? mainMenuStrip.Items.Count : aboutIndex, viewMenu);
+
+        mainToolStrip.Items.Add(new ToolStripSeparator());
+        mainToolStrip.Items.Add(viewToolbarButton);
+
+        ApplyEntryListViewMode(UiStateStore.Instance.EntryListViewMode);
+    }
+
+    /// <summary>Rebuilds the explorer image lists from the persisted icon settings. Call after the icon
+    /// configuration changes so the new icons take effect.</summary>
+    private void RebuildEntryImageLists()
+    {
+        FileIconCatalog.BuildImageLists(_entrySmallImageList, _entryLargeImageList);
+    }
+
+    private void ViewModeItem_Click(object? sender, EventArgs e)
+    {
+        if (sender is ToolStripMenuItem item && item.Tag is View mode)
+        {
+            ApplyEntryListViewMode(mode);
+            UiStateStore.Instance.EntryListViewMode = mode;
+        }
+    }
+
+    /// <summary>Applies the list view mode and refreshes the checkmarks in both the View menu and the
+    /// toolbar dropdown so the two switchers stay in sync.</summary>
+    private void ApplyEntryListViewMode(View mode)
+    {
+        entryListView.View = mode;
+        foreach ((View candidate, ToolStripMenuItem menuItem) in _viewModeMenuItems)
+        {
+            menuItem.Checked = candidate == mode;
+        }
+
+        foreach ((View candidate, ToolStripMenuItem toolbarItem) in _viewModeToolbarItems)
+        {
+            toolbarItem.Checked = candidate == mode;
+        }
     }
 
     /// <summary>The open vault for the current session. Throws when no vault is open; callers reachable
@@ -376,6 +465,11 @@ public partial class MainForm : Form, IMessageFilter
         OpenSelectedEntry();
     }
 
+    private void ListOpenWithToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        OpenSelectedEntryWithPicker();
+    }
+
     private void ExportToolStripMenuItem_Click(object? sender, EventArgs e)
     {
         ExportSelectedEntries();
@@ -623,6 +717,76 @@ public partial class MainForm : Form, IMessageFilter
     private void EntryListView_SelectedIndexChanged(object? sender, EventArgs e)
     {
         UpdateActionStates();
+        UpdateSelectionInfo();
+    }
+
+    /// <summary>Shows the selected item's size in the status bar: files immediately, folders after an
+    /// asynchronous recursive walk that totals every nested file and counts every entry. A
+    /// <see cref="CancellationTokenSource"/> cancels the previous walk whenever the selection changes, so
+    /// quickly clicking through large folders neither blocks the UI nor leaves a stale result.</summary>
+    private void UpdateSelectionInfo()
+    {
+        _selectionInfoCts?.Cancel();
+        _selectionInfoCts?.Dispose();
+        _selectionInfoCts = null;
+
+        int count = entryListView.SelectedItems.Count;
+        if (count == 0)
+        {
+            selectionToolStripStatusLabel.Text = string.Empty;
+            return;
+        }
+
+        if (count > 1)
+        {
+            selectionToolStripStatusLabel.Text = $"{count} items selected";
+            return;
+        }
+
+        if (entryListView.SelectedItems[0].Tag is not VaultEntryView entry)
+        {
+            selectionToolStripStatusLabel.Text = string.Empty;
+            return;
+        }
+
+        if (!IsDirectory(entry))
+        {
+            selectionToolStripStatusLabel.Text = $"{entry.Name} — {FormatBytes(entry.Size)} ({entry.Size:n0} bytes)";
+            return;
+        }
+
+        selectionToolStripStatusLabel.Text = $"{entry.Name} — calculating…";
+        CancellationTokenSource cts = new CancellationTokenSource();
+        _selectionInfoCts = cts;
+        _ = ComputeFolderSelectionInfoAsync(entry.Path, entry.Name, cts.Token);
+    }
+
+    private async Task ComputeFolderSelectionInfoAsync(string folderPath, string folderName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Single in-memory pass over the node index (one context load) instead of a per-subfolder
+            // browse; honors the same list-permission model server-side.
+            VaultDirectoryStats stats = await Session.Client.GetDirectoryStatsAsync(folderPath, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            string itemWord = stats.ItemCount == 1 ? "item" : "items";
+            selectionToolStripStatusLabel.Text = $"{folderName} — {stats.ItemCount} {itemWord}, {FormatBytes(stats.TotalSize)}";
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer selection; nothing to show.
+        }
+        catch
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                selectionToolStripStatusLabel.Text = $"{folderName} — (size unavailable)";
+            }
+        }
     }
 
     private void EntryListView_KeyDown(object? sender, KeyEventArgs e)
@@ -954,6 +1118,7 @@ public partial class MainForm : Form, IMessageFilter
     private void AddEntryRow(VaultEntryView entry, string displayName)
     {
         ListViewItem item = new ListViewItem(displayName);
+        item.ImageKey = FileIconCatalog.ResolveImageKey(entry, _entrySmallImageList);
         item.SubItems.Add(IsDirectory(entry) ? "Folder" : entry.Type);
         item.SubItems.Add(FormatSize(entry));
         item.SubItems.Add(entry.ModifiedUtc);
@@ -988,13 +1153,8 @@ public partial class MainForm : Form, IMessageFilter
     {
         try
         {
-            string tempDirectory = Path.Combine(_temporaryWorkspaceRoot, Guid.NewGuid().ToString("N"));
-            EnsureHardenedDirectory(tempDirectory);
+            (string tempDirectory, string tempFilePath, string originalHash) = ExportEntryToTemp(entry);
 
-            string tempFilePath = Path.Combine(tempDirectory, entry.Name);
-            ProgressDialog.Execute(this, "Opening File", "Exporting the file to a temporary location...", options => Session.Client.ExportFileAsync(entry.Path, tempFilePath, options));
-
-            string originalHash = ComputeFileHash(tempFilePath);
             ProcessStartInfo startInfo = new ProcessStartInfo(tempFilePath)
             {
                 UseShellExecute = true
@@ -1021,6 +1181,177 @@ public partial class MainForm : Form, IMessageFilter
         }
     }
 
+    /// <summary>Opens the selected single file through the Windows "Open with…" picker. Because the picker
+    /// launches the chosen program detached (no trackable process), edits are detected via a
+    /// <see cref="FileSystemWatcher"/> on the exported temp file rather than on process exit.</summary>
+    private void OpenSelectedEntryWithPicker()
+    {
+        VaultEntryView? entry = GetSelectedEntry();
+        if (entry is null || IsDirectory(entry))
+        {
+            return;
+        }
+
+        try
+        {
+            (string tempDirectory, string tempFilePath, string originalHash) = ExportEntryToTemp(entry);
+            OpenedFileSession session = new OpenedFileSession(null, entry.Path, tempDirectory, tempFilePath, originalHash);
+            lock (_openedFileSessions)
+            {
+                _openedFileSessions.Add(session);
+            }
+
+            StartReimportWatcher(session);
+
+            if (!NativeOpenWith.Show(this, tempFilePath))
+            {
+                // User cancelled the picker before choosing a program: nothing will edit the file, so
+                // drop the watcher and clean up immediately.
+                RemoveAndCleanupSession(session, deleteTempDirectory: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError("Open With", ex);
+        }
+    }
+
+    private (string TempDirectory, string TempFilePath, string OriginalHash) ExportEntryToTemp(VaultEntryView entry)
+    {
+        string tempDirectory = Path.Combine(_temporaryWorkspaceRoot, Guid.NewGuid().ToString("N"));
+        EnsureHardenedDirectory(tempDirectory);
+
+        string tempFilePath = Path.Combine(tempDirectory, entry.Name);
+        ProgressDialog.Execute(this, "Opening File", "Exporting the file to a temporary location...", options => Session.Client.ExportFileAsync(entry.Path, tempFilePath, options));
+
+        string originalHash = ComputeFileHash(tempFilePath);
+        return (tempDirectory, tempFilePath, originalHash);
+    }
+
+    /// <summary>Watches the exported temp file; once external writes settle and the file is unlocked, the
+    /// modified copy is offered back into the vault (one-shot, mirroring the default-open behaviour).</summary>
+    private void StartReimportWatcher(OpenedFileSession session)
+    {
+        System.Windows.Forms.Timer debounceTimer = new System.Windows.Forms.Timer { Interval = 1500 };
+        debounceTimer.Tick += (_, _) =>
+        {
+            debounceTimer.Stop();
+            TryHandleWatcherReimport(session);
+        };
+
+        FileSystemWatcher watcher = new FileSystemWatcher(session.TempDirectory)
+        {
+            Filter = Path.GetFileName(session.TempFilePath),
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size,
+            IncludeSubdirectories = false,
+        };
+        watcher.Changed += (_, _) =>
+        {
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+
+            // Restart the debounce on the UI thread; we react only once writes have settled.
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    debounceTimer.Stop();
+                    debounceTimer.Start();
+                }));
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        };
+
+        session.Watcher = watcher;
+        session.DebounceTimer = debounceTimer;
+        watcher.EnableRaisingEvents = true;
+    }
+
+    private void TryHandleWatcherReimport(OpenedFileSession session)
+    {
+        if (session.ReimportHandled)
+        {
+            return;
+        }
+
+        if (!File.Exists(session.TempFilePath) || IsFileLocked(session.TempFilePath))
+        {
+            // Still being written (or briefly gone during a save); wait for the next settle.
+            session.DebounceTimer?.Start();
+            return;
+        }
+
+        string updatedHash;
+        try
+        {
+            updatedHash = ComputeFileHash(session.TempFilePath);
+        }
+        catch
+        {
+            session.DebounceTimer?.Start();
+            return;
+        }
+
+        if (string.Equals(updatedHash, session.OriginalHash, StringComparison.OrdinalIgnoreCase))
+        {
+            // No change yet; keep watching for a later edit.
+            return;
+        }
+
+        session.ReimportHandled = true;
+        DisposeWatcher(session);
+        OfferReimportIfModified(session);
+    }
+
+    private static bool IsFileLocked(string path)
+    {
+        try
+        {
+            using FileStream _ = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void DisposeWatcher(OpenedFileSession session)
+    {
+        if (session.Watcher is not null)
+        {
+            session.Watcher.EnableRaisingEvents = false;
+            session.Watcher.Dispose();
+            session.Watcher = null;
+        }
+
+        session.DebounceTimer?.Stop();
+        session.DebounceTimer?.Dispose();
+        session.DebounceTimer = null;
+    }
+
+    private void RemoveAndCleanupSession(OpenedFileSession session, bool deleteTempDirectory)
+    {
+        DisposeWatcher(session);
+        lock (_openedFileSessions)
+        {
+            _openedFileSessions.Remove(session);
+        }
+
+        if (deleteTempDirectory)
+        {
+            TryDeleteDirectory(session.TempDirectory);
+        }
+    }
+
     private void OpenedProcess_Exited(object? sender, EventArgs e)
     {
         if (sender is not Process process)
@@ -1044,11 +1375,19 @@ public partial class MainForm : Form, IMessageFilter
             return;
         }
 
-        BeginInvoke(new Action(() => HandleOpenedFileSessionExit(session)));
+        BeginInvoke(new Action(() => OfferReimportIfModified(session)));
     }
 
-    private void HandleOpenedFileSessionExit(OpenedFileSession session)
+    /// <summary>Compares the exported temp file against its original hash and, if it changed, offers to
+    /// write it back into the vault. Shared by the default-open (process-exit) and the "Open with…"
+    /// (file-watcher) flows. The session is removed from tracking here so it is not cleaned up twice.</summary>
+    private void OfferReimportIfModified(OpenedFileSession session)
     {
+        lock (_openedFileSessions)
+        {
+            _openedFileSessions.Remove(session);
+        }
+
         if (!File.Exists(session.TempFilePath))
         {
             TryDeleteDirectory(session.TempDirectory);
@@ -1096,6 +1435,12 @@ public partial class MainForm : Form, IMessageFilter
         string? input = TextPromptDialog.Prompt(this, "New Folder", "Enter the new folder name or a relative vault path:");
         if (string.IsNullOrWhiteSpace(input))
         {
+            return;
+        }
+
+        if (!WindowsNameValidator.TryValidateRelativePath(input, out string nameError))
+        {
+            MessageBox.Show(this, nameError, "Invalid Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -1148,6 +1493,12 @@ public partial class MainForm : Form, IMessageFilter
 
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
+            return;
+        }
+
+        if (!WindowsNameValidator.TryValidateRelativePath(dialog.VaultPath, out string nameError))
+        {
+            MessageBox.Show(this, nameError, "Invalid Name", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -1341,6 +1692,7 @@ public partial class MainForm : Form, IMessageFilter
         bool entryIsDirectory = single && IsDirectory(selectedEntry!);
         bool canOpenEntry = single && (entryIsDirectory || selectedEntry!.CanRead);
         bool canEditTextEntry = single && !entryIsDirectory && selectedEntry!.CanRead;
+        bool canOpenWithEntry = single && !entryIsDirectory && selectedEntry!.CanRead;
         bool canExportEntry = selectedEntries.Any(entry => !IsDirectory(entry) && entry.CanRead);
         bool canCopyEntry = hasEntry;
         bool canMoveEntry = hasEntry && selectedEntries.All(entry => entry.CanDelete);
@@ -1379,6 +1731,7 @@ public partial class MainForm : Form, IMessageFilter
         renameToolStripMenuItem.Enabled = canRenameEntry;
         deleteToolStripMenuItem.Enabled = canDeleteEntry;
         listOpenToolStripMenuItem.Enabled = canOpenEntry;
+        listOpenWithToolStripMenuItem.Enabled = canOpenWithEntry;
         listEditTextToolStripMenuItem.Enabled = canEditTextEntry;
         listExportToolStripMenuItem.Enabled = canExportEntry;
         listCopyToolStripMenuItem.Enabled = canCopyEntry;
@@ -1946,13 +2299,13 @@ public partial class MainForm : Form, IMessageFilter
 
     private static string FormatSize(VaultEntryView entry)
     {
-        if (IsDirectory(entry))
-        {
-            return string.Empty;
-        }
+        return IsDirectory(entry) ? string.Empty : FormatBytes(entry.Size);
+    }
 
+    private static string FormatBytes(long bytes)
+    {
         string[] units = { "B", "KB", "MB", "GB", "TB" };
-        double value = entry.Size;
+        double value = bytes;
         int unitIndex = 0;
         while (value >= 1024 && unitIndex < units.Length - 1)
         {
@@ -2367,6 +2720,11 @@ public partial class MainForm : Form, IMessageFilter
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
             ConfigureAutoLock();
+            RebuildEntryImageLists();
+            if (_currentDirectoryView is not null)
+            {
+                RenderCurrentEntries();
+            }
         }
     }
 
@@ -2464,6 +2822,16 @@ public partial class MainForm : Form, IMessageFilter
         }
 
         _autoLockTimer?.Stop();
+        _selectionInfoCts?.Cancel();
+
+        lock (_openedFileSessions)
+        {
+            foreach (OpenedFileSession session in _openedFileSessions)
+            {
+                DisposeWatcher(session);
+            }
+        }
+
         SecureCleanupAllTemporaryWorkspace();
         base.OnFormClosed(e);
     }
@@ -2803,12 +3171,30 @@ public partial class MainForm : Form, IMessageFilter
         string SourcePath,
         string OutputPath);
 
-    private sealed record OpenedFileSession(
-        int ProcessId,
-        string VaultPath,
-        string TempDirectory,
-        string TempFilePath,
-        string OriginalHash);
+    /// <summary>Tracks a vault file that was exported to a temporary location and opened externally, so a
+    /// modified copy can be offered back into the vault. Default opens track the launched process
+    /// (<see cref="ProcessId"/>); "Open with…" opens have no trackable process and watch the temp file via
+    /// <see cref="Watcher"/> instead.</summary>
+    private sealed class OpenedFileSession
+    {
+        public OpenedFileSession(int? processId, string vaultPath, string tempDirectory, string tempFilePath, string originalHash)
+        {
+            ProcessId = processId;
+            VaultPath = vaultPath;
+            TempDirectory = tempDirectory;
+            TempFilePath = tempFilePath;
+            OriginalHash = originalHash;
+        }
+
+        public int? ProcessId { get; }
+        public string VaultPath { get; }
+        public string TempDirectory { get; }
+        public string TempFilePath { get; }
+        public string OriginalHash { get; }
+        public FileSystemWatcher? Watcher { get; set; }
+        public System.Windows.Forms.Timer? DebounceTimer { get; set; }
+        public bool ReimportHandled { get; set; }
+    }
 
     private sealed record VaultDragPayload(
         string SourcePath,

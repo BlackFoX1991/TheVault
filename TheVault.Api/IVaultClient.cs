@@ -14,6 +14,7 @@ public interface IVaultClient
     Task<bool> CanEnterDirectoryAsync(string vpath, CancellationToken cancellationToken = default);
     VaultDirectoryView BrowseDirectory(string vpath = "/");
     Task<VaultDirectoryView> BrowseDirectoryAsync(string vpath = "/", CancellationToken cancellationToken = default);
+    Task<VaultDirectoryStats> GetDirectoryStatsAsync(string vpath = "/", CancellationToken cancellationToken = default);
     VaultTreeNode GetTree(string vpath = "/");
     Task<VaultTreeNode> GetTreeAsync(string vpath = "/", CancellationToken cancellationToken = default);
     VaultNodeDetails GetNodeDetails(string vpath);
