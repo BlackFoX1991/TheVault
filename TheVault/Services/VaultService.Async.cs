@@ -728,6 +728,40 @@ public sealed partial class VaultService
         EnsureDirectory(ctx.Index, root);
         EnsureRight(ctx, root, "list");
 
+        return SumSubtree(ctx, root, cancellationToken);
+    }
+
+    /// <summary>Totals each immediate child directory's recursive size and item count in a single context
+    /// load, keyed by child path. Lets the GUI fill the size column for every folder in a listing without
+    /// one context load per folder. Honors the same <c>list</c> permission model as
+    /// <see cref="ComputeDirectoryStatsAsync"/>; children the caller may not list are omitted.</summary>
+    public async Task<IReadOnlyDictionary<string, VaultDirectoryStats>> ComputeChildDirectoryStatsAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string root = VfsPath.Normalize(cli.Get("vpath", "/"));
+        EnsureDirectory(ctx.Index, root);
+        EnsureRight(ctx, root, "list");
+
+        Dictionary<string, VaultDirectoryStats> result = new Dictionary<string, VaultDirectoryStats>(StringComparer.Ordinal);
+        foreach (VfsNode child in EnumerateChildren(ctx.Index, root))
+        {
+            if (child.Type != "dir" || !HasRight(ctx, child.Path, "list"))
+            {
+                continue;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            result[child.Path] = SumSubtree(ctx, child.Path, cancellationToken);
+        }
+
+        return result;
+    }
+
+    /// <summary>Recursively totals the byte size of files and counts every entry under <paramref name="root"/>,
+    /// descending only into directories the caller may list. Operates purely on the in-memory node index.</summary>
+    private static VaultDirectoryStats SumSubtree(VaultContext ctx, string root, CancellationToken cancellationToken)
+    {
         long totalSize = 0;
         long itemCount = 0;
         Stack<string> pending = new Stack<string>();
