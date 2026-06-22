@@ -1,4 +1,4 @@
-# Tutorial — Getting started with TheVault
+# Tutorial - Getting started with TheVault
 
 This walkthrough takes you from nothing to a working, shared, verified vault. It uses the **CLI**
 because every step is explicit and copy-pasteable; the [GUI guide](GUI.md) shows the same flow with
@@ -6,7 +6,7 @@ dialogs.
 
 > In the examples below, run the CLI with `dotnet run --project TheVault --` followed by the
 > command. If you have published a `TheVault` executable, replace that prefix with `TheVault`.
-> Both invocation styles work: `TheVault <command> …` and `TheVault -p <command> …`.
+> Both invocation styles work: `TheVault <command> ...` and `TheVault -p <command> ...`.
 
 ---
 
@@ -20,13 +20,13 @@ dotnet run --project TheVault -- init --path C:\MyVault --pass "correct horse ba
 
 What happened:
 
-- `C:\MyVault\vault.json` — MAC-protected metadata (format, version, KDF parameters, encrypted fields).
-- `C:\MyVault\index.enc` — the encrypted node index.
-- `C:\MyVault\keys\owner.key.json` — your **encrypted private key** (the "owner key").
-- `C:\MyVault\keys\owner.key.pub.pem` — the matching public key (safe to share).
+- `C:\MyVault\vault.json` - MAC-protected metadata (format, version, KDF parameters, encrypted fields).
+- `C:\MyVault\index.enc` - the encrypted node index.
+- `C:\MyVault\keys\owner.key.json` - your **encrypted private key** (the "owner key").
+- `C:\MyVault\keys\owner.key.pub.pem` - the matching public key (safe to share).
 - A `/` root and a `/root` working directory are created for you.
 
-> **Tip:** If you omit `--pass`, the CLI prompts for it without echoing — nothing ends up in your
+> **Tip:** If you omit `--pass`, the CLI prompts for it without echoing - nothing ends up in your
 > shell history. The same key password is used for the owner key unless you pass `--key-pass`.
 
 ### Choosing how hard to hash the password
@@ -82,17 +82,17 @@ dotnet run --project TheVault -- delete --path C:\MyVault --pass "..." --vpath /
 
 ## 4. Share a file with a second person
 
-Sharing in TheVault means **wrapping a file's key for another public key** — you never reveal your
+Sharing in TheVault means **wrapping a file's key for another public key** - you never reveal your
 vault password.
 
-**Step 1 — the other person creates a key** (on their machine) and sends you the `.pub.pem`:
+**Step 1 - the other person creates a key** (on their machine) and sends you the `.pub.pem`:
 
 ```powershell
 dotnet run --project TheVault -- keygen --key C:\Keys\bob.key.json --pass "bob-key-password"
 # produces C:\Keys\bob.key.json (private, stays with Bob) and C:\Keys\bob.key.pub.pem (share this)
 ```
 
-**Step 2 — you grant rights** on a path to Bob's public key:
+**Step 2 - you grant rights** on a path to Bob's public key:
 
 ```powershell
 dotnet run --project TheVault -- grant --path C:\MyVault --pass "..." `
@@ -183,10 +183,10 @@ Continue with the **[GUI guide](GUI.md)**.
 
 ## Where to go next
 
-- **[CLI reference](CLI.md)** — the complete command/option list.
-- **[API reference](API.md)** — embed TheVault in your own .NET application.
-- **[Architecture & core](ARCHITECTURE.md)** — what happens under the hood and why it is safe.
+- **[CLI reference](CLI.md)** - the complete command/option list.
+- **[API reference](API.md)** - embed TheVault in your own .NET application.
+- **[Architecture & core](ARCHITECTURE.md)** - what happens under the hood and why it is safe.
 
-> ⚠️ **Back up your key.** Keep a copy of `keys/owner.key.json` and remember its password. The vault
+> **Back up your key.** Keep a copy of `keys/owner.key.json` and remember its password. The vault
 > password opens the vault; the private key decrypts the files you own/share. Losing both is, by
 > design, unrecoverable.

@@ -15,17 +15,17 @@ at developers and security reviewers.
 
 Inside `TheVault`:
 
-- `Security/CryptoService` — all primitives (KDF, AEAD, HKDF, RSA, MAC, signatures).
-- `Services/VaultService` — the orchestrator (sync + async + maintenance partials).
-- `Services/VaultNodeStore` — the segmented, lazily-loaded node index.
-- `Services/VaultObjectStorageService` — chunked, streamed file-content storage.
-- `Services/VaultJournalStore` — the append-only encrypted audit log.
-- `Services/VaultAnchorStore` — the portable anti-rollback anchor.
-- `Services/VaultAccessCoordinator` — in-process RW lock + cross-process file lock.
-- `Services/VaultRotationRecovery` — crash-safe password rotation.
-- `Storage/AtomicFile` — atomic, flush-to-disk file writes.
-- `Vfs/VfsPath`, `Vfs/VfsNode` — virtual path normalization and node model.
-- `Text/TextEncodingService` — encoding detection/decoding for the GUI editor.
+- `Security/CryptoService` - all primitives (KDF, AEAD, HKDF, RSA, MAC, signatures).
+- `Services/VaultService` - the orchestrator (sync + async + maintenance partials).
+- `Services/VaultNodeStore` - the segmented, lazily-loaded node index.
+- `Services/VaultObjectStorageService` - chunked, streamed file-content storage.
+- `Services/VaultJournalStore` - the append-only encrypted audit log.
+- `Services/VaultAnchorStore` - the portable anti-rollback anchor.
+- `Services/VaultAccessCoordinator` - in-process RW lock + cross-process file lock.
+- `Services/VaultRotationRecovery` - crash-safe password rotation.
+- `Storage/AtomicFile` - atomic, flush-to-disk file writes.
+- `Vfs/VfsPath`, `Vfs/VfsNode` - virtual path normalization and node model.
+- `Text/TextEncodingService` - encoding detection/decoding for the GUI editor.
 
 ## On-disk layout
 
@@ -33,20 +33,20 @@ A vault is a single folder:
 
 ```
 MyVault/
-├─ vault.json                 # MAC-protected metadata (KDF params + encrypted confidential fields)
-├─ index.enc                  # AES-GCM encrypted index (users + node-store seed)
-├─ segments/
-│  └─ <sha256(dirPath)>.seg   # AES-GCM encrypted listing of one directory's children
-├─ objects/
-│  └─ <guid>.blob             # AES-GCM encrypted, chunked file content (legacy: <guid>.json)
-├─ journal/
-│  └─ journal.log             # append-only encrypted JSONL audit log (one AES-GCM record per line)
-├─ keys/
-│  ├─ owner.key.json          # encrypted private-key container
-│  ├─ owner.key.pub.pem       # public-key sidecar
-│  └─ owner.key.anchors.json  # portable anti-rollback anchor (lives next to the key)
-├─ .lock                      # cross-process exclusive lock file (transient)
-└─ .rotatebak/                # transient snapshot during a password rotation
++- vault.json                 # MAC-protected metadata (KDF params + encrypted confidential fields)
++- index.enc                  # AES-GCM encrypted index (users + node-store seed)
++- segments/
+|  +- <sha256(dirPath)>.seg   # AES-GCM encrypted listing of one directory's children
++- objects/
+|  +- <guid>.blob             # AES-GCM encrypted, chunked file content (legacy: <guid>.json)
++- journal/
+|  +- journal.log             # append-only encrypted JSONL audit log (one AES-GCM record per line)
++- keys/
+|  +- owner.key.json          # encrypted private-key container
+|  +- owner.key.pub.pem       # public-key sidecar
+|  +- owner.key.anchors.json  # portable anti-rollback anchor (lives next to the key)
++- .lock                      # cross-process exclusive lock file (transient)
++- .rotatebak/                # transient snapshot during a password rotation
 ```
 
 Nothing on disk reveals file names, sizes, contents, or the tree structure in the clear.
@@ -54,24 +54,24 @@ Nothing on disk reveals file names, sizes, contents, or the tree structure in th
 ## Key hierarchy
 
 ```
-vault password ──Argon2id──▶ vault key (32 bytes)
-                                │
-                 ┌──────────────┼───────────────────────────┐
-            HKDF │         HKDF │                       HKDF │      (direct use)
-                 ▼              ▼                            ▼            ▼
+vault password --Argon2id--> vault key (32 bytes)
+                                |
+                 +--------------+---------------------------+
+            HKDF |         HKDF |                       HKDF |      (direct use)
+                 v              v                            v            v
           segment key     journal key                metadata MAC    index AES-GCM
        (segments/*.seg) (journal records)               key            key
-                                                          │
+                                                          |
                                                    anchor MAC key (HKDF)
 
-per file: random 32-byte content key ──RSA-OAEP-SHA256──▶ wrapped into a KeySlot per user
+per file: random 32-byte content key --RSA-OAEP-SHA256--> wrapped into a KeySlot per user
 ```
 
 - **Vault key** = `Argon2id(password, kdf)`. Defaults: 3 iterations, 65536 KiB (64 MiB) memory,
   parallelism 1, 32-byte output, 16-byte random salt. Parameters are stored in `vault.json` so the
   vault opens reproducibly anywhere. PBKDF2-HMAC-SHA256 is supported only for reading older containers.
 - **Sub-keys** are derived with HKDF-SHA256 from the vault key (cheap), one per purpose, each bound
-  to the vault id — so segments, the journal, and metadata MACs use independent keys.
+  to the vault id - so segments, the journal, and metadata MACs use independent keys.
 - **File content keys** are random per file and never derived from the password. They are wrapped
   with RSA-OAEP-SHA256 for each authorized user's public key (a `KeySlot`). Sharing = adding a slot.
 
@@ -81,7 +81,7 @@ per file: random 32-byte content key ──RSA-OAEP-SHA256──▶ wrapped into
   Additional Authenticated Data (AAD) binds each ciphertext to its purpose and location (vault id +
   `index`/`segment:<hash>`/`journal`/`object:<binding>/<chunk>/<count>`/`meta`), so a record cannot
   be moved, swapped, or replayed into another slot.
-- **Nonce safety:** random 96-bit nonces stay safe up to ~2³² encryptions per key. A `Generation`
+- **Nonce safety:** random 96-bit nonces stay safe up to ~2^32 encryptions per key. A `Generation`
   counter in the metadata acts as a conservative proxy; the engine warns long before the bound and
   the remedy is a password rotation (fresh keys) or a fresh vault.
 - **Asymmetric:** RSA-3072 by default (keygen minimum 2048), OAEP-SHA256 for key wrapping, PSS for
@@ -92,7 +92,7 @@ per file: random 32-byte content key ──RSA-OAEP-SHA256──▶ wrapped into
 The VFS metadata (directories, files, ACLs, key slots) is **not** one monolithic blob:
 
 - Each directory's direct children live in their own encrypted segment file,
-  `segments/<sha256(dirPath)>.seg`. A node lives in exactly one segment — the one keyed by its
+  `segments/<sha256(dirPath)>.seg`. A node lives in exactly one segment - the one keyed by its
   parent path.
 - Point operations load only the segment(s) they touch; only changed segments are rewritten.
 - An encrypted `index.enc` holds the user table and seeds the node store.
@@ -114,7 +114,7 @@ File bytes are stored in `objects/<guid>.blob`, independent of the node metadata
 
 ## The audit journal
 
-- `journal/journal.log` is append-only JSONL — one independent AES-GCM record per line. Appending is
+- `journal/journal.log` is append-only JSONL - one independent AES-GCM record per line. Appending is
   O(1); a torn trailing line from a crash is tolerated.
 - Each entry is **RSA-PSS signed** by the actor who produced it.
 - Entries are **hash-chained**: each carries a dense sequence number and the hash of its predecessor;
@@ -126,13 +126,13 @@ File bytes are stored in `objects/<guid>.blob`, independent of the node metadata
 
 Three complementary layers, all opt-in-by-presence so older vaults keep loading:
 
-1. **AEAD + metadata MAC** — every record is authenticated; the metadata carries an HMAC over its
+1. **AEAD + metadata MAC** - every record is authenticated; the metadata carries an HMAC over its
    canonical form (keyed by the vault key), and the confidential fields are encrypted inside it.
    Detects content tampering and wrong passwords.
-2. **Freshness manifest** — `vault.json` stores a digest of the encrypted `index` and of every
+2. **Freshness manifest** - `vault.json` stores a digest of the encrypted `index` and of every
    segment. On load, a file whose digest is missing or mismatched is rejected. Detects rolling an
    individual file/segment back to an older valid version.
-3. **Portable anti-rollback anchor** — a tiny MAC-protected record (vault id + generation + journal
+3. **Portable anti-rollback anchor** - a tiny MAC-protected record (vault id + generation + journal
    head) stored **next to the private key** (`*.anchors.json`), which travels with the user rather
    than the vault folder. On open, a generation that regressed below the anchored value is a
    confirmed full-snapshot rollback. Trust-on-first-use and best-effort: a missing anchor is simply
@@ -141,7 +141,7 @@ Three complementary layers, all opt-in-by-presence so older vaults keep loading:
 ## Crash safety
 
 - **Atomic writes:** every critical file is written to a unique temp file, flushed to the physical
-  medium (`FileStream.Flush(flushToDisk: true)`), then atomically renamed over the target — so a
+  medium (`FileStream.Flush(flushToDisk: true)`), then atomically renamed over the target - so a
   crash or power loss never leaves a half-written index/metadata.
 - **Write ordering:** on a mutation the engine writes the encrypted index and segments first, then
   appends the journal entries, then writes the metadata (freshness manifest + journal anchor) last.
@@ -166,10 +166,10 @@ So multiple in-process readers run concurrently, writers are serialized, and a s
 
 **Protects against** an attacker with full read/write access to the vault folder while it is closed:
 
-- **Confidentiality** — cannot read content, names, sizes, or structure without the vault password
+- **Confidentiality** - cannot read content, names, sizes, or structure without the vault password
   (and, for shared files, a private key).
-- **Integrity/authenticity** — cannot modify any record undetected (AEAD + MAC + signatures).
-- **Freshness** — cannot roll an individual file back to an older valid version (manifest), nor
+- **Integrity/authenticity** - cannot modify any record undetected (AEAD + MAC + signatures).
+- **Freshness** - cannot roll an individual file back to an older valid version (manifest), nor
   truncate/reorder the audit log (hash chain), nor restore the whole folder from an older snapshot
   (portable anchor next to the key).
 
@@ -180,7 +180,7 @@ So multiple in-process readers run concurrently, writers are serialized, and a s
   travels with the key by design).
 - A live process holds derived keys in memory; protection assumes the host OS is trusted while the
   vault is open. (The GUI auto-lock re-prompts and the engine zeroes derived keys after use.)
-- The vault password is the root of trust: a weak password is the weakest link — use a strong one
+- The vault password is the root of trust: a weak password is the weakest link - use a strong one
   and a high Argon2 strength for sensitive vaults.
 - Compression-before-encryption can leak information about plaintext via ciphertext length, so it is
   **off by default** and enabled per vault via `--compress` only when that trade-off is acceptable.

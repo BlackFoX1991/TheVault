@@ -5,7 +5,7 @@ A complete, categorized list of what TheVault does.
 ## Architecture
 - Three-layer .NET 10 solution: `TheVault` (core engine + CLI), `TheVault.Api` (programmatic client/toolkit facade), `TheVault.WinForms` (desktop GUI)
 - Clean separation: the GUI talks only through `IVaultClient` / `IVaultToolkit`, never directly to the engine
-- Stateless service core — each operation opens, verifies, acts, and disposes
+- Stateless service core - each operation opens, verifies, acts, and disposes
 
 ## Cryptography & key management
 - AES-256-GCM authenticated encryption for all content, index, segments, journal, and metadata
@@ -23,19 +23,19 @@ A complete, categorized list of what TheVault does.
 - Operations: init, mkdir, import (file/folder, recursive), write (text/bytes/from file), cat/read, export, copy, move/rename, delete, list, tree
 - Batch import/export with parallel processing and progress reporting
 - Path normalization with traversal protection (`..`/`.` resolution, invalid-char rejection)
-- Byte-for-byte fidelity: any file (ANSI, UTF-16, binary, all 0x00–0xFF) round-trips unchanged through import/export
+- Byte-for-byte fidelity: any file (ANSI, UTF-16, binary, all 0x00-0xFF) round-trips unchanged through import/export
 
 ## Access control / multi-user
-- Public-key–based sharing: grant rights to other users by their public key
+- Public-key-based sharing: grant rights to other users by their public key
 - Granular rights: read, write, create, delete, list, admin, owner
 - Directory ACLs with inheritance to descendant files
 - Owner has implicit full access; rights checked on every operation
 
 ## Integrity & anti-tampering
 - Append-only encrypted audit journal (JSONL), each entry RSA-PSS signed by its actor
-- Hash-chained journal with a MAC-protected anchor → detects reordering, truncation, duplication
-- Freshness manifest: per-file digests in MAC-protected metadata → detects rollback of an individual file/segment
-- Portable anti-rollback anchor stored next to the key → detects full-snapshot rollback (trust-on-first-use, best-effort)
+- Hash-chained journal with a MAC-protected anchor -> detects reordering, truncation, duplication
+- Freshness manifest: per-file digests in MAC-protected metadata -> detects rollback of an individual file/segment
+- Portable anti-rollback anchor stored next to the key -> detects full-snapshot rollback (trust-on-first-use, best-effort)
 - MAC-authenticated, encrypted confidential metadata (owner, name, counters, anchors)
 - On-demand `verify` command; full per-segment freshness sweep
 
@@ -51,7 +51,7 @@ A complete, categorized list of what TheVault does.
 - Key tools: generate key, protect (wrap) an existing key, export public key
 
 ## Storage & performance
-- Segmented, lazily-loaded node index — only touched directories are decrypted, only changed segments rewritten
+- Segmented, lazily-loaded node index - only touched directories are decrypted, only changed segments rewritten
 - Maintained node-count (baseline + delta) so summary screens never load all segments
 - Optional LZMA2 content compression (lossless, length-verified), auto-skipped for already-compressed file types
 - Chunked, streamed object storage with truncation-resistant chunk binding and hardened length validation
