@@ -19,7 +19,7 @@ dotnet run --project TheVault -- <command> [options]
 If `--pass` (and `--key-pass`) are omitted **and** the terminal is interactive, the vault password
 is prompted for without echoing, so it never lands in your shell history. For
 `change-password` / `change-key-password`, the **new** password is also prompted (with
-confirmation). When input is redirected (scripts), nothing is prompted — pass the options explicitly.
+confirmation). When input is redirected (scripts), nothing is prompted - pass the options explicitly.
 
 ---
 
@@ -42,7 +42,7 @@ a bare `--flag` enables.
 
 ## Commands
 
-### `init` — create a vault and owner key
+### `init` - create a vault and owner key
 Creates `vault.json`, `index.enc`, and (if missing) an encrypted owner key. A `/` root and `/root`
 directory are created.
 
@@ -61,7 +61,7 @@ directory are created.
 TheVault -p init --path C:\Vault --pass "secret" --name "Personal" --compress
 ```
 
-### `info` — show vault information
+### `info` - show vault information
 Prints format/version/vault id/KDF. With `--pass`, additionally verifies the metadata MAC and shows
 owner, name, node/user/journal counts.
 
@@ -69,7 +69,7 @@ owner, name, node/user/journal counts.
 TheVault -p info --path C:\Vault --pass "secret"
 ```
 
-### `verify` — check integrity
+### `verify` - check integrity
 Verifies the journal hash chain and every signature, and the freshness manifest (index + all
 segments). `--repair` instead rebuilds the freshness manifest from the current on-disk state (use
 only after a crash, never when tampering is suspected).
@@ -79,10 +79,10 @@ TheVault -p verify --path C:\Vault --pass "secret"
 TheVault -p verify --path C:\Vault --pass "secret" --repair
 ```
 
-### `mkdir` — create a virtual directory
+### `mkdir` - create a virtual directory
 `--path --pass --vpath`
 
-### `import` — import a real file or directory
+### `import` - import a real file or directory
 Encrypts and stores a file or (recursively) a directory. `--src` is the source on disk; `--vpath` is
 the destination. If `--vpath` is an existing directory, the source name is appended.
 
@@ -90,32 +90,32 @@ the destination. If `--vpath` is an existing directory, the source name is appen
 TheVault -p import --path C:\Vault --pass "secret" --src C:\Temp\photos --vpath /root/archive
 ```
 
-### `write` — overwrite a virtual file
+### `write` - overwrite a virtual file
 Writes from `--text "<content>"` or from `--src <file>`. Creates the file if it does not exist.
 
 ```
 TheVault -p write --path C:\Vault --pass "secret" --vpath /root/note.txt --text "hello"
 ```
 
-### `cat` — print a virtual text file
+### `cat` - print a virtual text file
 `--path --pass --vpath`
 
-### `export` — decrypt a virtual file to disk
+### `export` - decrypt a virtual file to disk
 `--path --pass --vpath --out <file>`. The output is byte-for-byte identical to the original.
 
-### `copy` / `move` — copy or move/rename
+### `copy` / `move` - copy or move/rename
 `--path --pass --from <vpath> --to <vpath>`. Works on files and directories (recursively).
 
-### `delete` — delete a file or directory
+### `delete` - delete a file or directory
 `--path --pass --vpath`
 
-### `ls` — list a directory
+### `ls` - list a directory
 `--path --pass [--vpath]` (defaults to `/`).
 
-### `tree` — print the virtual tree
+### `tree` - print the virtual tree
 `--path --pass [--vpath]`
 
-### `grant` — share rights with another public key
+### `grant` - share rights with another public key
 Grants rights on a path to the holder of a public key. On a directory, rights are inherited by all
 descendants.
 
@@ -130,34 +130,34 @@ descendants.
 TheVault -p grant --path C:\Vault --pass "secret" --vpath /root/docs --user-public C:\Keys\bob.pub.pem --rights read,write --name Bob
 ```
 
-### `users` — list known users
+### `users` - list known users
 `--path --pass`
 
-### `keygen` — create an encrypted key container
+### `keygen` - create an encrypted key container
 `--key <file>` `--pass`/`--key-pass` `[--bits <n>]` (default 3072, minimum 2048). Produces the
 private container and a `.pub.pem` sidecar.
 
-### `protect-key` — wrap an existing raw private key
+### `protect-key` - wrap an existing raw private key
 `--key <raw.pem>` `--out <container.json>` `--pass`/`--key-pass`.
 
-### `public-key` — export the public key
+### `public-key` - export the public key
 `--key <container>` `--pass`/`--key-pass` `[--out <file>]` (defaults to the `.pub.pem` sidecar path).
 
-### `set-name` — set or clear the vault name
+### `set-name` - set or clear the vault name
 `--path --pass [--name <text>]` (omit/empty `--name` to clear).
 
-### `change-password` — rotate the vault password
+### `change-password` - rotate the vault password
 `--path --pass --new-pass`. Re-encrypts the index, node segments, and journal under the new key, and
 re-stamps the metadata. The private key and its password are unaffected.
 
-### `change-key-password` — re-wrap the owner key
+### `change-key-password` - re-wrap the owner key
 `--key --pass --new-pass [--allow-unencrypted-key]`. Independent of any vault.
 
-### `reset-anchor` — re-trust the current vault state
-`--path --pass [--key]`. Overwrites the portable anti-rollback anchor with the current generation —
+### `reset-anchor` - re-trust the current vault state
+`--path --pass [--key]`. Overwrites the portable anti-rollback anchor with the current generation -
 use only when you deliberately restored an older snapshot.
 
-### `repl` / `shell` — interactive virtual filesystem shell
+### `repl` / `shell` - interactive virtual filesystem shell
 Starts a session bound to one vault, so you don't re-enter `--path`/`--pass` per command.
 
 ```
@@ -194,4 +194,4 @@ TheVault -p verify  --path C:\Vault --pass "secret"
 
 ## Exit codes
 
-`0` success · `1` runtime error (message on stderr) · `2` unknown command.
+`0` success | `1` runtime error (message on stderr) | `2` unknown command.

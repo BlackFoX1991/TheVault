@@ -3,12 +3,12 @@
 `TheVault.Api` lets you embed the vault in your own .NET application. It wraps the engine in two
 interfaces:
 
-- **`IVaultToolkit`** — lifecycle and key management: create vaults, generate/protect/export keys,
+- **`IVaultToolkit`** - lifecycle and key management: create vaults, generate/protect/export keys,
   repair, rename, rotate passwords, reset the rollback anchor, and create clients.
-- **`IVaultClient`** — everything you do **inside an open vault**: browse, read, write, import,
+- **`IVaultClient`** - everything you do **inside an open vault**: browse, read, write, import,
   export, copy, move, delete, grant, and verify.
 
-Both interfaces offer synchronous and `…Async` (with `CancellationToken`) variants. Long-running
+Both interfaces offer synchronous and `...Async` (with `CancellationToken`) variants. Long-running
 operations accept a `VaultExecutionOptions` for progress reporting and cancellation.
 
 ```csharp
@@ -62,7 +62,7 @@ IVaultClient client = toolkit.CreateClient(
 
 ---
 
-## `IVaultClient` — operations inside a vault
+## `IVaultClient` - operations inside a vault
 
 ### Reading & browsing
 
@@ -131,7 +131,7 @@ IReadOnlyList<string> messages = await client.VerifyAsync();   // throws if an i
 
 ---
 
-## `IVaultToolkit` — lifecycle, keys & maintenance
+## `IVaultToolkit` - lifecycle, keys & maintenance
 
 ```csharp
 // Keys (independent of any vault)
@@ -169,10 +169,10 @@ await client.ImportAsync(@"C:\Temp\bigfolder", "/root/archive", options);
 
 ## Error handling
 
-- Wrong vault password / tampered metadata → `InvalidDataException`.
-- Missing rights → `UnauthorizedAccessException`.
-- A wrong AES-GCM tag (tampered content/key) → `AuthenticationTagMismatchException`.
-- Integrity failures (journal chain, freshness manifest, rollback) → `InvalidDataException` with a
+- Wrong vault password / tampered metadata -> `InvalidDataException`.
+- Missing rights -> `UnauthorizedAccessException`.
+- A wrong AES-GCM tag (tampered content/key) -> `AuthenticationTagMismatchException`.
+- Integrity failures (journal chain, freshness manifest, rollback) -> `InvalidDataException` with a
   descriptive message; recover via `RepairVaultAsync` (crash) or `ResetRollbackAnchorAsync`
   (intentional restore) only when appropriate.
 
@@ -181,5 +181,5 @@ await client.ImportAsync(@"C:\Temp\bigfolder", "/root/archive", options);
 ## Threading
 
 A vault is guarded by an in-process reader/writer lock and a cross-process OS file lock, so multiple
-readers can run concurrently while writers are serialized — safe to use from the GUI while a CLI
+readers can run concurrently while writers are serialized - safe to use from the GUI while a CLI
 process touches the same vault. See [Architecture & core](ARCHITECTURE.md).
