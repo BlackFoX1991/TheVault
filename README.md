@@ -66,7 +66,7 @@ cryptographic container: **confidentiality, integrity, authenticity, and freshne
 ### GUI (Windows)
 
 ```powershell
-dotnet run --project TheVault.WinForms
+TheVault.GUI
 ```
 
 Then use **New Vault...** to create a vault (folder, password, options) or **Open Vault...** to open
@@ -76,15 +76,15 @@ an existing one. See the [GUI guide](docs/GUI.md).
 
 ```powershell
 # Create a new vault (you will be prompted for the password if you omit --pass)
-dotnet run --project TheVault -- init --path C:\MyVault --pass "correct horse battery staple"
+TheVault init --path C:\MyVault --pass "correct horse battery staple"
 
 # Put a file in, list it, read it back
-dotnet run --project TheVault -- import --path C:\MyVault --pass "..." --src .\notes.txt --vpath /root/notes.txt
-dotnet run --project TheVault -- ls     --path C:\MyVault --pass "..." --vpath /root
-dotnet run --project TheVault -- cat    --path C:\MyVault --pass "..." --vpath /root/notes.txt
+TheVault import --path C:\MyVault --pass "..." --src .\notes.txt --vpath /root/notes.txt
+TheVault ls     --path C:\MyVault --pass "..." --vpath /root
+TheVault cat    --path C:\MyVault --pass "..." --vpath /root/notes.txt
 
 # Verify integrity at any time
-dotnet run --project TheVault -- verify --path C:\MyVault --pass "..."
+TheVault verify --path C:\MyVault --pass "..."
 ```
 
 See the [CLI reference](docs/CLI.md) for every command and option.

@@ -10,12 +10,6 @@ TheVault <command> [options]
 TheVault -p <command> [options]      # equivalent; the -p form is convenient in scripts
 ```
 
-During development you can run it via the SDK:
-
-```
-dotnet run --project TheVault -- <command> [options]
-```
-
 If `--pass` (and `--key-pass`) are omitted **and** the terminal is interactive, the vault password
 is prompted for without echoing, so it never lands in your shell history. For
 `change-password` / `change-key-password`, the **new** password is also prompted (with
