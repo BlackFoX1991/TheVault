@@ -1,8 +1,7 @@
-﻿namespace TheVault.Services;
+namespace TheVault.Services;
 
 public sealed partial class VaultService
 {
-    private const int CurrentVaultVersion = 3;
     private static readonly string[] AllRights = new string[7] { "read", "write", "create", "delete", "list", "admin", "owner" };
 
     public void Init(CommandLine cli)
@@ -16,6 +15,7 @@ public sealed partial class VaultService
         VaultMetadata vaultMetadata = LoadMetadata(vaultPath);
         VaultOutput.Write("Format: " + vaultMetadata.Format);
         VaultOutput.Write("Version: " + vaultMetadata.Version);
+        VaultOutput.Write("Crypto profile: " + vaultMetadata.CryptoProfile);
         VaultOutput.Write("VaultId: " + vaultMetadata.VaultId);
         VaultOutput.Write("IndexFile: " + vaultMetadata.IndexFile);
         VaultOutput.Write("KDF: " + vaultMetadata.Kdf.Algorithm + ", iterations=" + vaultMetadata.Kdf.Iterations);
@@ -242,18 +242,18 @@ public sealed partial class VaultService
         {
             throw new UnauthorizedAccessException("No encrypted file key slot exists for the current private key.");
         }
-        return CryptoService.UnwrapKeyWithPrivateKey(value.WrappedKeyBase64, ctx.ActorKey);
+        return ctx.Identity.UnwrapFileKey(value);
     }
 
     private static Dictionary<string, KeySlot> BuildInitialFileKeySlots(VaultContext ctx, string vpath, byte[] fileKey)
     {
         Dictionary<string, KeySlot> dictionary = new Dictionary<string, KeySlot>(StringComparer.OrdinalIgnoreCase);
-        UpsertFileKeySlot(dictionary, ctx.ActorId, ResolvePublicPem(ctx, ctx.ActorId), AllRights, fileKey);
-        UpsertFileKeySlot(dictionary, ctx.Metadata.OwnerId, ctx.Metadata.OwnerPublicPem, AllRights, fileKey);
+        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.ActorId, ResolvePublicPem(ctx, ctx.ActorId), AllRights, fileKey);
+        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.Metadata.OwnerId, ctx.Metadata.OwnerPublicPem, AllRights, fileKey);
         foreach (KeyValuePair<string, List<string>> item in CollectInheritedDirectoryRights(ctx.Index, vpath))
         {
             string publicPem = ResolvePublicPem(ctx, item.Key);
-            UpsertFileKeySlot(dictionary, item.Key, publicPem, item.Value, fileKey);
+            UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, item.Key, publicPem, item.Value, fileKey);
         }
         return dictionary;
     }
@@ -276,7 +276,7 @@ public sealed partial class VaultService
                 }
                 try
                 {
-                    UpsertFileKeySlot(item, userId, publicPem, inheritedDirectoryRightsForUser, fileKeyForActor);
+                    UpsertFileKeySlot(ctx.Metadata.CryptoProfile, item.KeySlots, userId, publicPem, inheritedDirectoryRightsForUser, fileKeyForActor);
                 }
                 finally
                 {
@@ -544,7 +544,7 @@ public sealed partial class VaultService
         }
         if (userId.Equals(ctx.ActorId, StringComparison.OrdinalIgnoreCase))
         {
-            return CryptoService.ExportPublicPem(ctx.ActorKey);
+            return ctx.Identity.ExportPublicKey();
         }
         throw new InvalidOperationException("Public key for user " + userId + " is not available.");
     }
@@ -596,31 +596,22 @@ public sealed partial class VaultService
                 select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value), "Inherited")).ToList();
     }
 
-    private static void UpsertFileKeySlot(VfsNode node, string userId, string publicPem, IEnumerable<string> rights, byte[] fileKey)
+    private static void UpsertFileKeySlot(VaultCryptoProfile profile, Dictionary<string, KeySlot> keySlots, string userId, string publicPem, IEnumerable<string> rights, byte[] fileKey)
     {
-        List<string> rights2 = NormalizeRights(rights);
-        if (RequiresFileKey(rights2))
+        List<string> normalizedRights = NormalizeRights(rights);
+        if (RequiresFileKey(normalizedRights))
         {
-            byte[] inArray = CryptoService.WrapKeyForPublicKey(fileKey, publicPem);
-            node.KeySlots[userId] = new KeySlot
-            {
-                WrappedKeyBase64 = Convert.ToBase64String(inArray),
-                Rights = rights2
-            };
+            using VaultIdentity recipient = VaultIdentity.ImportPublicKey(publicPem);
+            EnsureProfile(recipient, profile);
+            keySlots[userId] = recipient.WrapFileKey(fileKey, normalizedRights);
         }
     }
 
-    private static void UpsertFileKeySlot(Dictionary<string, KeySlot> keySlots, string userId, string publicPem, IEnumerable<string> rights, byte[] fileKey)
+    private static void EnsureProfile(VaultIdentity identity, VaultCryptoProfile profile)
     {
-        List<string> rights2 = NormalizeRights(rights);
-        if (RequiresFileKey(rights2))
+        if (identity.Profile != profile)
         {
-            byte[] inArray = CryptoService.WrapKeyForPublicKey(fileKey, publicPem);
-            keySlots[userId] = new KeySlot
-            {
-                WrappedKeyBase64 = Convert.ToBase64String(inArray),
-                Rights = rights2
-            };
+            throw new InvalidDataException($"The key uses {identity.Profile}. The vault requires {profile}.");
         }
     }
 
@@ -747,7 +738,7 @@ public sealed partial class VaultService
     }
 
     /// <summary>
-    /// Verifies the RSA-PSS signature of every journal entry against the public key of the actor
+    /// Verifies the signature of every journal entry against the public key of the actor
     /// that produced it. A mismatch (or a missing/unknown actor key) means the journal was tampered
     /// with. Returns the number of verified entries. Runs on demand (verify command), not per load.
     /// </summary>
@@ -761,7 +752,7 @@ public sealed partial class VaultService
             ValidateJournalChain(journal, metadata);
         }
 
-        Dictionary<string, RSA> importedKeys = new(StringComparer.Ordinal);
+        Dictionary<string, VaultIdentity> importedKeys = new(StringComparer.Ordinal);
         try
         {
             foreach (JournalEntry entry in journal)
@@ -773,14 +764,15 @@ public sealed partial class VaultService
                         $"Vault journal integrity check failed: no public key available for actor '{entry.ActorId}' (entry {entry.Id}).");
                 }
 
-                if (!importedKeys.TryGetValue(publicPem, out RSA? rsa))
+                if (!importedKeys.TryGetValue(publicPem, out VaultIdentity? identity))
                 {
-                    rsa = CryptoService.ImportPublicPem(publicPem);
-                    importedKeys[publicPem] = rsa;
+                    identity = VaultIdentity.ImportPublicKey(publicPem);
+                    importedKeys[publicPem] = identity;
+                    EnsureProfile(identity, metadata.CryptoProfile);
                 }
 
                 string signedMessage = chained ? BuildJournalSigningPayload(metadata.VaultId, entry) : entry.OperationJson;
-                if (!CryptoService.VerifyOperation(rsa, signedMessage, entry.SignatureBase64))
+                if (!identity.Verify(signedMessage, entry.SignatureBase64))
                 {
                     throw new InvalidDataException(
                         $"Vault journal integrity check failed: invalid signature on entry {entry.Id} ('{entry.Type}' {entry.Path}).");
@@ -791,9 +783,9 @@ public sealed partial class VaultService
         }
         finally
         {
-            foreach (RSA rsa in importedKeys.Values)
+            foreach (VaultIdentity identity in importedKeys.Values)
             {
-                rsa.Dispose();
+                identity.Dispose();
             }
         }
     }
@@ -939,27 +931,43 @@ public sealed partial class VaultService
         string password = cli.Get("key-pass", text) ?? text;
         VaultMetadata metadata = LoadMetadata(vaultPath);
         byte[] vaultKey = CryptoService.DeriveKey(text, metadata.Kdf);
-        VerifyMetadataMac(metadata, vaultKey);
-        VaultAnchorStore.VerifyNoRollback(path, vaultKey, metadata);
-        VaultIndex vaultIndex = LoadIndex(vaultPath, metadata, vaultKey);
-        RSA rSA = CryptoService.LoadPrivateKey(path, password, cli.Flag("allow-unencrypted-key"));
-        string text2 = CryptoService.ExportPublicPem(rSA);
-        string text3 = CryptoService.Sha256Hex(text2);
-        if (!vaultIndex.Users.ContainsKey(text3))
+        VaultIdentity? identity = null;
+        try
         {
-            vaultIndex.Users[text3] = new UserEntry
+            VerifyMetadataMac(metadata, vaultKey);
+            VaultAnchorStore.VerifyNoRollback(path, vaultKey, metadata);
+            VaultIndex index = LoadIndex(vaultPath, metadata, vaultKey);
+            identity = VaultIdentity.Load(path, password, cli.Flag("allow-unencrypted-key"));
+            return OpenContext(vaultPath, path, metadata, index, identity, vaultKey);
+        }
+        catch
+        {
+            identity?.Dispose();
+            CryptographicOperations.ZeroMemory(vaultKey);
+            throw;
+        }
+    }
+
+    private static VaultContext OpenContext(string vaultPath, string keyPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, byte[] vaultKey)
+    {
+        EnsureProfile(identity, metadata.CryptoProfile);
+        string publicKey = identity.ExportPublicKey();
+        string actorId = CryptoService.Sha256Hex(publicKey);
+        if (!index.Users.ContainsKey(actorId))
+        {
+            index.Users[actorId] = new UserEntry
             {
-                Id = text3,
-                Name = Path.GetFileNameWithoutExtension(path),
-                PublicPem = text2
+                Id = actorId,
+                Name = Path.GetFileNameWithoutExtension(keyPath),
+                PublicPem = publicKey
             };
         }
-        VaultContext context = new VaultContext(vaultPath, metadata, vaultIndex, rSA, text3, vaultKey)
+
+        VaultAnchorStore.Record(keyPath, vaultKey, metadata);
+        return new VaultContext(vaultPath, metadata, index, identity, actorId, vaultKey)
         {
-            KeyPath = path
+            KeyPath = keyPath
         };
-        VaultAnchorStore.Record(path, vaultKey, metadata);
-        return context;
     }
 
     private static VaultMetadata LoadMetadata(string vaultPath)
@@ -982,7 +990,7 @@ public sealed partial class VaultService
             throw new InvalidDataException("Unsupported vault format.");
         }
 
-        if (metadata.Version is < 1 or > CurrentVaultVersion)
+        if (metadata.Version is < 1 or > VaultMetadata.PostQuantumGcmSivVersion)
         {
             throw new InvalidDataException($"Unsupported vault version: {metadata.Version}");
         }
@@ -996,6 +1004,9 @@ public sealed partial class VaultService
     /// <summary>Computes and stamps the metadata integrity MAC. Must run on every metadata write.</summary>
     private static void StampMetadataMac(VaultMetadata metadata, byte[] vaultKey)
     {
+        metadata.Version = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum
+            ? VaultMetadata.PostQuantumGcmSivVersion
+            : VaultMetadata.RsaGcmSivVersion;
         // Pack the confidential fields into the encrypted blob before they are authenticated by the MAC.
         EncryptConfidentialMetadata(metadata, vaultKey);
         metadata.MetadataMacBase64 = null;
@@ -1082,7 +1093,7 @@ public sealed partial class VaultService
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(dto, JsonOptions.Compact);
         try
         {
-            metadata.EncryptedMeta = CryptoService.EncryptAesGcm(vaultKey, plaintext, MetadataAad(metadata.VaultId));
+            metadata.EncryptedMeta = CryptoService.EncryptPacket(vaultKey, plaintext, MetadataAad(metadata.VaultId));
         }
         finally
         {
@@ -1097,7 +1108,7 @@ public sealed partial class VaultService
             return;
         }
 
-        byte[] plaintext = CryptoService.DecryptAesGcm(vaultKey, metadata.EncryptedMeta, MetadataAad(metadata.VaultId));
+        byte[] plaintext = CryptoService.DecryptPacket(vaultKey, metadata.EncryptedMeta, MetadataAad(metadata.VaultId));
         ConfidentialMetadata dto;
         try
         {
@@ -1138,7 +1149,7 @@ public sealed partial class VaultService
         EncryptedPacket packet = JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted index packet.");
         VerifyIndexDigest(metadata, packet);
         byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
-        VaultIndex? obj = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptAesGcm(vaultKey, packet, bytes), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
+        VaultIndex? obj = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptPacket(vaultKey, packet, bytes), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
         obj.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata);
         obj.Users = new Dictionary<string, UserEntry>(obj.Users, StringComparer.OrdinalIgnoreCase);
         return obj;
@@ -1174,22 +1185,6 @@ public sealed partial class VaultService
         return metadata.Version >= 2
             ? "LZMA2 (adaptive)"
             : "None";
-    }
-
-    private static void PromoteVaultVersionForCompressedPayload(VaultContext ctx, EncryptedPacket packet)
-    {
-        if (string.Equals(packet.CompressionAlgorithm, VaultCompressionService.NoCompression, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        if (ctx.Metadata.Version >= CurrentVaultVersion)
-        {
-            return;
-        }
-
-        ctx.Metadata.Version = CurrentVaultVersion;
-        SaveMetadata(ctx.VaultPath, ctx.Metadata, ctx.VaultKey);
     }
 
     internal static void ReportProgress(

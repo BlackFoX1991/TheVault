@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text;
 using TheVault.Security;
 using TheVault.Services;
 using Xunit;
@@ -34,12 +35,41 @@ public sealed class ObjectStorageTests : IDisposable
     [Fact]
     public async Task WriteThenRead_RoundtripsContent()
     {
-        byte[] content = CryptoService.RandomBytes(100_000);
+        byte[] content = CryptoService.RandomBytes(4 * 1024 * 1024 + 100_000);
         await WriteSampleObjectAsync(content);
 
         byte[] read = await VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, CancellationToken.None);
 
         Assert.Equal(content, read);
+    }
+
+    [Theory]
+    [InlineData(1, "TheVault.Object:binding-under-test:0")]
+    [InlineData(2, "TheVault.Object:v2:binding-under-test:0/1")]
+    public async Task ReadsLegacyGcmObject(byte version, string aad)
+    {
+        byte[] content = "archived content"u8.ToArray();
+        CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptAesGcmRaw(_fileKey, content, Encoding.UTF8.GetBytes(aad));
+        using MemoryStream stream = new();
+        using (BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write("TVOB"u8);
+            writer.Write(new byte[] { version, 0, 0, 0 });
+            writer.Write(1);
+            writer.Write(content.LongLength);
+            writer.Write((byte)0);
+            writer.Write(content.Length);
+            writer.Write(encrypted.Nonce.Length);
+            writer.Write(encrypted.Tag.Length);
+            writer.Write(encrypted.Ciphertext.Length);
+            writer.Write(encrypted.Nonce);
+            writer.Write(encrypted.Tag);
+            writer.Write(encrypted.Ciphertext);
+        }
+
+        await File.WriteAllBytesAsync(_objectPath, stream.ToArray());
+        Assert.Equal(content, await VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, CancellationToken.None));
+        await VaultObjectStorageService.VerifyObjectAsync(_objectPath, BindingId, _fileKey, content.LongLength, CancellationToken.None);
     }
 
     [Fact]

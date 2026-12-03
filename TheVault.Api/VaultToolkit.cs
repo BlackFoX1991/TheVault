@@ -41,7 +41,7 @@ public sealed class VaultToolkit : IVaultToolkit
         ArgumentException.ThrowIfNullOrWhiteSpace(request.KeyPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Password);
 
-        IReadOnlyList<string> messages = ConsoleCapture.Capture(() => _service.KeyGen(VaultCommandLineFactory.Create("keygen", ("key", request.KeyPath), ("pass", request.Password), ("bits", request.Bits.ToString()))));
+        IReadOnlyList<string> messages = ConsoleCapture.Capture(() => _service.KeyGen(BuildCliForKeyGen(request)));
         string keyPath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(request.KeyPath));
         string publicKeyPath = CryptoService.GetPublicKeySidecarPath(keyPath);
         string keyId = CryptoService.Sha256Hex(File.ReadAllText(publicKeyPath, Encoding.UTF8));
@@ -54,7 +54,7 @@ public sealed class VaultToolkit : IVaultToolkit
         ArgumentException.ThrowIfNullOrWhiteSpace(request.KeyPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Password);
 
-        IReadOnlyList<string> messages = await ConsoleCapture.CaptureAsync(() => _service.KeyGenAsync(VaultCommandLineFactory.Create("keygen", ("key", request.KeyPath), ("pass", request.Password), ("bits", request.Bits.ToString())), cancellationToken));
+        IReadOnlyList<string> messages = await ConsoleCapture.CaptureAsync(() => _service.KeyGenAsync(BuildCliForKeyGen(request), cancellationToken));
         string keyPath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(request.KeyPath));
         string publicKeyPath = CryptoService.GetPublicKeySidecarPath(keyPath);
         string keyId = CryptoService.Sha256Hex(await File.ReadAllTextAsync(publicKeyPath, Encoding.UTF8, cancellationToken));
@@ -190,8 +190,21 @@ public sealed class VaultToolkit : IVaultToolkit
             ("name", request.Name),
             ("argon-memory", request.ArgonMemoryKiB?.ToString()),
             ("argon-iterations", request.ArgonIterations?.ToString()),
-            ("argon-parallelism", request.ArgonParallelism?.ToString()));
+            ("argon-parallelism", request.ArgonParallelism?.ToString()),
+            ("profile", request.Profile is { } profile ? ProfileOption(profile) : null));
     }
+
+    private static CommandLine BuildCliForKeyGen(KeyGenerationRequest request) =>
+        VaultCommandLineFactory.Create("keygen", ("key", request.KeyPath), ("pass", request.Password),
+            ("profile", ProfileOption(request.Profile)),
+            ("bits", request.Profile == VaultCryptoProfile.Rsa ? request.Bits.ToString() : null));
+
+    private static string ProfileOption(VaultCryptoProfile profile) => profile switch
+    {
+        VaultCryptoProfile.Rsa => "rsa",
+        VaultCryptoProfile.PostQuantum => "post-quantum",
+        _ => throw new ArgumentOutOfRangeException(nameof(profile))
+    };
 
     private static string ResolveKeyPath(string vaultPath, string? keyPath)
     {

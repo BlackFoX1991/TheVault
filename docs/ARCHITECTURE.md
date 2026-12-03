@@ -34,13 +34,13 @@ A vault is a single folder:
 ```
 MyVault/
 +- vault.json                 # MAC-protected metadata (KDF params + encrypted confidential fields)
-+- index.enc                  # AES-GCM encrypted index (users + node-store seed)
++- index.enc                  # authenticated encrypted index (users + node-store seed)
 +- segments/
-|  +- <sha256(dirPath)>.seg   # AES-GCM encrypted listing of one directory's children
+|  +- <sha256(dirPath)>.seg   # encrypted listing of one directory's children
 +- objects/
-|  +- <guid>.blob             # AES-GCM encrypted, chunked file content (legacy: <guid>.json)
+|  +- <guid>.blob             # encrypted, chunked file content (legacy: <guid>.json)
 +- journal/
-|  +- journal.log             # append-only encrypted JSONL audit log (one AES-GCM record per line)
+|  +- journal.log             # append-only encrypted JSONL audit log (one AEAD record per line)
 +- keys/
 |  +- owner.key.json          # encrypted private-key container
 |  +- owner.key.pub.pem       # public-key sidecar
@@ -59,12 +59,12 @@ vault password --Argon2id--> vault key (32 bytes)
                  +--------------+---------------------------+
             HKDF |         HKDF |                       HKDF |      (direct use)
                  v              v                            v            v
-          segment key     journal key                metadata MAC    index AES-GCM
+          segment key     journal key                metadata MAC    index encryption
        (segments/*.seg) (journal records)               key            key
                                                           |
                                                    anchor MAC key (HKDF)
 
-per file: random 32-byte content key --RSA-OAEP-SHA256--> wrapped into a KeySlot per user
+per file: random 32-byte content key --vault crypto profile--> wrapped into a KeySlot per user
 ```
 
 - **Vault key** = `Argon2id(password, kdf)`. Defaults: 3 iterations, 65536 KiB (64 MiB) memory,
@@ -73,19 +73,28 @@ per file: random 32-byte content key --RSA-OAEP-SHA256--> wrapped into a KeySlot
 - **Sub-keys** are derived with HKDF-SHA256 from the vault key (cheap), one per purpose, each bound
   to the vault id - so segments, the journal, and metadata MACs use independent keys.
 - **File content keys** are random per file and never derived from the password. They are wrapped
-  with RSA-OAEP-SHA256 for each authorized user's public key (a `KeySlot`). Sharing = adding a slot.
+  for each authorized user's public key (a `KeySlot`). Sharing adds a slot.
 
 ## Encryption
 
-- **AEAD:** AES-256-GCM with a fresh random 96-bit nonce and a 128-bit tag on every record.
+- **AEAD:** AES-256-GCM-SIV (RFC 8452) with a fresh random 96-bit nonce and a 128-bit tag on each
+  newly encrypted record. The implementation uses Bouncy Castle. SIV packets use a dedicated
+  HKDF subkey to separate them from legacy GCM packets.
   Additional Authenticated Data (AAD) binds each ciphertext to its purpose and location (vault id +
   `index`/`segment:<hash>`/`journal`/`object:<binding>/<chunk>/<count>`/`meta`), so a record cannot
   be moved, swapped, or replayed into another slot.
-- **Nonce safety:** random 96-bit nonces stay safe up to ~2^32 encryptions per key. A `Generation`
-  counter in the metadata acts as a conservative proxy; the engine warns long before the bound and
-  the remedy is a password rotation (fresh keys) or a fresh vault.
+- **Nonce safety:** the engine generates random nonces for GCM-SIV and preserves the generation
+  checks used for legacy GCM records.
 - **Asymmetric:** RSA-3072 by default (keygen minimum 2048), OAEP-SHA256 for key wrapping, PSS for
-  journal signatures.
+  journal signatures. The Post-quantum profile uses ML-KEM-768 for key encapsulation with HKDF-SHA256
+  and AES-256-GCM-SIV for file-key wrapping. ML-DSA-65 signs the journal.
+- GCM-SIV vaults use format version 5 for RSA and 6 for Post-quantum. The crypto profile stays
+  the same as in the original vault. The reader also supports GCM vaults in versions 1 to 4.
+  Writing updates the format to 5 or 6 and may leave older objects and journal entries alongside
+  GCM-SIV records. Use a current TheVault version to open the updated vault.
+- Post-quantum sharing requires Post-quantum keys. Each key container holds two encrypted
+  private seeds and exports both public keys in a PEM bundle covered by a single fingerprint.
+  The profile requires .NET 10 with native ML-KEM and ML-DSA support.
 
 ## The node index (segments)
 
@@ -104,7 +113,9 @@ The VFS metadata (directories, files, ACLs, key slots) is **not** one monolithic
 File bytes are stored in `objects/<guid>.blob`, independent of the node metadata:
 
 - Content is split into 4 MiB plaintext chunks; each chunk is optionally LZMA2-compressed
-  (lossless; skipped below 8 KiB and for already-compressed extensions), then AES-GCM encrypted.
+  (lossless; skipped below 8 KiB and for already-compressed extensions), then AES-256-GCM-SIV
+  encrypted. Version 3 objects derive a key from the file key and their fresh binding identifier.
+  Older version 1 and 2 objects retain their original GCM encoding.
 - The header records the magic, format version, chunk count, and uncompressed size; each chunk's
   AAD binds it to the object binding id, its index, **and** the total chunk count (so dropping a
   trailing chunk to truncate the file makes the remaining chunks fail authentication).
@@ -114,13 +125,15 @@ File bytes are stored in `objects/<guid>.blob`, independent of the node metadata
 
 ## The audit journal
 
-- `journal/journal.log` is append-only JSONL - one independent AES-GCM record per line. Appending is
+- `journal/journal.log` is append-only JSONL with one encrypted record per line. Appending is
   O(1); a torn trailing line from a crash is tolerated.
-- Each entry is **RSA-PSS signed** by the actor who produced it.
+- The actor signs each entry with RSA-PSS or ML-DSA-65, according to the vault profile.
 - Entries are **hash-chained**: each carries a dense sequence number and the hash of its predecessor;
   the chain head (count + hash) is anchored in the MAC-protected metadata. This makes silent
   truncation, reordering, and duplication of the (encrypted) log detectable.
 - `verify` walks the chain, checks the anchor, and verifies every signature.
+- It checks for every file object referenced by the authenticated index. For files readable by
+  the current key, it also authenticates the contents and checks their decoded size.
 
 ## Integrity, freshness & anti-rollback
 

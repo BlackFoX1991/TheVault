@@ -9,6 +9,7 @@ public partial class NewVaultDialog : Form
         _toolkit = toolkit ?? throw new ArgumentNullException(nameof(toolkit));
 
         InitializeComponent();
+        cryptoProfileComboBox.SelectedIndex = 0;
 
         securityLevelComboBox.Items.AddRange(new object[]
         {
@@ -117,7 +118,10 @@ public partial class NewVaultDialog : Form
             Name: name,
             ArgonMemoryKiB: argonMemoryKiB,
             ArgonIterations: argonIterations,
-            ArgonParallelism: argonParallelism);
+            ArgonParallelism: argonParallelism)
+        {
+            Profile = cryptoProfileComboBox.SelectedIndex == 1 ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa
+        };
 
         VaultConnectionOptions connection = new VaultConnectionOptions(
             VaultPath: request.VaultPath,

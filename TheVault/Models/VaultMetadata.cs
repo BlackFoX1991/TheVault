@@ -4,11 +4,21 @@ namespace TheVault.Models;
 
 public sealed class VaultMetadata
 {
+    private const int LegacyPostQuantumVersion = 4;
+    internal const int RsaGcmSivVersion = 5;
+    internal const int PostQuantumGcmSivVersion = 6;
+
+    internal static VaultCryptoProfile GetCryptoProfile(int version) =>
+        version is LegacyPostQuantumVersion or PostQuantumGcmSivVersion ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa;
+
     // --- Bootstrap (plaintext): needed before the vault key can be derived, or to find the vault ---
 
     public string Format { get; set; } = "TheVault";
 
     public int Version { get; set; } = 3;
+
+    [JsonIgnore]
+    internal VaultCryptoProfile CryptoProfile => GetCryptoProfile(Version);
 
     public string VaultId { get; set; } = Guid.NewGuid().ToString("N");
 

@@ -15,7 +15,8 @@ internal static class VaultObjectStorageService
     // AAD, so removing a chunk makes the remaining chunks fail authentication. v1 objects stay
     // readable.
     private const byte LegacyFormatVersion = 1;
-    private const byte CurrentFormatVersion = 2;
+    private const byte GcmFormatVersion = 2;
+    private const byte CurrentFormatVersion = 3;
     private const byte CompressionNone = 0;
     private const byte CompressionLzma2 = 1;
     private const int CompressionLevel = 4;
@@ -164,7 +165,24 @@ internal static class VaultObjectStorageService
         await ReadObjectToStreamCoreAsync(sourceStream, destinationStream, bindingId, fileKey, header, cancellationToken, reportProgress);
     }
 
-    private static async Task ReadObjectToStreamCoreAsync(
+    internal static async Task VerifyObjectAsync(
+        string objectPath, string bindingId, byte[] fileKey, long expectedSize, CancellationToken cancellationToken)
+    {
+        await using FileStream source = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
+        if (header.UncompressedSize != expectedSize)
+        {
+            throw new InvalidDataException("Object header size does not match the file metadata.");
+        }
+
+        long decodedSize = await ReadObjectToStreamCoreAsync(source, Stream.Null, bindingId, fileKey, header, cancellationToken, null);
+        if (decodedSize != expectedSize || source.Position != source.Length)
+        {
+            throw new InvalidDataException("Decoded object size or end of file does not match the file metadata.");
+        }
+    }
+
+    private static async Task<long> ReadObjectToStreamCoreAsync(
         Stream sourceStream,
         Stream destinationStream,
         string bindingId,
@@ -182,6 +200,8 @@ internal static class VaultObjectStorageService
             writtenBytes += plaintextChunk.LongLength;
             reportProgress?.Invoke(writtenBytes, header.UncompressedSize);
         }
+
+        return writtenBytes;
     }
 
     private static StoredChunk CreateStoredChunk(byte[] plaintextChunk, string virtualPath, string bindingId, int chunkIndex, int chunkCount, byte[] fileKey, bool compress)
@@ -206,14 +226,38 @@ internal static class VaultObjectStorageService
         }
 
         byte[] aad = BuildChunkAad(bindingId, chunkIndex, chunkCount, CurrentFormatVersion);
-        CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptAesGcmRaw(fileKey, payload, aad);
-        return new StoredChunk(compressionAlgorithm, plaintextChunk.Length, encrypted.Nonce, encrypted.Tag, encrypted.Ciphertext);
+        byte[] objectKey = DeriveObjectKey(fileKey, bindingId);
+        try
+        {
+            CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptGcmSiv(objectKey, payload, aad);
+            return new StoredChunk(compressionAlgorithm, plaintextChunk.Length, encrypted.Nonce, encrypted.Tag, encrypted.Ciphertext);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(objectKey);
+        }
     }
 
     private static byte[] DecryptChunk(StoredChunk chunk, string bindingId, int chunkIndex, int chunkCount, byte formatVersion, byte[] fileKey)
     {
         byte[] aad = BuildChunkAad(bindingId, chunkIndex, chunkCount, formatVersion);
-        byte[] payload = CryptoService.DecryptAesGcmRaw(fileKey, chunk.Nonce, chunk.Ciphertext, chunk.Tag, aad);
+        byte[] payload;
+        if (formatVersion == CurrentFormatVersion)
+        {
+            byte[] objectKey = DeriveObjectKey(fileKey, bindingId);
+            try
+            {
+                payload = CryptoService.DecryptGcmSiv(objectKey, chunk.Nonce, chunk.Ciphertext, chunk.Tag, aad);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(objectKey);
+            }
+        }
+        else
+        {
+            payload = CryptoService.DecryptAesGcmRaw(fileKey, chunk.Nonce, chunk.Ciphertext, chunk.Tag, aad);
+        }
         if (chunk.CompressionAlgorithm == CompressionNone)
         {
             return payload;
@@ -269,7 +313,7 @@ internal static class VaultObjectStorageService
 
         byte[] preamble = await ReadExactAsync(stream, 4, cancellationToken);
         byte formatVersion = preamble[0];
-        if (formatVersion is not (LegacyFormatVersion or CurrentFormatVersion))
+        if (formatVersion is not (LegacyFormatVersion or GcmFormatVersion or CurrentFormatVersion))
         {
             throw new InvalidDataException($"Unsupported object file version: {formatVersion}");
         }
@@ -346,11 +390,16 @@ internal static class VaultObjectStorageService
 
     private static byte[] BuildChunkAad(string bindingId, int chunkIndex, int chunkCount, byte formatVersion)
     {
-        // v1 must keep its original, count-free AAD so existing objects stay decryptable.
-        return formatVersion <= LegacyFormatVersion
-            ? Encoding.UTF8.GetBytes($"TheVault.Object:{bindingId}:{chunkIndex}")
-            : Encoding.UTF8.GetBytes($"TheVault.Object:v2:{bindingId}:{chunkIndex}/{chunkCount}");
+        return formatVersion switch
+        {
+            LegacyFormatVersion => Encoding.UTF8.GetBytes($"TheVault.Object:{bindingId}:{chunkIndex}"),
+            GcmFormatVersion => Encoding.UTF8.GetBytes($"TheVault.Object:v2:{bindingId}:{chunkIndex}/{chunkCount}"),
+            _ => Encoding.UTF8.GetBytes(FormattableString.Invariant($"TheVault.Object:v3:{bindingId}:{chunkIndex}/{chunkCount}"))
+        };
     }
+
+    private static byte[] DeriveObjectKey(byte[] fileKey, string bindingId) =>
+        CryptoService.DeriveGcmSivKey(fileKey, "TheVault.ObjectKey:v3:" + bindingId);
 
     private static int ComputeChunkCount(long contentLength)
     {

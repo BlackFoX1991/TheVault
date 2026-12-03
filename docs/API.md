@@ -60,6 +60,12 @@ IVaultClient client = toolkit.CreateClient(
     new VaultConnectionOptions(@"C:\MyVault", "correct horse battery staple"));
 ```
 
+Set `Profile = VaultCryptoProfile.PostQuantum` on an `InitializeVaultRequest` or
+`KeyGenerationRequest` object initializer to select ML-KEM-768 and ML-DSA-65. The enum is in
+`TheVault.Models`. `VaultOverview.CryptoProfile` reports the opened vault's profile. The default
+for newly generated keys is RSA. An existing owner key supplies the profile when the
+initialization request leaves it unset.
+
 ---
 
 ## `IVaultClient` - operations inside a vault
@@ -128,6 +134,10 @@ VaultNodeDetails node = await client.GrantAsync(
 ```csharp
 IReadOnlyList<string> messages = await client.VerifyAsync();   // throws if an integrity check fails
 ```
+
+Verification checks the freshness manifest, journal, and presence of all referenced objects.
+It authenticates the contents readable by the current key and reports any presence-only checks.
+Pass a cancellation token when verifying a large vault.
 
 ---
 

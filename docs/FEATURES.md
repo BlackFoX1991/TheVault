@@ -8,7 +8,7 @@ A complete, categorized list of what TheVault does.
 - Stateless service core - each operation opens, verifies, acts, and disposes
 
 ## Cryptography & key management
-- AES-256-GCM authenticated encryption for all content, index, segments, journal, and metadata
+- AES-256-GCM-SIV for newly encrypted content, index, segments, journal, metadata, and key containers
 - Argon2id password KDF (memory-hard, GPU-resistant) with selectable strength: Standard (64 MiB), High (256 MiB), Paranoid (1 GiB); PBKDF2 kept only for reading legacy containers
 - HKDF sub-key derivation (segment key, journal key, MAC key, anchor key) from one master key
 - RSA-3072 + OAEP-SHA256 per-file key wrapping; RSA-PSS signatures for the audit journal

@@ -33,7 +33,7 @@ internal static class VaultCompressionService
             throw new CryptographicException("AAD/path binding mismatch. Refusing to decrypt.");
         }
 
-        byte[] decryptedPayload = CryptoService.DecryptAesGcm(fileKey, packet, aad);
+        byte[] decryptedPayload = CryptoService.DecryptPacket(fileKey, packet, aad);
         return DecompressIfNeeded(packet, decryptedPayload);
     }
 

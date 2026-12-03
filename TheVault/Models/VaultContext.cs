@@ -8,7 +8,9 @@ public sealed class VaultContext : IDisposable
 
     public VaultIndex Index { get; }
 
-    public RSA ActorKey { get; }
+    public RSA ActorKey => Identity.Rsa ?? throw new InvalidOperationException("The actor uses a Post-Quantum key.");
+
+    internal VaultIdentity Identity { get; }
 
     public string ActorId { get; }
 
@@ -25,18 +27,23 @@ public sealed class VaultContext : IDisposable
     public List<JournalEntry> PendingJournal { get; } = new List<JournalEntry>();
 
     public VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, RSA actorKey, string actorId, byte[] vaultKey)
+        : this(vaultPath, metadata, index, new VaultIdentity(actorKey), actorId, vaultKey)
+    {
+    }
+
+    internal VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, string actorId, byte[] vaultKey)
     {
         VaultPath = vaultPath;
         Metadata = metadata;
         Index = index;
-        ActorKey = actorKey;
+        Identity = identity;
         ActorId = actorId;
         VaultKey = vaultKey;
     }
 
     public void Dispose()
     {
-        ActorKey.Dispose();
+        Identity.Dispose();
         CryptographicOperations.ZeroMemory(VaultKey);
     }
 }
