@@ -24,6 +24,7 @@ partial class NewVaultDialog
     private Label securityLevelLabel = null!;
     private ComboBox securityLevelComboBox = null!;
     private CheckBox preferExternalKeyCheckBox = null!;
+    private ComboBox cryptoProfileComboBox = null!;
     private CheckBox compressContentCheckBox = null!;
     private CheckBox forceOverwriteCheckBox = null!;
     private Label overwriteInfoLabel = null!;
@@ -65,6 +66,8 @@ partial class NewVaultDialog
         securityLevelLabel = new Label();
         securityLevelComboBox = new ComboBox();
         preferExternalKeyCheckBox = new CheckBox();
+        cryptoProfileComboBox = new ComboBox();
+        Label cryptoProfileLabel = new Label();
         compressContentCheckBox = new CheckBox();
         forceOverwriteCheckBox = new CheckBox();
         overwriteInfoLabel = new Label();
@@ -123,20 +126,29 @@ partial class NewVaultDialog
         formTableLayoutPanel.Controls.Add(keyPasswordTextBox, 1, 4);
         formTableLayoutPanel.Controls.Add(securityLevelLabel, 0, 5);
         formTableLayoutPanel.Controls.Add(securityLevelComboBox, 1, 5);
-        formTableLayoutPanel.Controls.Add(preferExternalKeyCheckBox, 1, 6);
-        formTableLayoutPanel.Controls.Add(compressContentCheckBox, 1, 7);
-        formTableLayoutPanel.Controls.Add(forceOverwriteCheckBox, 1, 8);
-        formTableLayoutPanel.Controls.Add(overwriteInfoLabel, 1, 9);
-        formTableLayoutPanel.Controls.Add(showPasswordsCheckBox, 1, 10);
+        formTableLayoutPanel.Controls.Add(cryptoProfileLabel, 0, 6);
+        formTableLayoutPanel.Controls.Add(cryptoProfileComboBox, 1, 6);
+        formTableLayoutPanel.Controls.Add(preferExternalKeyCheckBox, 1, 7);
+        formTableLayoutPanel.Controls.Add(compressContentCheckBox, 1, 8);
+        formTableLayoutPanel.Controls.Add(forceOverwriteCheckBox, 1, 9);
+        formTableLayoutPanel.Controls.Add(overwriteInfoLabel, 1, 10);
+        formTableLayoutPanel.Controls.Add(showPasswordsCheckBox, 1, 11);
         formTableLayoutPanel.Dock = DockStyle.Top;
         formTableLayoutPanel.Margin = new Padding(0, 0, 0, 12);
         formTableLayoutPanel.Name = "formTableLayoutPanel";
-        formTableLayoutPanel.RowCount = 11;
-        for (int i = 0; i < 11; i++)
+        formTableLayoutPanel.RowCount = 12;
+        for (int i = 0; i < 12; i++)
         {
             formTableLayoutPanel.RowStyles.Add(new RowStyle());
         }
         formTableLayoutPanel.TabIndex = 1;
+        cryptoProfileLabel.Anchor = AnchorStyles.Left;
+        cryptoProfileLabel.AutoSize = true;
+        cryptoProfileLabel.Text = "Crypto profile";
+        cryptoProfileComboBox.Name = "cryptoProfileComboBox";
+        cryptoProfileComboBox.Dock = DockStyle.Fill;
+        cryptoProfileComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        cryptoProfileComboBox.Items.AddRange(new object[] { "RSA", "Post-quantum (ML-KEM-768 + ML-DSA-65)" });
         //
         // vaultPathLabel
         //
@@ -378,12 +390,12 @@ partial class NewVaultDialog
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         CancelButton = cancelButton;
-        ClientSize = new Size(620, 470);
+        ClientSize = new Size(620, 504);
         Controls.Add(rootTableLayoutPanel);
         DoubleBuffered = true;
         MaximizeBox = false;
         MinimizeBox = false;
-        MinimumSize = new Size(560, 460);
+        MinimumSize = new Size(560, 494);
         Name = "NewVaultDialog";
         Padding = new Padding(16);
         ShowInTaskbar = false;

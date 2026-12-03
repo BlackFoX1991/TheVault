@@ -22,12 +22,17 @@ The **Session** menu (and the toolbar) offer:
   - Store/find private key on external drives (`\VAULT_KEYS\<name>`)
   - Compress file contents before encryption
   - Overwrite existing vault metadata (force re-init)
+  - Crypto profile (RSA or Post-quantum with ML-KEM-768 and ML-DSA-65)
   - Show passwords
   The vault is created and opened in one step.
 - **Open Vault...** (`Ctrl+O`) - opens the *Open Vault* dialog: folder (Browse / Recent), vault
   password, optional key file and key password, external-key lookup, show passwords. Includes guided
   recovery (see below).
 - **Recent Vaults** - re-open a previously used vault (opens the same Open dialog, pre-filled).
+
+If the external-key lookup by vault name finds no key, it selects a key container only when
+exactly one is found across the searched drives. With multiple containers, the configured or
+default key is used.
 
 When no vault is open, only New / Open / Recent and the application settings are available;
 everything else is disabled.
@@ -59,6 +64,7 @@ Via the toolbar, the **Vault** menu, or right-click context menus:
 
 - **New Folder**, **New Text File**, **Import File(s)**, **Import Folder**
 - **Open** (opens a file with its associated external app via a secured temporary copy)
+- **Open with …** (chooses an app and watches the temporary copy for a save)
 - **Edit Text** (the built-in editor - see below)
 - **Export**, **Copy**, **Move**, **Rename**, **Delete**
 - **Properties** - node details and permissions
@@ -67,6 +73,8 @@ Via the toolbar, the **Vault** menu, or right-click context menus:
 within the vault to move/copy them.
 
 Actions are enabled/disabled based on your **permissions** on the selected path.
+External edits can be imported back while the original vault session is active. If the session
+has changed, the dialog gives you the path to the modified temporary copy.
 
 ---
 
@@ -96,13 +104,16 @@ For guaranteed byte-exact fidelity of arbitrary files, prefer **Import/Export** 
 
 **Session -> Key Tools** provides:
 
-- **Generate Key** - create a new encrypted key container (choose RSA size).
+- **Generate Key** creates a key container for either profile and offers a key-size choice for RSA.
+  Generate a key with the same profile as the vault you want to share.
 - **Protect Key** - wrap an existing raw private key into an encrypted container.
 - **Export Public Key** - export a `.pub.pem` to share for granting.
 
 ## Maintenance & integrity
 
-- **Session -> Verify Integrity** runs the full journal + freshness check.
+- **Session -> Verify Integrity** checks the journal, freshness manifest, and referenced file
+  objects. It authenticates readable files and reports presence-only checks for restricted
+  files. Reading the contents can take time on large vaults.
 - **Session -> Vault Settings** - rename the vault, change the vault password, change the key
   password, verify, and repair.
 - **Session -> Application Settings** - window-layout memory, verify-on-open, auto-lock timeout, and

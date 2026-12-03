@@ -32,7 +32,7 @@ internal static class VaultJournalStore
         foreach (JournalEntry entry in entries)
         {
             byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(entry, JsonOptions.Compact);
-            EncryptedPacket packet = CryptoService.EncryptAesGcm(journalKey, plaintext, aad);
+            EncryptedPacket packet = CryptoService.EncryptPacket(journalKey, plaintext, aad);
             builder.Append(JsonSerializer.Serialize(packet, JsonOptions.Compact));
             builder.Append('\n');
         }
@@ -115,7 +115,7 @@ internal static class VaultJournalStore
         foreach (JournalEntry entry in entries)
         {
             byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(entry, JsonOptions.Compact);
-            EncryptedPacket packet = CryptoService.EncryptAesGcm(newJournalKey, plaintext, aad);
+            EncryptedPacket packet = CryptoService.EncryptPacket(newJournalKey, plaintext, aad);
             builder.Append(JsonSerializer.Serialize(packet, JsonOptions.Compact));
             builder.Append('\n');
         }
@@ -146,7 +146,7 @@ internal static class VaultJournalStore
                 return null;
             }
 
-            byte[] plaintext = CryptoService.DecryptAesGcm(journalKey, packet, aad);
+            byte[] plaintext = CryptoService.DecryptPacket(journalKey, packet, aad);
             return JsonSerializer.Deserialize<JournalEntry>(plaintext, JsonOptions.Compact);
         }
         catch (Exception ex) when (ex is JsonException or FormatException or CryptographicException or ArgumentException)

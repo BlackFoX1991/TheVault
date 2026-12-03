@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace TheVault.WinForms;
 
 /// <summary>
@@ -73,22 +75,48 @@ internal static class ExternalKeyLocator
             string keysRoot = Path.Combine(driveRoot, RootFolderName);
             foreach (string directory in EnumerateKeyDirectories(keysRoot))
             {
-                string? keyFile = TryFindKeyFile(directory);
-                if (keyFile is null)
+                foreach (string keyFile in GetFallbackKeyFiles(directory))
                 {
-                    continue;
-                }
+                    if (candidate is not null)
+                    {
+                        return null;
+                    }
 
-                if (candidate is not null)
-                {
-                    return null; // More than one key – ambiguous, require a name.
+                    candidate = keyFile;
                 }
-
-                candidate = keyFile;
             }
         }
 
         return candidate;
+    }
+
+    private static string[] GetFallbackKeyFiles(string directory)
+    {
+        try
+        {
+            return Directory.GetFiles(directory, "*.json").Where(IsKeyContainer).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private static bool IsKeyContainer(string path)
+    {
+        try
+        {
+            using FileStream stream = File.OpenRead(path);
+            using JsonDocument document = JsonDocument.Parse(stream);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("format", out JsonElement format)
+                && format.ValueKind == JsonValueKind.String
+                && format.ValueEquals("TheVault.KeyContainer");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The VAULT_KEYS root plus its immediate per-vault subfolders, skipping unreadable drives.</summary>

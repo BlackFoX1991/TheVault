@@ -191,7 +191,7 @@ public sealed class VaultNodeStore
                 Children = segment.Values.ToList()
             };
             byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions.Compact);
-            EncryptedPacket packet = CryptoService.EncryptAesGcm(_segmentKey, plaintext, BuildAad(hash));
+            EncryptedPacket packet = CryptoService.EncryptPacket(_segmentKey, plaintext, BuildAad(hash));
             await AtomicFile.WriteAllTextAsync(segmentPath, JsonSerializer.Serialize(packet, JsonOptions.Compact), Encoding.UTF8, cancellationToken);
             written[hash] = CryptoService.PacketDigest(packet);
         }
@@ -269,7 +269,7 @@ public sealed class VaultNodeStore
         EncryptedPacket packet = JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(segmentPath, Encoding.UTF8), JsonOptions.Compact)
             ?? throw new InvalidDataException("Invalid node segment packet: " + segmentPath);
         VerifySegmentDigest(expectedHash, packet, segmentPath);
-        byte[] plaintext = CryptoService.DecryptAesGcm(_segmentKey, packet, BuildAad(expectedHash));
+        byte[] plaintext = CryptoService.DecryptPacket(_segmentKey, packet, BuildAad(expectedHash));
         return JsonSerializer.Deserialize<NodeSegment>(plaintext, JsonOptions.Compact)
             ?? throw new InvalidDataException("Invalid node segment content: " + segmentPath);
     }

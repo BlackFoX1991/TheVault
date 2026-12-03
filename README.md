@@ -6,8 +6,8 @@ programmatic API, and a Windows desktop GUI.
 
 Files you put into a vault are stored as opaque, authenticated ciphertext inside an ordinary
 folder on disk. Nobody can read, list, or silently modify their contents without the vault
-password (and, for shared files, the matching private key) - and any offline tampering,
-truncation, or rollback of the vault is **detected** the next time it is opened.
+password (and, for shared files, the matching private key). Opening checks the metadata, index
+and rollback anchor. Use `verify` to check all segments, the journal, and referenced file objects.
 
 > Built on **.NET 10**. The core engine and CLI are cross-platform; the GUI targets Windows.
 
@@ -20,8 +20,8 @@ At its heart, TheVault is a **virtual file system (VFS)** that lives inside a si
 - You see normal directories and files (`/root/docs/report.txt`).
 - On disk, that maps to an **encrypted index**, **encrypted per-directory segments**, and
   **encrypted content objects** - none of which reveal names, sizes, or structure in the clear.
-- Every file is encrypted with its **own random key**, which is itself **RSA-wrapped** for each
-  user who is allowed to read it. Sharing a file means handing its key to another public key -
+- Every file is encrypted with its **own random key**, wrapped for each user who is allowed to
+  read it using the vault's crypto profile. Sharing a file means handing its key to another public key -
   the vault password is never shared.
 - Every state-changing operation is recorded in a **signed, hash-chained audit journal**.
 
@@ -44,9 +44,11 @@ cryptographic container: **confidentiality, integrity, authenticity, and freshne
 
 ## Key features
 
-- **Strong cryptography** - AES-256-GCM content encryption, Argon2id password hashing
-  (memory-hard, with Standard / High / Paranoid strength), RSA-3072 per-file key wrapping,
-  HKDF sub-keys, and password-protected private-key containers.
+- **Strong cryptography** - AES-256-GCM-SIV content encryption, Argon2id password hashing
+  (memory-hard, with Standard / High / Paranoid strength) and password-protected key containers.
+  Choose **RSA** or **Post-quantum** (ML-KEM-768 for key wrapping and ML-DSA-65 for audit signatures)
+  when you create a vault or a key.
+  Existing AES-256-GCM vaults remain readable. Writes use GCM-SIV and update the vault format.
 - **Virtual file system** - create folders, import/write/read/export files, copy, move/rename,
   delete, list, and print a tree. Binary and any text encoding round-trip **byte-for-byte**.
 - **Multi-user access control** - grant fine-grained rights (read, write, create, delete, list,
@@ -77,6 +79,9 @@ an existing one. See the [GUI guide](docs/GUI.md).
 ```powershell
 # Create a new vault (you will be prompted for the password if you omit --pass)
 TheVault init --path C:\MyVault --pass "correct horse battery staple"
+
+# Create a separate vault with the Post-quantum profile
+TheVault init --path C:\MyQuantumVault --profile post-quantum
 
 # Put a file in, list it, read it back
 TheVault import --path C:\MyVault --pass "..." --src .\notes.txt --vpath /root/notes.txt
@@ -124,9 +129,9 @@ The solution contains:
 
 - The **vault password** derives the vault key (Argon2id). It protects the index, segments,
   journal, and metadata.
-- **File content** is protected by per-file random keys, RSA-wrapped for each authorized user, so
+- **File content** is protected by per-file random keys, wrapped for each authorized user, so
   sharing never reveals the vault password.
-- **Integrity** is enforced by AES-GCM authentication tags everywhere, a MAC over the metadata, a
+- **Integrity** is enforced by authenticated encryption, a MAC over the metadata, a
   signed hash-chained journal, a per-file freshness manifest, and a portable anti-rollback anchor.
 - **Best practice:** keep a backup of the **private key container** (`keys/owner.key.json`) and its
   password - without the key you cannot decrypt shared files; without the password you cannot open

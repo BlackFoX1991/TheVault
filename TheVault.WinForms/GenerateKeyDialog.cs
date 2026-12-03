@@ -2,11 +2,24 @@ namespace TheVault.WinForms;
 
 public partial class GenerateKeyDialog : Form
 {
-    public GenerateKeyDialog()
+    public GenerateKeyDialog() : this(VaultCryptoProfile.Rsa)
+    {
+    }
+
+    public GenerateKeyDialog(VaultCryptoProfile profile)
     {
         InitializeComponent();
         bitsComboBox.SelectedIndex = 1;
+        cryptoProfileComboBox.SelectedIndexChanged += (_, _) =>
+        {
+            bitsComboBox.Enabled = SelectedProfile == VaultCryptoProfile.Rsa;
+            bitsLabel.Enabled = bitsComboBox.Enabled;
+        };
+        cryptoProfileComboBox.SelectedIndex = profile == VaultCryptoProfile.PostQuantum ? 1 : 0;
     }
+
+    private VaultCryptoProfile SelectedProfile =>
+        cryptoProfileComboBox.SelectedIndex == 1 ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa;
 
     public KeyGenerationRequest? Request { get; private set; }
 
@@ -42,7 +55,10 @@ public partial class GenerateKeyDialog : Form
             return;
         }
 
-        Request = new KeyGenerationRequest(outputPathTextBox.Text.Trim(), passwordTextBox.Text, int.Parse(bitsComboBox.Text, System.Globalization.CultureInfo.InvariantCulture));
+        Request = new KeyGenerationRequest(outputPathTextBox.Text.Trim(), passwordTextBox.Text, int.Parse(bitsComboBox.Text, System.Globalization.CultureInfo.InvariantCulture))
+        {
+            Profile = SelectedProfile
+        };
         DialogResult = DialogResult.OK;
         Close();
     }

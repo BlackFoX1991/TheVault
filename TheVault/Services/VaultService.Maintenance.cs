@@ -72,7 +72,7 @@ public sealed partial class VaultService
         ChangeKeyPasswordAsync(cli).GetAwaiter().GetResult();
     }
 
-    /// <summary>Re-wraps the private RSA key file with a new password (loads it with the old password,
+    /// <summary>Re-wraps the private key file with a new password (loads it with the old password,
     /// saves it encrypted under the new one). Independent of any vault.</summary>
     public async Task ChangeKeyPasswordAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
@@ -84,8 +84,8 @@ public sealed partial class VaultService
             throw new ArgumentException("The new key password must not be empty.");
         }
 
-        using RSA rsa = await CryptoService.LoadPrivateKeyAsync(keyPath, oldPassword, cli.Flag("allow-unencrypted-key"), cancellationToken);
-        await CryptoService.SaveEncryptedPrivateKeyAsync(keyPath, rsa, newPassword, cancellationToken);
+        using VaultIdentity identity = await VaultIdentity.LoadAsync(keyPath, oldPassword, cli.Flag("allow-unencrypted-key"), cancellationToken);
+        await identity.SaveAsync(keyPath, newPassword, cancellationToken);
         VaultOutput.Write("Key password changed: " + keyPath);
     }
 
@@ -216,10 +216,10 @@ public sealed partial class VaultService
 
     private static EncryptedPacket ReEncrypt(byte[] oldKey, byte[] newKey, EncryptedPacket packet, byte[] aad)
     {
-        byte[] plaintext = CryptoService.DecryptAesGcm(oldKey, packet, aad);
+        byte[] plaintext = CryptoService.DecryptPacket(oldKey, packet, aad);
         try
         {
-            return CryptoService.EncryptAesGcm(newKey, plaintext, aad);
+            return CryptoService.EncryptPacket(newKey, plaintext, aad);
         }
         finally
         {

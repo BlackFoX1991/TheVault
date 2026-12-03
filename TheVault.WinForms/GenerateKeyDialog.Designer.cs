@@ -14,6 +14,7 @@ partial class GenerateKeyDialog
     private TextBox passwordTextBox = null!;
     private Label bitsLabel = null!;
     private ComboBox bitsComboBox = null!;
+    private ComboBox cryptoProfileComboBox = null!;
     private FlowLayoutPanel buttonFlowLayoutPanel = null!;
     private Button okButton = null!;
     private Button cancelButton = null!;
@@ -42,6 +43,8 @@ partial class GenerateKeyDialog
         passwordTextBox = new TextBox();
         bitsLabel = new Label();
         bitsComboBox = new ComboBox();
+        cryptoProfileComboBox = new ComboBox();
+        Label cryptoProfileLabel = new Label();
         buttonFlowLayoutPanel = new FlowLayoutPanel();
         okButton = new Button();
         cancelButton = new Button();
@@ -89,15 +92,18 @@ partial class GenerateKeyDialog
         formTableLayoutPanel.Controls.Add(outputPathTableLayoutPanel, 1, 0);
         formTableLayoutPanel.Controls.Add(passwordLabel, 0, 1);
         formTableLayoutPanel.Controls.Add(passwordTextBox, 1, 1);
-        formTableLayoutPanel.Controls.Add(bitsLabel, 0, 2);
-        formTableLayoutPanel.Controls.Add(bitsComboBox, 1, 2);
+        formTableLayoutPanel.Controls.Add(cryptoProfileLabel, 0, 2);
+        formTableLayoutPanel.Controls.Add(cryptoProfileComboBox, 1, 2);
+        formTableLayoutPanel.Controls.Add(bitsLabel, 0, 3);
+        formTableLayoutPanel.Controls.Add(bitsComboBox, 1, 3);
         formTableLayoutPanel.AutoSize = true;
         formTableLayoutPanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         formTableLayoutPanel.Dock = DockStyle.Fill;
         formTableLayoutPanel.Location = new Point(0, 58);
         formTableLayoutPanel.Margin = new Padding(0, 0, 0, 34);
         formTableLayoutPanel.Name = "formTableLayoutPanel";
-        formTableLayoutPanel.RowCount = 3;
+        formTableLayoutPanel.RowCount = 4;
+        formTableLayoutPanel.RowStyles.Add(new RowStyle());
         formTableLayoutPanel.RowStyles.Add(new RowStyle());
         formTableLayoutPanel.RowStyles.Add(new RowStyle());
         formTableLayoutPanel.RowStyles.Add(new RowStyle());
@@ -183,7 +189,14 @@ partial class GenerateKeyDialog
         bitsLabel.Name = "bitsLabel";
         bitsLabel.Size = new Size(52, 32);
         bitsLabel.TabIndex = 4;
-        bitsLabel.Text = "Bits";
+        bitsLabel.Text = "RSA bits";
+        cryptoProfileLabel.Anchor = AnchorStyles.Left;
+        cryptoProfileLabel.AutoSize = true;
+        cryptoProfileLabel.Text = "Crypto profile";
+        cryptoProfileComboBox.Name = "cryptoProfileComboBox";
+        cryptoProfileComboBox.Dock = DockStyle.Fill;
+        cryptoProfileComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        cryptoProfileComboBox.Items.AddRange(new object[] { "RSA", "Post-quantum (ML-KEM-768 + ML-DSA-65)" });
         // 
         // bitsComboBox
         // 
@@ -237,14 +250,14 @@ partial class GenerateKeyDialog
         AutoScaleDimensions = new SizeF(13F, 32F);
         AutoScaleMode = AutoScaleMode.Font;
         CancelButton = cancelButton;
-        ClientSize = new Size(1159, 463);
+        ClientSize = new Size(1159, 515);
         Controls.Add(rootTableLayoutPanel);
         DoubleBuffered = true;
         Icon = (Icon)resources.GetObject("$this.Icon");
         Margin = new Padding(6, 6, 6, 6);
         MaximizeBox = false;
         MinimizeBox = false;
-        MinimumSize = new Size(1166, 466);
+        MinimumSize = new Size(1166, 518);
         Name = "GenerateKeyDialog";
         Padding = new Padding(30, 34, 30, 34);
         ShowInTaskbar = false;

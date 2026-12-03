@@ -116,7 +116,7 @@ public partial class VaultSettingsDialog : Form
             IReadOnlyList<string> messages = ProgressDialog.Execute(
                 this,
                 "Verify Integrity",
-                "Checking the journal hash chain and freshness manifest...",
+                "Checking the journal, vault state, and file contents...",
                 options => _toolkit.CreateClient(_connection).VerifyAsync(options.CancellationToken));
             MessageBox.Show(this, string.Join(Environment.NewLine, messages), "Integrity Verified", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }

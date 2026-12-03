@@ -1,4 +1,4 @@
-﻿using Konscious.Security.Cryptography;
+using Konscious.Security.Cryptography;
 
 namespace TheVault.Security;
 
@@ -89,11 +89,13 @@ public static partial class CryptoService
     }
 
     public static EncryptedPacket EncryptAesGcm(byte[] key, byte[] plaintext, byte[]? aad = null)
+        => CreatePacket(EncryptAesGcmRaw(key, plaintext, aad), GcmAlgorithm, aad);
+
+    private static EncryptedPacket CreatePacket(EncryptedBuffer encrypted, string algorithm, byte[]? aad)
     {
-        EncryptedBuffer encrypted = EncryptAesGcmRaw(key, plaintext, aad);
         return new EncryptedPacket
         {
-            Algorithm = "AES-256-GCM",
+            Algorithm = algorithm,
             NonceBase64 = Convert.ToBase64String(encrypted.Nonce),
             TagBase64 = Convert.ToBase64String(encrypted.Tag),
             CipherBase64 = Convert.ToBase64String(encrypted.Ciphertext),
@@ -231,7 +233,7 @@ public static partial class CryptoService
         string s = ExportPrivatePem(rsa);
         string text = ExportPublicPem(rsa);
         KdfInfo kdf = NewKdf();
-        EncryptedPacket privateKey = EncryptAesGcm(DeriveKey(password, kdf), Encoding.UTF8.GetBytes(s), Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
+        EncryptedPacket privateKey = EncryptPacket(DeriveKey(password, kdf), Encoding.UTF8.GetBytes(s), Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
         EncryptedKeyContainer value = new EncryptedKeyContainer
         {
             PublicPem = text,
@@ -252,7 +254,11 @@ public static partial class CryptoService
         {
             throw new FileNotFoundException("Private key file not found.", path);
         }
-        string text = File.ReadAllText(path, Encoding.UTF8).Trim();
+        return LoadRsaKeyText(File.ReadAllText(path, Encoding.UTF8).Trim(), password, allowRawPem);
+    }
+
+    internal static RSA LoadRsaKeyText(string text, string password, bool allowRawPem)
+    {
         if (text.StartsWith("-----BEGIN", StringComparison.Ordinal))
         {
             if (!allowRawPem)
@@ -262,14 +268,37 @@ public static partial class CryptoService
 
             return ImportPrivatePem(text);
         }
-        EncryptedKeyContainer encryptedKeyContainer = JsonSerializer.Deserialize<EncryptedKeyContainer>(text, JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid key container JSON.");
-        if (!string.Equals(encryptedKeyContainer.Format, "TheVault.KeyContainer", StringComparison.Ordinal))
-        {
-            throw new InvalidDataException("Unsupported key container format.");
-        }
-        byte[] bytes = DecryptAesGcm(DeriveKey(password, encryptedKeyContainer.Kdf), encryptedKeyContainer.PrivateKey, Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
-        return ImportPrivatePem(Encoding.UTF8.GetString(bytes));
+        EncryptedKeyContainer container = JsonSerializer.Deserialize<EncryptedKeyContainer>(text, JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid key container JSON.");
+        return DecryptRsaContainer(container, password);
     }
+
+    internal static RSA DecryptRsaContainer(EncryptedKeyContainer container, string password)
+    {
+        if (container.Format != "TheVault.KeyContainer" || container.Version != 1 || container.KeyType != "RSA")
+        {
+            throw new InvalidDataException("Unsupported RSA key container format.");
+        }
+
+        byte[] key = DeriveKey(password, container.Kdf);
+        try
+        {
+            byte[] bytes = DecryptPacket(key, container.PrivateKey, Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
+            try
+            {
+                return ImportPrivatePem(Encoding.UTF8.GetString(bytes));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    public static bool IsPostQuantumSupported => VaultIdentity.IsPostQuantumSupported;
 
     public static string GetPublicKeySidecarPath(string privateKeyPath)
     {

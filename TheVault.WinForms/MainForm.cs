@@ -234,6 +234,7 @@ public partial class MainForm : Form, IMessageFilter
             $"Owner ID: {overview.OwnerId}{Environment.NewLine}" +
             $"Key path: {sessionInfo.KeyPath}{Environment.NewLine}" +
             $"Format: {overview.Format} v{overview.Version}{Environment.NewLine}" +
+            $"Crypto profile: {overview.CryptoProfile}{Environment.NewLine}" +
             $"Content compression: {overview.ContentCompression}{Environment.NewLine}" +
             $"Nodes: {overview.NodeCount} | Users: {overview.UserCount} | Journal entries: {overview.JournalCount}{Environment.NewLine}" +
             $"Created: {overview.CreatedUtc}";
@@ -268,7 +269,7 @@ public partial class MainForm : Form, IMessageFilter
             IReadOnlyList<string> messages = ProgressDialog.Execute(
                 this,
                 "Verify Integrity",
-                "Checking the journal hash chain and freshness manifest...",
+                "Checking the journal, vault state, and file contents...",
                 options => Session.Client.VerifyAsync(options.CancellationToken));
             MessageBox.Show(this, string.Join(Environment.NewLine, messages), "Integrity Verified", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -356,7 +357,7 @@ public partial class MainForm : Form, IMessageFilter
 
     private void GenerateKeyToolStripMenuItem_Click(object? sender, EventArgs e)
     {
-        using GenerateKeyDialog dialog = new GenerateKeyDialog();
+        using GenerateKeyDialog dialog = new GenerateKeyDialog(_sessionContext?.Overview.CryptoProfile ?? VaultCryptoProfile.Rsa);
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Request is null)
         {
             return;
@@ -1236,7 +1237,8 @@ public partial class MainForm : Form, IMessageFilter
     {
         try
         {
-            (string tempDirectory, string tempFilePath, string originalHash) = ExportEntryToTemp(entry);
+            VaultSessionContext origin = Session;
+            (string tempDirectory, string tempFilePath, string originalHash) = ExportEntryToTemp(origin, entry);
 
             ProcessStartInfo startInfo = new ProcessStartInfo(tempFilePath)
             {
@@ -1250,13 +1252,14 @@ public partial class MainForm : Form, IMessageFilter
                 return;
             }
 
-            process.EnableRaisingEvents = true;
             process.Exited += OpenedProcess_Exited;
 
             lock (_openedFileSessions)
             {
-                _openedFileSessions.Add(new OpenedFileSession(process.Id, entry.Path, tempDirectory, tempFilePath, originalHash));
+                _openedFileSessions.Add(new OpenedFileSession(origin, process.Id, entry.Path, tempDirectory, tempFilePath, originalHash));
             }
+
+            process.EnableRaisingEvents = true;
         }
         catch (Exception ex)
         {
@@ -1277,8 +1280,9 @@ public partial class MainForm : Form, IMessageFilter
 
         try
         {
-            (string tempDirectory, string tempFilePath, string originalHash) = ExportEntryToTemp(entry);
-            OpenedFileSession session = new OpenedFileSession(null, entry.Path, tempDirectory, tempFilePath, originalHash);
+            VaultSessionContext origin = Session;
+            (string tempDirectory, string tempFilePath, string originalHash) = ExportEntryToTemp(origin, entry);
+            OpenedFileSession session = new OpenedFileSession(origin, null, entry.Path, tempDirectory, tempFilePath, originalHash);
             lock (_openedFileSessions)
             {
                 _openedFileSessions.Add(session);
@@ -1299,13 +1303,13 @@ public partial class MainForm : Form, IMessageFilter
         }
     }
 
-    private (string TempDirectory, string TempFilePath, string OriginalHash) ExportEntryToTemp(VaultEntryView entry)
+    private (string TempDirectory, string TempFilePath, string OriginalHash) ExportEntryToTemp(VaultSessionContext origin, VaultEntryView entry)
     {
         string tempDirectory = Path.Combine(_temporaryWorkspaceRoot, Guid.NewGuid().ToString("N"));
         EnsureHardenedDirectory(tempDirectory);
 
         string tempFilePath = Path.Combine(tempDirectory, entry.Name);
-        ProgressDialog.Execute(this, "Opening File", "Exporting the file to a temporary location...", options => Session.Client.ExportFileAsync(entry.Path, tempFilePath, options));
+        ProgressDialog.Execute(this, "Opening File", "Exporting the file to a temporary location...", options => origin.Client.ExportFileAsync(entry.Path, tempFilePath, options));
 
         string originalHash = ComputeFileHash(tempFilePath);
         return (tempDirectory, tempFilePath, originalHash);
@@ -1319,16 +1323,16 @@ public partial class MainForm : Form, IMessageFilter
         debounceTimer.Tick += (_, _) =>
         {
             debounceTimer.Stop();
-            TryHandleWatcherReimport(session);
+            OfferReimportIfModified(session);
         };
 
         FileSystemWatcher watcher = new FileSystemWatcher(session.TempDirectory)
         {
             Filter = Path.GetFileName(session.TempFilePath),
-            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
             IncludeSubdirectories = false,
         };
-        watcher.Changed += (_, _) =>
+        void ScheduleCheck(object sender, FileSystemEventArgs args)
         {
             if (IsDisposed || !IsHandleCreated)
             {
@@ -1340,71 +1344,25 @@ public partial class MainForm : Form, IMessageFilter
             {
                 BeginInvoke(new Action(() =>
                 {
-                    debounceTimer.Stop();
-                    debounceTimer.Start();
+                    if (ReferenceEquals(session.DebounceTimer, debounceTimer))
+                    {
+                        debounceTimer.Stop();
+                        debounceTimer.Start();
+                    }
                 }));
             }
-            catch (ObjectDisposedException)
+            catch (InvalidOperationException)
             {
             }
-        };
+        }
+
+        watcher.Changed += ScheduleCheck;
+        watcher.Created += ScheduleCheck;
+        watcher.Renamed += ScheduleCheck;
 
         session.Watcher = watcher;
         session.DebounceTimer = debounceTimer;
         watcher.EnableRaisingEvents = true;
-    }
-
-    private void TryHandleWatcherReimport(OpenedFileSession session)
-    {
-        if (session.ReimportHandled)
-        {
-            return;
-        }
-
-        if (!File.Exists(session.TempFilePath) || IsFileLocked(session.TempFilePath))
-        {
-            // Still being written (or briefly gone during a save); wait for the next settle.
-            session.DebounceTimer?.Start();
-            return;
-        }
-
-        string updatedHash;
-        try
-        {
-            updatedHash = ComputeFileHash(session.TempFilePath);
-        }
-        catch
-        {
-            session.DebounceTimer?.Start();
-            return;
-        }
-
-        if (string.Equals(updatedHash, session.OriginalHash, StringComparison.OrdinalIgnoreCase))
-        {
-            // No change yet; keep watching for a later edit.
-            return;
-        }
-
-        session.ReimportHandled = true;
-        DisposeWatcher(session);
-        OfferReimportIfModified(session);
-    }
-
-    private static bool IsFileLocked(string path)
-    {
-        try
-        {
-            using FileStream _ = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
-            return false;
-        }
-        catch (IOException)
-        {
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private static void DisposeWatcher(OpenedFileSession session)
@@ -1446,10 +1404,6 @@ public partial class MainForm : Form, IMessageFilter
         lock (_openedFileSessions)
         {
             session = _openedFileSessions.FirstOrDefault(item => item.ProcessId == process.Id);
-            if (session is not null)
-            {
-                _openedFileSessions.Remove(session);
-            }
         }
 
         process.Dispose();
@@ -1458,7 +1412,14 @@ public partial class MainForm : Form, IMessageFilter
             return;
         }
 
-        BeginInvoke(new Action(() => OfferReimportIfModified(session)));
+        try
+        {
+            BeginInvoke(new Action(() => OfferReimportIfModified(session)));
+        }
+        catch (InvalidOperationException)
+        {
+            // The window closed before the process-exit callback could be posted.
+        }
     }
 
     /// <summary>Compares the exported temp file against its original hash and, if it changed, offers to
@@ -1468,19 +1429,61 @@ public partial class MainForm : Form, IMessageFilter
     {
         lock (_openedFileSessions)
         {
-            _openedFileSessions.Remove(session);
+            if (IsDisposed || Disposing || !_openedFileSessions.Contains(session))
+            {
+                return;
+            }
         }
 
-        if (!File.Exists(session.TempFilePath))
+        if (_isLocked)
         {
-            TryDeleteDirectory(session.TempDirectory);
+            session.ReimportPending = true;
             return;
         }
 
-        string updatedHash = ComputeFileHash(session.TempFilePath);
+        session.ReimportPending = false;
+        bool watching = session.Watcher is not null;
+        string updatedHash;
+        try
+        {
+            updatedHash = ComputeFileHash(session.TempFilePath, watching ? FileShare.None : FileShare.Read);
+        }
+        catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            if (!watching)
+            {
+                RemoveAndCleanupSession(session, deleteTempDirectory: true);
+            }
+
+            return;
+        }
+        catch (IOException) when (watching)
+        {
+            session.DebounceTimer?.Start();
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            RemoveAndCleanupSession(session, deleteTempDirectory: false);
+            ShowError("Check External File", ex);
+            ShowKeptExternalCopy(session, "The local copy could not be checked.");
+            return;
+        }
+
         if (string.Equals(updatedHash, session.OriginalHash, StringComparison.OrdinalIgnoreCase))
         {
-            TryDeleteDirectory(session.TempDirectory);
+            if (!watching)
+            {
+                RemoveAndCleanupSession(session, deleteTempDirectory: true);
+            }
+
+            return;
+        }
+
+        RemoveAndCleanupSession(session, deleteTempDirectory: false);
+        if (!ReferenceEquals(_sessionContext, session.Origin))
+        {
+            ShowKeptExternalCopy(session, "The original vault session is no longer active.");
             return;
         }
 
@@ -1493,19 +1496,36 @@ public partial class MainForm : Form, IMessageFilter
 
         if (result != DialogResult.Yes)
         {
-            MessageBox.Show(this, $"The modified local copy was kept at:{Environment.NewLine}{session.TempFilePath}", "Local Copy Kept", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            ShowKeptExternalCopy(session);
             return;
         }
 
-        if (TryRunOperationAsync("Importing File", "Writing the modified file back to the vault...", options => Session.Client.WriteFromFileAsync(session.VaultPath, session.TempFilePath, options), out VaultNodeDetails _))
+        if (!ReferenceEquals(_sessionContext, session.Origin))
+        {
+            ShowKeptExternalCopy(session, "The original vault session is no longer active.");
+            return;
+        }
+
+        if (TryRunOperationAsync("Importing File", "Writing the modified file back to the vault...", options => session.Origin.Client.WriteFromFileAsync(session.VaultPath, session.TempFilePath, options), out VaultNodeDetails _))
         {
             TryDeleteDirectory(session.TempDirectory);
             LoadVaultStructure(_currentPath);
         }
         else
         {
-            MessageBox.Show(this, $"The re-import failed. The modified local copy was kept at:{Environment.NewLine}{session.TempFilePath}", "Re-import Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ShowKeptExternalCopy(session, "The re-import failed.");
         }
+    }
+
+    private void ShowKeptExternalCopy(OpenedFileSession session, string? reason = null)
+    {
+        string message = $"The local copy was kept at:{Environment.NewLine}{session.TempFilePath}";
+        if (reason is not null)
+        {
+            message = $"{reason}{Environment.NewLine}{Environment.NewLine}{message}";
+        }
+
+        MessageBox.Show(this, message, "Local Copy Kept", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void CreateFolder(string parentPath)
@@ -2430,9 +2450,9 @@ public partial class MainForm : Form, IMessageFilter
         return access.Count == 0 ? "None" : string.Join(", ", access);
     }
 
-    private static string ComputeFileHash(string filePath)
+    private static string ComputeFileHash(string filePath, FileShare fileShare = FileShare.Read)
     {
-        using FileStream stream = File.OpenRead(filePath);
+        using FileStream stream = File.Open(filePath, FileMode.Open, FileAccess.Read, fileShare);
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
@@ -2877,7 +2897,7 @@ public partial class MainForm : Form, IMessageFilter
 
         try
         {
-            ProgressDialog.Execute(this, "Verify Integrity", "Checking the journal hash chain and freshness manifest...",
+            ProgressDialog.Execute(this, "Verify Integrity", "Checking the journal, vault state, and file contents...",
                 options => Session.Client.VerifyAsync(options.CancellationToken));
         }
         catch (Exception ex)
@@ -3094,6 +3114,17 @@ public partial class MainForm : Form, IMessageFilter
             _isLocked = false;
             _lastActivityUtc = DateTime.UtcNow;
         }
+
+        OpenedFileSession[] pending;
+        lock (_openedFileSessions)
+        {
+            pending = _openedFileSessions.Where(session => session.ReimportPending).ToArray();
+        }
+
+        foreach (OpenedFileSession session in pending)
+        {
+            OfferReimportIfModified(session);
+        }
     }
 
     private bool TryUnlock(string password)
@@ -3263,8 +3294,9 @@ public partial class MainForm : Form, IMessageFilter
     /// <see cref="Watcher"/> instead.</summary>
     private sealed class OpenedFileSession
     {
-        public OpenedFileSession(int? processId, string vaultPath, string tempDirectory, string tempFilePath, string originalHash)
+        public OpenedFileSession(VaultSessionContext origin, int? processId, string vaultPath, string tempDirectory, string tempFilePath, string originalHash)
         {
+            Origin = origin;
             ProcessId = processId;
             VaultPath = vaultPath;
             TempDirectory = tempDirectory;
@@ -3272,6 +3304,7 @@ public partial class MainForm : Form, IMessageFilter
             OriginalHash = originalHash;
         }
 
+        public VaultSessionContext Origin { get; }
         public int? ProcessId { get; }
         public string VaultPath { get; }
         public string TempDirectory { get; }
@@ -3279,7 +3312,7 @@ public partial class MainForm : Form, IMessageFilter
         public string OriginalHash { get; }
         public FileSystemWatcher? Watcher { get; set; }
         public System.Windows.Forms.Timer? DebounceTimer { get; set; }
-        public bool ReimportHandled { get; set; }
+        public bool ReimportPending { get; set; }
     }
 
     private sealed record VaultDragPayload(

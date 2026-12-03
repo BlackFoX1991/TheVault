@@ -39,11 +39,14 @@ a bare `--flag` enables.
 ### `init` - create a vault and owner key
 Creates `vault.json`, `index.enc`, and (if missing) an encrypted owner key. A `/` root and `/root`
 directory are created.
+New vaults use AES-256-GCM-SIV for both key profiles. Older AES-256-GCM vaults open in the
+current app. Writing updates their format, so use the current app for subsequent access.
 
 | Option | |
 |---|---|
 | `--path`, `--pass` | required |
 | `--key`, `--key-pass` | owner key location/password (defaults as above) |
+| `--profile <rsa\|post-quantum>` | crypto profile. Defaults to RSA when generating a key. An existing owner key determines the profile when omitted. |
 | `--name <text>` | optional friendly vault name (stored encrypted) |
 | `--compress` | enable lossless LZMA2 content compression for new content |
 | `--force` | overwrite an existing vault's metadata and encrypted state |
@@ -64,9 +67,11 @@ TheVault -p info --path C:\Vault --pass "secret"
 ```
 
 ### `verify` - check integrity
-Verifies the journal hash chain and every signature, and the freshness manifest (index + all
-segments). `--repair` instead rebuilds the freshness manifest from the current on-disk state (use
-only after a crash, never when tampering is suspected).
+Verifies the journal chain, signatures, and freshness manifest (index and all segments).
+It checks that all referenced file objects are present and authenticates files readable by
+the current key. The summary reports how many files received a presence check only.
+Verification reads readable file contents and can take time on large vaults.
+Use `--repair` to rebuild the freshness manifest after a crash when the on-disk state is trusted.
 
 ```
 TheVault -p verify --path C:\Vault --pass "secret"
@@ -112,6 +117,7 @@ TheVault -p write --path C:\Vault --pass "secret" --vpath /root/note.txt --text 
 ### `grant` - share rights with another public key
 Grants rights on a path to the holder of a public key. On a directory, rights are inherited by all
 descendants.
+Generate the recipient's key with the same profile as the vault.
 
 | Option | |
 |---|---|
@@ -128,11 +134,16 @@ TheVault -p grant --path C:\Vault --pass "secret" --vpath /root/docs --user-publ
 `--path --pass`
 
 ### `keygen` - create an encrypted key container
-`--key <file>` `--pass`/`--key-pass` `[--bits <n>]` (default 3072, minimum 2048). Produces the
-private container and a `.pub.pem` sidecar.
+`--key <file>` `--pass`/`--key-pass` `[--profile rsa|post-quantum]`. For RSA, `--bits <n>`
+defaults to 3072 and accepts a minimum of 2048. Produces an encrypted private container and a
+`.pub.pem` sidecar. The Post-quantum profile requires native ML-KEM and ML-DSA support.
+
+```powershell
+TheVault keygen --key C:\Keys\member.key.json --profile post-quantum
+```
 
 ### `protect-key` - wrap an existing raw private key
-`--key <raw.pem>` `--out <container.json>` `--pass`/`--key-pass`.
+`--key <raw.pem>` `--out <container.json>` `--pass`/`--key-pass`. Imports an existing raw RSA key.
 
 ### `public-key` - export the public key
 `--key <container>` `--pass`/`--key-pass` `[--out <file>]` (defaults to the `.pub.pem` sidecar path).
