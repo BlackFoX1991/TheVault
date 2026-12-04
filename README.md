@@ -68,11 +68,11 @@ cryptographic container: **confidentiality, integrity, authenticity, and freshne
 ### GUI (Windows)
 
 ```powershell
-TheVault.GUI
+TheVault.Wpf
 ```
 
-Then use **New Vault...** to create a vault (folder, password, options) or **Open Vault...** to open
-an existing one. See the [GUI guide](docs/GUI.md).
+Use **Datei → Neuer Tresor…** to create a vault or **Datei → Tresor öffnen…** to open an existing
+one. See the [GUI guide](docs/GUI.md).
 
 ### CLI
 
@@ -120,7 +120,8 @@ The solution contains:
 
 - `TheVault` - the core engine and CLI (`net10.0`)
 - `TheVault.Api` - the programmatic client/toolkit (`net10.0`)
-- `TheVault.WinForms` - the desktop GUI (`net10.0-windows`)
+- `TheVault.Wpf` - the Windows desktop GUI (`net10.0-windows`)
+- `TheVault.WinForms` - classic Explorer and shared desktop settings and workflows (`net10.0-windows`)
 - `TheVault.Tests` - the xUnit test suite
 
 ---

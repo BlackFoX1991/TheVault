@@ -721,7 +721,10 @@ public sealed partial class VaultService
         List<VaultEntryView> entries = (from n in (from n in EnumerateChildren(ctx.Index, path)
                                                    orderby n.Type == "dir" descending
                                                    select n).ThenBy((VfsNode n) => n.Name, StringComparer.OrdinalIgnoreCase)
-                                        select new VaultEntryView(n.Path, n.Name, n.Type, n.Size, n.ModifiedUtc, n.Type == "file" && HasRight(ctx, n.Path, "read"), n.Type == "file" && HasRight(ctx, n.Path, "write"), n.Type == "dir" && HasRight(ctx, n.Path, "list"), HasRight(ctx, n.Path, "admin"), HasRight(ctx, n.Path, "delete"))).ToList();
+                                        select new VaultEntryView(n.Path, n.Name, n.Type, n.Size, n.ModifiedUtc, n.Type == "file" && HasRight(ctx, n.Path, "read"), n.Type == "file" && HasRight(ctx, n.Path, "write"), n.Type == "dir" && HasRight(ctx, n.Path, "list"), HasRight(ctx, n.Path, "admin"), HasRight(ctx, n.Path, "delete"))
+                                        {
+                                            CanCreate = n.Type == "dir" && HasRight(ctx, n.Path, "create")
+                                        }).ToList();
         return new VaultDirectoryView(path, entries, HasRight(ctx, path, "create"), HasRight(ctx, path, "admin"), HasRight(ctx, path, "delete"));
     }
 

@@ -1,0 +1,1248 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="Access" xml:space="preserve">
+    <value>Access</value>
+  </data>
+  <data name="AccessDenied" xml:space="preserve">
+    <value>Access was denied.</value>
+  </data>
+  <data name="AddAction" xml:space="preserve">
+    <value>Add…</value>
+  </data>
+  <data name="AppSettings" xml:space="preserve">
+    <value>App settings</value>
+  </data>
+  <data name="Application" xml:space="preserve">
+    <value>Application</value>
+  </data>
+  <data name="Apply" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="AuthenticationFailed" xml:space="preserve">
+    <value>Sign-in failed or the encrypted data could not be verified. Check the password and key file.</value>
+  </data>
+  <data name="AutoLockInvalid" xml:space="preserve">
+    <value>Enter a value between 0 and 1,440 minutes for auto-lock.</value>
+  </data>
+  <data name="AutoLockMinutes" xml:space="preserve">
+    <value>Auto-lock after this many minutes (0 = off)</value>
+  </data>
+  <data name="Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="BinaryFile" xml:space="preserve">
+    <value>This file contains binary data. Use Export to save the original file.</value>
+  </data>
+  <data name="Browse" xml:space="preserve">
+    <value>Browse…</value>
+  </data>
+  <data name="BrowseField" xml:space="preserve">
+    <value>Browse for {0}</value>
+  </data>
+  <data name="BrowseOtherFolder" xml:space="preserve">
+    <value>Select another folder…</value>
+  </data>
+  <data name="Bytes" xml:space="preserve">
+    <value>B</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="CancelOperation" xml:space="preserve">
+    <value>Cancel operation</value>
+  </data>
+  <data name="CanceledAfter" xml:space="preserve">
+    <value>Canceled after {0}</value>
+  </data>
+  <data name="CanceledDetailed" xml:space="preserve">
+    <value>Operation canceled.</value>
+  </data>
+  <data name="ChangeAction" xml:space="preserve">
+    <value>Change…</value>
+  </data>
+  <data name="ChangeKeyPassword" xml:space="preserve">
+    <value>Change key password</value>
+  </data>
+  <data name="ChangeKeyPasswordAction" xml:space="preserve">
+    <value>Change key password…</value>
+  </data>
+  <data name="ChangeKeyPasswordHint" xml:space="preserve">
+    <value>Protects the private key container with a new password.</value>
+  </data>
+  <data name="ChangePassword" xml:space="preserve">
+    <value>Change password</value>
+  </data>
+  <data name="ChangeVaultPassword" xml:space="preserve">
+    <value>Change vault password</value>
+  </data>
+  <data name="ChangeVaultPasswordAction" xml:space="preserve">
+    <value>Change vault password…</value>
+  </data>
+  <data name="ChangeVaultPasswordHint" xml:space="preserve">
+    <value>Re-encrypts the index, directories, and journal with the new vault password.</value>
+  </data>
+  <data name="ChangingKeyPassword" xml:space="preserve">
+    <value>Changing key password…</value>
+  </data>
+  <data name="ChangingVaultPassword" xml:space="preserve">
+    <value>Changing vault password…</value>
+  </data>
+  <data name="CheckingDestination" xml:space="preserve">
+    <value>Checking destination folder</value>
+  </data>
+  <data name="CheckingIntegrity" xml:space="preserve">
+    <value>Checking integrity</value>
+  </data>
+  <data name="CheckingPassword" xml:space="preserve">
+    <value>Checking password…</value>
+  </data>
+  <data name="CheckingVaultIntegrity" xml:space="preserve">
+    <value>Checking the vault state, journal, and files…</value>
+  </data>
+  <data name="ChooseOtherDestination" xml:space="preserve">
+    <value>Choose a different destination folder.</value>
+  </data>
+  <data name="ChooseRecentOrBrowse" xml:space="preserve">
+    <value>Select a vault or browse for another folder.</value>
+  </data>
+  <data name="ClearFilter" xml:space="preserve">
+    <value>Clear filter</value>
+  </data>
+  <data name="ClearHistory" xml:space="preserve">
+    <value>Clear history</value>
+  </data>
+  <data name="ClearHistoryAction" xml:space="preserve">
+    <value>Clear history…</value>
+  </data>
+  <data name="ClearHistoryConfirm" xml:space="preserve">
+    <value>Remove all entries from the history?</value>
+  </data>
+  <data name="Clipboard" xml:space="preserve">
+    <value>Clipboard</value>
+  </data>
+  <data name="ClipboardCopy" xml:space="preserve">
+    <value>Selected to copy: {0}</value>
+  </data>
+  <data name="ClipboardMove" xml:space="preserve">
+    <value>Selected to move: {0}</value>
+  </data>
+  <data name="Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="CompletedIn" xml:space="preserve">
+    <value>Completed in {0}</value>
+  </data>
+  <data name="CompressBeforeEncryption" xml:space="preserve">
+    <value>Compress files before encryption</value>
+  </data>
+  <data name="Compression" xml:space="preserve">
+    <value>Compression</value>
+  </data>
+  <data name="CompressionAdaptive" xml:space="preserve">
+    <value>LZMA2 (adaptive)</value>
+  </data>
+  <data name="CompressionOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="ConfirmNewPassword" xml:space="preserve">
+    <value>Confirm new password</value>
+  </data>
+  <data name="Continue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="CopyName" xml:space="preserve">
+    <value>{0} - Copy</value>
+  </data>
+  <data name="CopyNameExtension" xml:space="preserve">
+    <value>{0} - Copy{1}</value>
+  </data>
+  <data name="CopyTo" xml:space="preserve">
+    <value>Copy to</value>
+  </data>
+  <data name="CopyToAction" xml:space="preserve">
+    <value>Copy to…</value>
+  </data>
+  <data name="CopyingItems" xml:space="preserve">
+    <value>Copying items</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>Create</value>
+  </data>
+  <data name="CreateRight" xml:space="preserve">
+    <value>Create items</value>
+  </data>
+  <data name="Created" xml:space="preserve">
+    <value>Created</value>
+  </data>
+  <data name="CreatingFolder" xml:space="preserve">
+    <value>Creating folder</value>
+  </data>
+  <data name="CreatingVault" xml:space="preserve">
+    <value>Creating vault…</value>
+  </data>
+  <data name="CryptoProfile" xml:space="preserve">
+    <value>Cryptographic profile</value>
+  </data>
+  <data name="CurrentPassword" xml:space="preserve">
+    <value>Current password</value>
+  </data>
+  <data name="CurrentPasswordRequired" xml:space="preserve">
+    <value>Enter the current password.</value>
+  </data>
+  <data name="Cut" xml:space="preserve">
+    <value>Cut</value>
+  </data>
+  <data name="DecryptingExport" xml:space="preserve">
+    <value>Decrypting and exporting files</value>
+  </data>
+  <data name="DecryptingTextFile" xml:space="preserve">
+    <value>Decrypting text file</value>
+  </data>
+  <data name="DecryptingToOpen" xml:space="preserve">
+    <value>Decrypting file for opening</value>
+  </data>
+  <data name="Decryption" xml:space="preserve">
+    <value>Decryption</value>
+  </data>
+  <data name="Default" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="DefaultCompression" xml:space="preserve">
+    <value>Enable compression for new vaults</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="DeleteAction" xml:space="preserve">
+    <value>Delete…</value>
+  </data>
+  <data name="DeleteItems" xml:space="preserve">
+    <value>Delete items</value>
+  </data>
+  <data name="DeleteManyConfirm" xml:space="preserve">
+    <value>Permanently delete the selected items from the vault ({0})?</value>
+  </data>
+  <data name="DeleteSingleConfirm" xml:space="preserve">
+    <value>Permanently delete “{0}” from the vault?</value>
+  </data>
+  <data name="DeletingItems" xml:space="preserve">
+    <value>Deleting items</value>
+  </data>
+  <data name="DestinationVaultPath" xml:space="preserve">
+    <value>Destination path in the vault</value>
+  </data>
+  <data name="DetailView" xml:space="preserve">
+    <value>Details view</value>
+  </data>
+  <data name="Details" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="DiagnosticDetails" xml:space="preserve">
+    <value>Technical details</value>
+  </data>
+  <data name="Direct" xml:space="preserve">
+    <value>Direct</value>
+  </data>
+  <data name="DirectoryNotFound" xml:space="preserve">
+    <value>The specified folder could not be found.</value>
+  </data>
+  <data name="DuplicateExportNames" xml:space="preserve">
+    <value>Some files have the same output name. Export them one at a time.</value>
+  </data>
+  <data name="Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="EditText" xml:space="preserve">
+    <value>Edit text</value>
+  </data>
+  <data name="EffectiveRights" xml:space="preserve">
+    <value>Effective permissions</value>
+  </data>
+  <data name="Elapsed" xml:space="preserve">
+    <value>Elapsed {0}</value>
+  </data>
+  <data name="ElapsedRemaining" xml:space="preserve">
+    <value>Elapsed {0} · about {1} remaining</value>
+  </data>
+  <data name="EmptyFolder" xml:space="preserve">
+    <value>This folder is empty.</value>
+  </data>
+  <data name="EncryptingEdits" xml:space="preserve">
+    <value>Encrypting changes and saving them to the vault</value>
+  </data>
+  <data name="EncryptingImport" xml:space="preserve">
+    <value>Encrypting and importing data</value>
+  </data>
+  <data name="EncryptingTextFile" xml:space="preserve">
+    <value>Encrypting and saving text file</value>
+  </data>
+  <data name="Encryption" xml:space="preserve">
+    <value>Encryption</value>
+  </data>
+  <data name="EnterExistingKeyPassword" xml:space="preserve">
+    <value>Enter the key password.</value>
+  </data>
+  <data name="EnterKeyPassword" xml:space="preserve">
+    <value>Enter a key password.</value>
+  </data>
+  <data name="Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="ExportAction" xml:space="preserve">
+    <value>Export…</value>
+  </data>
+  <data name="ExportDecryptedFile" xml:space="preserve">
+    <value>Export decrypted file</value>
+  </data>
+  <data name="ExportDestination" xml:space="preserve">
+    <value>Folder for decrypted files</value>
+  </data>
+  <data name="ExportFiles" xml:space="preserve">
+    <value>Export files</value>
+  </data>
+  <data name="ExportPublicKey" xml:space="preserve">
+    <value>Export public key</value>
+  </data>
+  <data name="ExportPublicRibbon" xml:space="preserve">
+    <value>Export public key</value>
+  </data>
+  <data name="ExportingPublicKey" xml:space="preserve">
+    <value>Exporting public key…</value>
+  </data>
+  <data name="ExternalCopyRedirected" xml:space="preserve">
+    <value>The working file points to another location.</value>
+  </data>
+  <data name="ExternalFileChanged" xml:space="preserve">
+    <value>File changed</value>
+  </data>
+  <data name="ExternalKeyUnavailable" xml:space="preserve">
+    <value>Name the vault and connect an external drive, or select a key file.</value>
+  </data>
+  <data name="ExternalKeyVaultNameRequired" xml:space="preserve">
+    <value>To create an external key automatically, enter a vault name that is also a valid folder name.</value>
+  </data>
+  <data name="ExternalReimportConfirm" xml:space="preserve">
+    <value>Save changes to “{0}” in the original vault?</value>
+  </data>
+  <data name="ExternalWorkingCopy" xml:space="preserve">
+    <value>Local working copy</value>
+  </data>
+  <data name="ExternalWorkingCopyLocation" xml:space="preserve">
+    <value>The edited working copy is saved here:{0}{1}</value>
+  </data>
+  <data name="FailedAfter" xml:space="preserve">
+    <value>Failed after {0}</value>
+  </data>
+  <data name="File" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="FileAlreadyExists" xml:space="preserve">
+    <value>The file “{0}” already exists.</value>
+  </data>
+  <data name="FileContent" xml:space="preserve">
+    <value>File contents</value>
+  </data>
+  <data name="FileDetails" xml:space="preserve">
+    <value>File details</value>
+  </data>
+  <data name="FileExtension" xml:space="preserve">
+    <value>File extension</value>
+  </data>
+  <data name="FileExtensionInvalid" xml:space="preserve">
+    <value>Enter a valid file extension, such as .txt.</value>
+  </data>
+  <data name="FileKeyTip" xml:space="preserve">
+    <value>F</value>
+  </data>
+  <data name="FileList" xml:space="preserve">
+    <value>File list</value>
+  </data>
+  <data name="FileNotFound" xml:space="preserve">
+    <value>The specified file could not be found.</value>
+  </data>
+  <data name="FileProperties" xml:space="preserve">
+    <value>File properties</value>
+  </data>
+  <data name="FileSystem" xml:space="preserve">
+    <value>File system</value>
+  </data>
+  <data name="FileTabOpen" xml:space="preserve">
+    <value>Open file</value>
+  </data>
+  <data name="FileTypeIcon" xml:space="preserve">
+    <value>File type icon</value>
+  </data>
+  <data name="FileTypeIcons" xml:space="preserve">
+    <value>File types with custom icons</value>
+  </data>
+  <data name="Files" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="FindExternalKeyOnOpen" xml:space="preserve">
+    <value>Look for an external key when opening the vault</value>
+  </data>
+  <data name="Folder" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="FolderActions" xml:space="preserve">
+    <value>Folder actions</value>
+  </data>
+  <data name="FolderActionsFor" xml:space="preserve">
+    <value>Folder actions for {0}</value>
+  </data>
+  <data name="FolderIcon" xml:space="preserve">
+    <value>Folder icon</value>
+  </data>
+  <data name="FolderName" xml:space="preserve">
+    <value>Folder name</value>
+  </data>
+  <data name="FolderTree" xml:space="preserve">
+    <value>Folder tree</value>
+  </data>
+  <data name="FoldersPanel" xml:space="preserve">
+    <value>Folders</value>
+  </data>
+  <data name="Format" xml:space="preserve">
+    <value>Format</value>
+  </data>
+  <data name="Forward" xml:space="preserve">
+    <value>Forward</value>
+  </data>
+  <data name="General" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Generate" xml:space="preserve">
+    <value>Generate</value>
+  </data>
+  <data name="GenerateKey" xml:space="preserve">
+    <value>Generate key</value>
+  </data>
+  <data name="GeneratedKeyPaths" xml:space="preserve">
+    <value>Key container
+{0}
+
+Public key
+{1}</value>
+  </data>
+  <data name="GeneratingKey" xml:space="preserve">
+    <value>Generating key…</value>
+  </data>
+  <data name="GenericFileIcon" xml:space="preserve">
+    <value>Default file icon</value>
+  </data>
+  <data name="Gigabytes" xml:space="preserve">
+    <value>GB</value>
+  </data>
+  <data name="Grant" xml:space="preserve">
+    <value>Grant access</value>
+  </data>
+  <data name="GrantAccess" xml:space="preserve">
+    <value>Grant access</value>
+  </data>
+  <data name="GrantAccessAction" xml:space="preserve">
+    <value>Grant access…</value>
+  </data>
+  <data name="Hide" xml:space="preserve">
+    <value>Hide</value>
+  </data>
+  <data name="History" xml:space="preserve">
+    <value>History</value>
+  </data>
+  <data name="HistoryVaults" xml:space="preserve">
+    <value>Vault history</value>
+  </data>
+  <data name="Home" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="Icon" xml:space="preserve">
+    <value>Icon</value>
+  </data>
+  <data name="Icons" xml:space="preserve">
+    <value>Icons</value>
+  </data>
+  <data name="ImageFilter" xml:space="preserve">
+    <value>Image files|*.png;*.ico;*.bmp;*.jpg;*.jpeg;*.gif|All files (*.*)|*.*</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>Import</value>
+  </data>
+  <data name="ImportFilesAction" xml:space="preserve">
+    <value>Import files…</value>
+  </data>
+  <data name="ImportFilesHere" xml:space="preserve">
+    <value>Import files here…</value>
+  </data>
+  <data name="ImportFilesToVault" xml:space="preserve">
+    <value>Import files into the vault</value>
+  </data>
+  <data name="ImportFolderAction" xml:space="preserve">
+    <value>Import folder…</value>
+  </data>
+  <data name="ImportFolderHere" xml:space="preserve">
+    <value>Import folder here…</value>
+  </data>
+  <data name="ImportFolderRibbon" xml:space="preserve">
+    <value>Import folder</value>
+  </data>
+  <data name="ImportFolderToVault" xml:space="preserve">
+    <value>Import folder into the vault</value>
+  </data>
+  <data name="Inherited" xml:space="preserve">
+    <value>Inherited</value>
+  </data>
+  <data name="Integrity" xml:space="preserve">
+    <value>Integrity</value>
+  </data>
+  <data name="IntegrityCheck" xml:space="preserve">
+    <value>Integrity check</value>
+  </data>
+  <data name="IntegrityFailed" xml:space="preserve">
+    <value>Integrity check failed</value>
+  </data>
+  <data name="IntegrityPartial" xml:space="preserve">
+    <value>Contents partially verified</value>
+  </data>
+  <data name="IntegrityVerified" xml:space="preserve">
+    <value>Integrity verified</value>
+  </data>
+  <data name="InvalidVaultPath" xml:space="preserve">
+    <value>Enter a valid vault path with Windows-compatible file names.</value>
+  </data>
+  <data name="InvalidWindowsName" xml:space="preserve">
+    <value>Enter a valid Windows file name without path separators, a reserved device name, or a trailing period.</value>
+  </data>
+  <data name="ItemActions" xml:space="preserve">
+    <value>Actions for {0}</value>
+  </data>
+  <data name="ItemCount" xml:space="preserve">
+    <value>Items: {0}</value>
+  </data>
+  <data name="JournalEntries" xml:space="preserve">
+    <value>Journal entries</value>
+  </data>
+  <data name="Key" xml:space="preserve">
+    <value>Key</value>
+  </data>
+  <data name="KeyAltEnter" xml:space="preserve">
+    <value>Alt+Enter</value>
+  </data>
+  <data name="KeyContainer" xml:space="preserve">
+    <value>Key container</value>
+  </data>
+  <data name="KeyContainerFilter" xml:space="preserve">
+    <value>Key containers (*.json)|*.json|All files (*.*)|*.*</value>
+  </data>
+  <data name="KeyContainerRequired" xml:space="preserve">
+    <value>Select a key container.</value>
+  </data>
+  <data name="KeyContainerSaved" xml:space="preserve">
+    <value>Key container saved</value>
+  </data>
+  <data name="KeyCopy" xml:space="preserve">
+    <value>Ctrl+C</value>
+  </data>
+  <data name="KeyCut" xml:space="preserve">
+    <value>Ctrl+X</value>
+  </data>
+  <data name="KeyDelete" xml:space="preserve">
+    <value>Del</value>
+  </data>
+  <data name="KeyEnter" xml:space="preserve">
+    <value>Enter</value>
+  </data>
+  <data name="KeyFile" xml:space="preserve">
+    <value>Key file</value>
+  </data>
+  <data name="KeyFileOptional" xml:space="preserve">
+    <value>Key file (optional)</value>
+  </data>
+  <data name="KeyGenerated" xml:space="preserve">
+    <value>Key generated</value>
+  </data>
+  <data name="KeyId" xml:space="preserve">
+    <value>Key ID</value>
+  </data>
+  <data name="KeyPassword" xml:space="preserve">
+    <value>Key password</value>
+  </data>
+  <data name="KeyPasswordChanged" xml:space="preserve">
+    <value>Key password changed</value>
+  </data>
+  <data name="KeyPasswordOptional" xml:space="preserve">
+    <value>Key password (optional)</value>
+  </data>
+  <data name="KeyPaste" xml:space="preserve">
+    <value>Ctrl+V</value>
+  </data>
+  <data name="Keys" xml:space="preserve">
+    <value>Keys</value>
+  </data>
+  <data name="Kilobytes" xml:space="preserve">
+    <value>KB</value>
+  </data>
+  <data name="Language" xml:space="preserve">
+    <value>Display language</value>
+  </data>
+  <data name="LanguageSaveFailed" xml:space="preserve">
+    <value>The language setting could not be saved.</value>
+  </data>
+  <data name="LastOpened" xml:space="preserve">
+    <value>Last opened</value>
+  </data>
+  <data name="Layout" xml:space="preserve">
+    <value>Layout</value>
+  </data>
+  <data name="LessThanOneSecond" xml:space="preserve">
+    <value>under 1 s</value>
+  </data>
+  <data name="LineEndings" xml:space="preserve">
+    <value>Line endings</value>
+  </data>
+  <data name="List" xml:space="preserve">
+    <value>List</value>
+  </data>
+  <data name="ListContents" xml:space="preserve">
+    <value>List contents</value>
+  </data>
+  <data name="ListView" xml:space="preserve">
+    <value>List view</value>
+  </data>
+  <data name="Loading" xml:space="preserve">
+    <value>Loading…</value>
+  </data>
+  <data name="LoadingFolders" xml:space="preserve">
+    <value>Loading folders</value>
+  </data>
+  <data name="LoadingUsers" xml:space="preserve">
+    <value>Loading users</value>
+  </data>
+  <data name="Location" xml:space="preserve">
+    <value>Location</value>
+  </data>
+  <data name="Lock" xml:space="preserve">
+    <value>Lock</value>
+  </data>
+  <data name="Manage" xml:space="preserve">
+    <value>Manage</value>
+  </data>
+  <data name="ManifestRepaired" xml:space="preserve">
+    <value>Integrity manifest repaired</value>
+  </data>
+  <data name="MaximizeRestore" xml:space="preserve">
+    <value>Maximize or restore</value>
+  </data>
+  <data name="Megabytes" xml:space="preserve">
+    <value>MB</value>
+  </data>
+  <data name="Minimize" xml:space="preserve">
+    <value>Minimize</value>
+  </data>
+  <data name="Modified" xml:space="preserve">
+    <value>Modified</value>
+  </data>
+  <data name="Move" xml:space="preserve">
+    <value>Move</value>
+  </data>
+  <data name="MoveToAction" xml:space="preserve">
+    <value>Move to…</value>
+  </data>
+  <data name="MovingItems" xml:space="preserve">
+    <value>Moving items</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Navigation" xml:space="preserve">
+    <value>Navigation</value>
+  </data>
+  <data name="New" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="NewFolder" xml:space="preserve">
+    <value>New folder</value>
+  </data>
+  <data name="NewFolderAction" xml:space="preserve">
+    <value>New folder…</value>
+  </data>
+  <data name="NewName" xml:space="preserve">
+    <value>New name</value>
+  </data>
+  <data name="NewPassword" xml:space="preserve">
+    <value>New password</value>
+  </data>
+  <data name="NewPasswordApplied" xml:space="preserve">
+    <value>The new password is active.</value>
+  </data>
+  <data name="NewPasswordRequired" xml:space="preserve">
+    <value>Enter a new password.</value>
+  </data>
+  <data name="NewSubfolder" xml:space="preserve">
+    <value>New subfolder…</value>
+  </data>
+  <data name="NewText" xml:space="preserve">
+    <value>New text file</value>
+  </data>
+  <data name="NewTextAction" xml:space="preserve">
+    <value>New text file…</value>
+  </data>
+  <data name="NewTextFilename" xml:space="preserve">
+    <value>New.txt</value>
+  </data>
+  <data name="NewVault" xml:space="preserve">
+    <value>New vault</value>
+  </data>
+  <data name="NewVaultAction" xml:space="preserve">
+    <value>New vault…</value>
+  </data>
+  <data name="NewVaultShortcut" xml:space="preserve">
+    <value>New vault (Ctrl+N)</value>
+  </data>
+  <data name="NoMatchingItems" xml:space="preserve">
+    <value>No matching items found.</value>
+  </data>
+  <data name="NoRecentVaults" xml:space="preserve">
+    <value>There are no recent vaults yet.</value>
+  </data>
+  <data name="NoVault" xml:space="preserve">
+    <value>No vault open</value>
+  </data>
+  <data name="NoVaultError" xml:space="preserve">
+    <value>No vault is open.</value>
+  </data>
+  <data name="NodesEntries" xml:space="preserve">
+    <value>Nodes: {0:N0} · Entries: {1:N0}</value>
+  </data>
+  <data name="NodesUsers" xml:space="preserve">
+    <value>Nodes / users</value>
+  </data>
+  <data name="Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="OpenClassic" xml:space="preserve">
+    <value>Open classic Explorer</value>
+  </data>
+  <data name="OpenFolder" xml:space="preserve">
+    <value>Open folder</value>
+  </data>
+  <data name="OpenVault" xml:space="preserve">
+    <value>Open vault</value>
+  </data>
+  <data name="OpenVaultAction" xml:space="preserve">
+    <value>Open vault…</value>
+  </data>
+  <data name="OpenVaultShortcut" xml:space="preserve">
+    <value>Open vault (Ctrl+O)</value>
+  </data>
+  <data name="OpenWith" xml:space="preserve">
+    <value>Open with…</value>
+  </data>
+  <data name="OpeningFolder" xml:space="preserve">
+    <value>Opening folder</value>
+  </data>
+  <data name="OpeningVault" xml:space="preserve">
+    <value>Opening vault</value>
+  </data>
+  <data name="OpeningVaultBusy" xml:space="preserve">
+    <value>Opening vault…</value>
+  </data>
+  <data name="OperationCanceled" xml:space="preserve">
+    <value>Operation canceled</value>
+  </data>
+  <data name="OperationFailed" xml:space="preserve">
+    <value>Operation failed</value>
+  </data>
+  <data name="OptionalName" xml:space="preserve">
+    <value>Name (optional)</value>
+  </data>
+  <data name="Organize" xml:space="preserve">
+    <value>Organize</value>
+  </data>
+  <data name="OutputFileOptional" xml:space="preserve">
+    <value>Output file (optional)</value>
+  </data>
+  <data name="OverwriteExportConfirm" xml:space="preserve">
+    <value>Overwrite existing files in the destination folder?</value>
+  </data>
+  <data name="OverwriteFile" xml:space="preserve">
+    <value>Overwrite file</value>
+  </data>
+  <data name="OverwriteFileList" xml:space="preserve">
+    <value>The following files will be overwritten:</value>
+  </data>
+  <data name="OverwriteFiles" xml:space="preserve">
+    <value>Overwrite files</value>
+  </data>
+  <data name="OverwriteVault" xml:space="preserve">
+    <value>Overwrite vault</value>
+  </data>
+  <data name="OverwriteVaultMessage" xml:space="preserve">
+    <value>The existing vault data in
+{0}
+will be permanently overwritten.</value>
+  </data>
+  <data name="Owner" xml:space="preserve">
+    <value>Owner</value>
+  </data>
+  <data name="ParentFolder" xml:space="preserve">
+    <value>Parent folder</value>
+  </data>
+  <data name="PasswordHigh" xml:space="preserve">
+    <value>High · Argon2id, 256 MiB</value>
+  </data>
+  <data name="PasswordProtection" xml:space="preserve">
+    <value>Password protection</value>
+  </data>
+  <data name="PasswordStandard" xml:space="preserve">
+    <value>Standard · Argon2id, 64 MiB</value>
+  </data>
+  <data name="PasswordVeryHigh" xml:space="preserve">
+    <value>Very high · Argon2id, 1 GiB</value>
+  </data>
+  <data name="Passwords" xml:space="preserve">
+    <value>Passwords</value>
+  </data>
+  <data name="PasswordsDoNotMatch" xml:space="preserve">
+    <value>The new passwords do not match.</value>
+  </data>
+  <data name="Paste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="PasteHere" xml:space="preserve">
+    <value>Paste here</value>
+  </data>
+  <data name="Path" xml:space="preserve">
+    <value>Path</value>
+  </data>
+  <data name="PathOutsideVaultView" xml:space="preserve">
+    <value>This path is outside the visible part of the vault.</value>
+  </data>
+  <data name="PermanentDelete" xml:space="preserve">
+    <value>Permanently delete</value>
+  </data>
+  <data name="Permissions" xml:space="preserve">
+    <value>Permissions</value>
+  </data>
+  <data name="PreferExternalKeys" xml:space="preserve">
+    <value>Prefer external keys</value>
+  </data>
+  <data name="PrivateKeyRequired" xml:space="preserve">
+    <value>Select the private key.</value>
+  </data>
+  <data name="PrivateRsaKey" xml:space="preserve">
+    <value>RSA private key</value>
+  </data>
+  <data name="Profile" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="ProfilePostQuantum" xml:space="preserve">
+    <value>Post-quantum · ML-KEM-768 / ML-DSA-65</value>
+  </data>
+  <data name="ProfilePostQuantumShort" xml:space="preserve">
+    <value>Post-quantum · ML-KEM / ML-DSA</value>
+  </data>
+  <data name="ProgressAccessibility" xml:space="preserve">
+    <value>Operation progress</value>
+  </data>
+  <data name="Properties" xml:space="preserve">
+    <value>Properties</value>
+  </data>
+  <data name="Property" xml:space="preserve">
+    <value>Property</value>
+  </data>
+  <data name="Protect" xml:space="preserve">
+    <value>Protect</value>
+  </data>
+  <data name="ProtectDestinationMustDiffer" xml:space="preserve">
+    <value>Choose a destination that will not overwrite the source private key.</value>
+  </data>
+  <data name="ProtectPrivateKey" xml:space="preserve">
+    <value>Protect private key</value>
+  </data>
+  <data name="ProtectPrivateKeyDescription" xml:space="preserve">
+    <value>Store an unprotected RSA private key in an encrypted container.</value>
+  </data>
+  <data name="ProtectingKey" xml:space="preserve">
+    <value>Protecting key…</value>
+  </data>
+  <data name="PublicDestinationMustDiffer" xml:space="preserve">
+    <value>Choose an output file other than the private key container.</value>
+  </data>
+  <data name="PublicKey" xml:space="preserve">
+    <value>Public key</value>
+  </data>
+  <data name="PublicKeyExported" xml:space="preserve">
+    <value>Public key exported</value>
+  </data>
+  <data name="PublicKeyFilter" xml:space="preserve">
+    <value>Public keys (*.pem)|*.pem|All files (*.*)|*.*</value>
+  </data>
+  <data name="PublicKeyNotFound" xml:space="preserve">
+    <value>The public key file could not be found.</value>
+  </data>
+  <data name="PublicKeyPathRequired" xml:space="preserve">
+    <value>Select the public key file.</value>
+  </data>
+  <data name="Read" xml:space="preserve">
+    <value>Read</value>
+  </data>
+  <data name="ReadingFiles" xml:space="preserve">
+    <value>Checking referenced file objects…</value>
+  </data>
+  <data name="ReadingPermissions" xml:space="preserve">
+    <value>Reading permissions…</value>
+  </data>
+  <data name="ReadingProperties" xml:space="preserve">
+    <value>Reading properties</value>
+  </data>
+  <data name="Ready" xml:space="preserve">
+    <value>Ready</value>
+  </data>
+  <data name="RebuildingManifest" xml:space="preserve">
+    <value>Rebuilding the integrity manifest…</value>
+  </data>
+  <data name="RecentVaults" xml:space="preserve">
+    <value>Recent vaults</value>
+  </data>
+  <data name="RecentVaultsAction" xml:space="preserve">
+    <value>Recent vaults…</value>
+  </data>
+  <data name="ReconnectingVault" xml:space="preserve">
+    <value>Reconnecting to vault</value>
+  </data>
+  <data name="RecreateExistingVault" xml:space="preserve">
+    <value>Recreate the existing vault</value>
+  </data>
+  <data name="RecreateVault" xml:space="preserve">
+    <value>Recreate vault</value>
+  </data>
+  <data name="Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="RefreshShortcut" xml:space="preserve">
+    <value>Refresh (F5)</value>
+  </data>
+  <data name="RefreshTree" xml:space="preserve">
+    <value>Refresh folder tree</value>
+  </data>
+  <data name="RefreshingPermissions" xml:space="preserve">
+    <value>Refreshing permissions</value>
+  </data>
+  <data name="RefreshingVault" xml:space="preserve">
+    <value>Refreshing vault</value>
+  </data>
+  <data name="RegisteredUsers" xml:space="preserve">
+    <value>{0} · {1} registered</value>
+  </data>
+  <data name="RememberLayout" xml:space="preserve">
+    <value>Remember window size and position</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="RemoveSelectedRecent" xml:space="preserve">
+    <value>Remove selected entry</value>
+  </data>
+  <data name="Rename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="RenameAction" xml:space="preserve">
+    <value>Rename…</value>
+  </data>
+  <data name="RepairManifest" xml:space="preserve">
+    <value>Repair integrity manifest</value>
+  </data>
+  <data name="RepairManifestAction" xml:space="preserve">
+    <value>Repair integrity manifest…</value>
+  </data>
+  <data name="RepairManifestConfirm" xml:space="preserve">
+    <value>Repair manifest</value>
+  </data>
+  <data name="RepairManifestWarning" xml:space="preserve">
+    <value>Repair accepts the current on-disk state as valid. Use it after a crash only if you can rule out tampering.</value>
+  </data>
+  <data name="Replace" xml:space="preserve">
+    <value>Replace</value>
+  </data>
+  <data name="ReplaceIcon" xml:space="preserve">
+    <value>Replace icon</value>
+  </data>
+  <data name="ReplaceIconConfirm" xml:space="preserve">
+    <value>Replace the icon for {0}?</value>
+  </data>
+  <data name="ReportContent" xml:space="preserve">
+    <value>File check. Files authenticated: {0}. All referenced objects are present.</value>
+  </data>
+  <data name="ReportJournal" xml:space="preserve">
+    <value>Journal verified. Entries checked: {0}.</value>
+  </data>
+  <data name="ReportPartial" xml:space="preserve">
+    <value>Partial content check. Files checked for presence only due to missing read permission: {0}.</value>
+  </data>
+  <data name="ReportRepairWarning" xml:space="preserve">
+    <value>Repair has accepted the current on-disk state as valid.</value>
+  </data>
+  <data name="ReportRepaired" xml:space="preserve">
+    <value>Integrity manifest repaired. Segments in the index: {0}. Generation: {1}.</value>
+  </data>
+  <data name="ReportReset" xml:space="preserve">
+    <value>Rollback anchor reset to the current vault state.</value>
+  </data>
+  <data name="ReportState" xml:space="preserve">
+    <value>Vault state verified. The index and {0} nodes match the integrity manifest (generation {1}).</value>
+  </data>
+  <data name="ResetAnchor" xml:space="preserve">
+    <value>Reset anchor</value>
+  </data>
+  <data name="ResetRollback" xml:space="preserve">
+    <value>Reset rollback anchor</value>
+  </data>
+  <data name="ResetRollbackAction" xml:space="preserve">
+    <value>Reset rollback anchor…</value>
+  </data>
+  <data name="ResetRollbackWarning" xml:space="preserve">
+    <value>The current state will become the new reference. Reset the anchor only if you intentionally restored an older backup.</value>
+  </data>
+  <data name="Rights" xml:space="preserve">
+    <value>Rights</value>
+  </data>
+  <data name="RightsRequired" xml:space="preserve">
+    <value>Select at least one permission.</value>
+  </data>
+  <data name="RollbackAnchorSaved" xml:space="preserve">
+    <value>Rollback anchor saved</value>
+  </data>
+  <data name="RsaKeyLength" xml:space="preserve">
+    <value>RSA key length</value>
+  </data>
+  <data name="RsaPemFilter" xml:space="preserve">
+    <value>RSA keys (*.pem)|*.pem|All files (*.*)|*.*</value>
+  </data>
+  <data name="SameDestination" xml:space="preserve">
+    <value>Choose a destination different from the source path.</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="SaveKeyContainer" xml:space="preserve">
+    <value>Save key container</value>
+  </data>
+  <data name="SavePublicKey" xml:space="preserve">
+    <value>Save public key</value>
+  </data>
+  <data name="SavingPermissions" xml:space="preserve">
+    <value>Saving permissions…</value>
+  </data>
+  <data name="SavingRollbackAnchor" xml:space="preserve">
+    <value>Saving rollback anchor…</value>
+  </data>
+  <data name="SavingVaultIndex" xml:space="preserve">
+    <value>Saving vault index</value>
+  </data>
+  <data name="SavingVaultName" xml:space="preserve">
+    <value>Saving vault name…</value>
+  </data>
+  <data name="Search" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="SearchAccessibility" xml:space="preserve">
+    <value>Filter or search files</value>
+  </data>
+  <data name="SearchPlaceholder" xml:space="preserve">
+    <value>Filter · Enter searches subfolders</value>
+  </data>
+  <data name="SearchResults" xml:space="preserve">
+    <value>Search results for “{0}”</value>
+  </data>
+  <data name="SearchVault" xml:space="preserve">
+    <value>Search the vault</value>
+  </data>
+  <data name="SearchingVault" xml:space="preserve">
+    <value>Searching the vault</value>
+  </data>
+  <data name="Security" xml:space="preserve">
+    <value>Security</value>
+  </data>
+  <data name="SelectIcon" xml:space="preserve">
+    <value>Select icon</value>
+  </data>
+  <data name="SelectKeyContainer" xml:space="preserve">
+    <value>Select key container</value>
+  </data>
+  <data name="SelectOutputFile" xml:space="preserve">
+    <value>Select an output file.</value>
+  </data>
+  <data name="SelectPrivateKey" xml:space="preserve">
+    <value>Select private key</value>
+  </data>
+  <data name="SelectPublicKey" xml:space="preserve">
+    <value>Select public key</value>
+  </data>
+  <data name="SelectVaultFolder" xml:space="preserve">
+    <value>Select vault folder</value>
+  </data>
+  <data name="SelectVaultFolderRequired" xml:space="preserve">
+    <value>Select a vault folder.</value>
+  </data>
+  <data name="SelectedCount" xml:space="preserve">
+    <value>Selected: {0}</value>
+  </data>
+  <data name="SelectedItemsMenu" xml:space="preserve">
+    <value>Selected items: {0}</value>
+  </data>
+  <data name="SettingsAction" xml:space="preserve">
+    <value>Settings…</value>
+  </data>
+  <data name="Sharing" xml:space="preserve">
+    <value>Sharing</value>
+  </data>
+  <data name="Show" xml:space="preserve">
+    <value>Show</value>
+  </data>
+  <data name="Size" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="Source" xml:space="preserve">
+    <value>Source</value>
+  </data>
+  <data name="Terabytes" xml:space="preserve">
+    <value>TB</value>
+  </data>
+  <data name="TextEncoding" xml:space="preserve">
+    <value>Text encoding</value>
+  </data>
+  <data name="TextFile" xml:space="preserve">
+    <value>Text file</value>
+  </data>
+  <data name="TileView" xml:space="preserve">
+    <value>Tiles view</value>
+  </data>
+  <data name="Tiles" xml:space="preserve">
+    <value>Tiles</value>
+  </data>
+  <data name="TogglePassword" xml:space="preserve">
+    <value>Show or hide {0}</value>
+  </data>
+  <data name="TreeSize" xml:space="preserve">
+    <value>{0} · In folder tree: {1} · {2}</value>
+  </data>
+  <data name="Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="Unlock" xml:space="preserve">
+    <value>Unlock</value>
+  </data>
+  <data name="UnlockAction" xml:space="preserve">
+    <value>Unlock…</value>
+  </data>
+  <data name="UnlockVault" xml:space="preserve">
+    <value>Unlock vault</value>
+  </data>
+  <data name="UseExternalKey" xml:space="preserve">
+    <value>Use keys on external drives</value>
+  </data>
+  <data name="User" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="Users" xml:space="preserve">
+    <value>Users</value>
+  </data>
+  <data name="Utf8WithBom" xml:space="preserve">
+    <value>UTF-8 with BOM</value>
+  </data>
+  <data name="Value" xml:space="preserve">
+    <value>Value</value>
+  </data>
+  <data name="Vault" xml:space="preserve">
+    <value>Vault</value>
+  </data>
+  <data name="VaultAndSecurity" xml:space="preserve">
+    <value>Vault and security</value>
+  </data>
+  <data name="VaultFolder" xml:space="preserve">
+    <value>Vault folder</value>
+  </data>
+  <data name="VaultId" xml:space="preserve">
+    <value>Vault ID</value>
+  </data>
+  <data name="VaultInformation" xml:space="preserve">
+    <value>Vault information</value>
+  </data>
+  <data name="VaultLocked" xml:space="preserve">
+    <value>Vault locked</value>
+  </data>
+  <data name="VaultName" xml:space="preserve">
+    <value>Vault name</value>
+  </data>
+  <data name="VaultNameOptional" xml:space="preserve">
+    <value>Vault name (optional)</value>
+  </data>
+  <data name="VaultOpened" xml:space="preserve">
+    <value>Vault open · V{0}</value>
+  </data>
+  <data name="VaultPassword" xml:space="preserve">
+    <value>Vault password</value>
+  </data>
+  <data name="VaultPasswordChanged" xml:space="preserve">
+    <value>Vault password changed</value>
+  </data>
+  <data name="VaultPasswordRequired" xml:space="preserve">
+    <value>Enter the vault password.</value>
+  </data>
+  <data name="VaultPath" xml:space="preserve">
+    <value>Vault path</value>
+  </data>
+  <data name="VaultSettings" xml:space="preserve">
+    <value>Vault settings</value>
+  </data>
+  <data name="VaultTree" xml:space="preserve">
+    <value>Vault folder tree</value>
+  </data>
+  <data name="VaultUsers" xml:space="preserve">
+    <value>Vault users</value>
+  </data>
+  <data name="Vaults" xml:space="preserve">
+    <value>Vaults</value>
+  </data>
+  <data name="VerificationPending" xml:space="preserve">
+    <value>Open · full verification pending</value>
+  </data>
+  <data name="VerifyIntegrity" xml:space="preserve">
+    <value>Verify integrity</value>
+  </data>
+  <data name="VerifyIntegrityAction" xml:space="preserve">
+    <value>Verify integrity…</value>
+  </data>
+  <data name="VerifyOnOpen" xml:space="preserve">
+    <value>Verify integrity when opening a vault</value>
+  </data>
+  <data name="View" xml:space="preserve">
+    <value>View</value>
+  </data>
+  <data name="ViewFile" xml:space="preserve">
+    <value>View file</value>
+  </data>
+  <data name="ViewText" xml:space="preserve">
+    <value>View text</value>
+  </data>
+  <data name="WelcomeDescription" xml:space="preserve">
+    <value>Open an existing vault or create a new one.</value>
+  </data>
+  <data name="WindowsAccountUnavailable" xml:space="preserve">
+    <value>The signed-in Windows account could not be identified.</value>
+  </data>
+  <data name="Write" xml:space="preserve">
+    <value>Write</value>
+  </data>
+  <data name="YesOverwrite" xml:space="preserve">
+    <value>Overwrite</value>
+  </data>
+</root>

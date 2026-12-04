@@ -1,0 +1,416 @@
+<Window x:Class="TheVault.Wpf.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:r="clr-namespace:System.Windows.Controls.Ribbon;assembly=System.Windows.Controls.Ribbon"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:local="clr-namespace:TheVault.Wpf"
+        mc:Ignorable="d" d:DesignWidth="1320" d:DesignHeight="830"
+        Title="{Binding WindowTitle}" Width="1320" Height="830" MinWidth="860" MinHeight="570"
+        WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        Background="{StaticResource CanvasBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="43" ResizeBorderThickness="6" GlassFrameThickness="0"
+                            CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhen"/>
+        <Style x:Key="FileColumnText" TargetType="TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </Style>
+        <HierarchicalDataTemplate DataType="{x:Type local:ExplorerFolder}" ItemsSource="{Binding Children}">
+            <StackPanel Orientation="Horizontal" Margin="2,3">
+                <Image Source="{StaticResource FolderIcon}" Width="20" Height="18" Margin="0,0,7,0"/>
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+            </StackPanel>
+        </HierarchicalDataTemplate>
+        <DataTemplate x:Key="EntryName">
+            <StackPanel Orientation="Horizontal">
+                <Image Source="{Binding Icon}" Width="20" Height="20" Margin="0,0,9,0"/>
+                <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="TileEntry">
+            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="7" Width="192" Padding="10,9" Margin="1">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="37"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Image Source="{Binding Icon}" Height="27" Width="27" HorizontalAlignment="Left"/>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
+                        <TextBlock Text="{Binding SizeLabel}" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+        <ContextMenu x:Key="ExplorerMenu" x:Shared="False" Style="{StaticResource ExplorerContextMenu}"/>
+    </Window.Resources>
+    <Grid Background="{StaticResource CanvasBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="43"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Border Background="{StaticResource TitleBrush}">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource CaptionButton}" Click="MinimizeWindow" ToolTip="{local:Tr Minimize}" AutomationProperties.Name="{local:Tr Minimize}">
+                        <Path Data="M0,4 H10" Stroke="White" StrokeThickness="1.2"/>
+                    </Button>
+                    <Button Style="{StaticResource CaptionButton}" Click="ToggleMaximized" ToolTip="{local:Tr MaximizeRestore}" AutomationProperties.Name="{local:Tr MaximizeRestore}">
+                        <Path Data="M0,0 H10 V10 H0 Z" Stroke="White" StrokeThickness="1.2"/>
+                    </Button>
+                    <Button Style="{StaticResource CaptionButton}" Command="{Binding Commands[Exit]}" ToolTip="{local:Tr Close}" AutomationProperties.Name="{local:Tr Close}">
+                        <Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="White" StrokeThickness="1.2"/>
+                    </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="16,0,10,0" VerticalAlignment="Center">
+                    <Border Background="#294D79" CornerRadius="5" Width="25" Height="25">
+                        <Path Data="M4,7 V5 A4,4 0 0 1 12,5 V7 M2,7 H14 V15 H2 Z M8,10 V12"
+                              Stroke="White" StrokeThickness="1.25" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="TheVault" Foreground="White" FontSize="15" FontWeight="SemiBold" Margin="9,0,14,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding TitleDetail}" Foreground="#D6E4F6" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <r:Ribbon Grid.Row="1" x:Name="CommandRibbon" SelectedIndex="1" FontSize="13"
+                  Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="0,0,0,1" Foreground="{StaticResource TextBrush}"
+                  MouseOverBackground="{StaticResource AccentWash}" PressedBackground="#C9DEF9">
+            <r:Ribbon.ApplicationMenu>
+                <r:RibbonApplicationMenu Visibility="Collapsed"/>
+            </r:Ribbon.ApplicationMenu>
+            <r:Ribbon.QuickAccessToolBar>
+                <r:RibbonQuickAccessToolBar>
+                    <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" SmallImageSource="{StaticResource FolderAddIcon}" ToolTip="{local:Tr NewVaultShortcut}"/>
+                    <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" SmallImageSource="{StaticResource FolderOpenIcon}" ToolTip="{local:Tr OpenVaultShortcut}"/>
+                    <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" SmallImageSource="{StaticResource RefreshIcon}" ToolTip="{local:Tr RefreshShortcut}"/>
+                </r:RibbonQuickAccessToolBar>
+            </r:Ribbon.QuickAccessToolBar>
+            <r:RibbonTab Header="{local:Tr File}" KeyTip="{local:Tr FileKeyTip}">
+                <r:RibbonGroup Header="{local:Tr Vaults}">
+                    <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" LargeImageSource="{StaticResource FolderAddIcon}" SmallImageSource="{StaticResource FolderAddIcon}"/>
+                    <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" LargeImageSource="{StaticResource FolderOpenIcon}" SmallImageSource="{StaticResource FolderOpenIcon}"/>
+                    <r:RibbonButton Label="{local:Tr RecentVaultsAction}" Command="{Binding Commands[Recent]}" LargeImageSource="{StaticResource ListIcon}" SmallImageSource="{StaticResource ListIcon}"/>
+                </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Application}">
+                    <r:RibbonButton Label="{local:Tr SettingsAction}" Command="{Binding Commands[AppSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"/>
+                    <r:RibbonButton Label="{local:Tr OpenClassic}" Command="{Binding Commands[Classic]}" LargeImageSource="{StaticResource ExternalIcon}" SmallImageSource="{StaticResource ExternalIcon}"/>
+                </r:RibbonGroup>
+            </r:RibbonTab>
+            <r:RibbonTab Header="{local:Tr Home}">
+                <r:RibbonGroup Header="{local:Tr New}">
+                    <r:RibbonButton Label="{local:Tr Folder}" Command="{Binding Commands[NewFolder]}" LargeImageSource="{StaticResource FolderAddIcon}" SmallImageSource="{StaticResource FolderAddIcon}"/>
+                    <r:RibbonButton Label="{local:Tr TextFile}" Command="{Binding Commands[NewText]}" LargeImageSource="{StaticResource FileAddIcon}" SmallImageSource="{StaticResource FileAddIcon}"/>
+                </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Clipboard}">
+                    <r:RibbonButton Label="{local:Tr Cut}" Command="{Binding Commands[Cut]}" LargeImageSource="{StaticResource CutIcon}" SmallImageSource="{StaticResource CutIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Copy}" Command="{Binding Commands[Copy]}" LargeImageSource="{StaticResource CopyIcon}" SmallImageSource="{StaticResource CopyIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Paste}" Command="{Binding Commands[Paste]}" LargeImageSource="{StaticResource PasteIcon}" SmallImageSource="{StaticResource PasteIcon}"/>
+                </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Organize}">
+                    <r:RibbonButton Label="{local:Tr Rename}" Command="{Binding Commands[Rename]}" LargeImageSource="{StaticResource EditIcon}" SmallImageSource="{StaticResource EditIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Move}" Command="{Binding Commands[MoveTo]}" LargeImageSource="{StaticResource MoveIcon}" SmallImageSource="{StaticResource MoveIcon}"/>
+                    <r:RibbonButton Label="{local:Tr CopyTo}" Command="{Binding Commands[CopyTo]}" LargeImageSource="{StaticResource CopyIcon}" SmallImageSource="{StaticResource CopyIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Delete}" Command="{Binding Commands[Delete]}" LargeImageSource="{StaticResource DeleteIcon}" SmallImageSource="{StaticResource DeleteIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Properties}" Command="{Binding Commands[Properties]}" LargeImageSource="{StaticResource InfoIcon}" SmallImageSource="{StaticResource InfoIcon}"/>
+                </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Files}">
+                    <r:RibbonButton Label="{local:Tr Import}" Command="{Binding Commands[ImportFiles]}" LargeImageSource="{StaticResource ImportIcon}" SmallImageSource="{StaticResource ImportIcon}"/>
+                    <r:RibbonButton Label="{local:Tr ImportFolderRibbon}" Command="{Binding Commands[ImportFolder]}" LargeImageSource="{StaticResource FolderImportIcon}" SmallImageSource="{StaticResource FolderImportIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Export}" Command="{Binding Commands[Export]}" LargeImageSource="{StaticResource ExportIcon}" SmallImageSource="{StaticResource ExportIcon}"/>
+                </r:RibbonGroup>
+            </r:RibbonTab>
+            <r:RibbonTab Header="{local:Tr Vault}">
+                <r:RibbonGroup Header="{local:Tr Security}">
+                    <r:RibbonButton Label="{local:Tr VerifyIntegrity}" Command="{Binding Commands[Verify]}" LargeImageSource="{StaticResource ShieldIcon}" SmallImageSource="{StaticResource ShieldIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Lock}" Command="{Binding Commands[Lock]}" LargeImageSource="{StaticResource LockIcon}" SmallImageSource="{StaticResource LockIcon}"/>
+                    <r:RibbonButton Label="{local:Tr VaultSettings}" Command="{Binding Commands[VaultSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"/>
+                </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Sharing}">
+                    <r:RibbonButton Label="{local:Tr Permissions}" Command="{Binding Commands[Permissions]}" LargeImageSource="{StaticResource KeyIcon}" SmallImageSource="{StaticResource KeyIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Users}" Command="{Binding Commands[Users]}" LargeImageSource="{StaticResource UsersIcon}" SmallImageSource="{StaticResource UsersIcon}"/>
+                </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Keys}">
+                    <r:RibbonButton Label="{local:Tr Generate}" Command="{Binding Commands[GenerateKey]}" LargeImageSource="{StaticResource KeyIcon}" SmallImageSource="{StaticResource KeyIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Protect}" Command="{Binding Commands[ProtectKey]}" LargeImageSource="{StaticResource LockIcon}" SmallImageSource="{StaticResource LockIcon}"/>
+                    <r:RibbonButton Label="{local:Tr ExportPublicRibbon}" Command="{Binding Commands[PublicKey]}" LargeImageSource="{StaticResource ExportIcon}" SmallImageSource="{StaticResource ExportIcon}"/>
+                </r:RibbonGroup>
+            </r:RibbonTab>
+            <r:RibbonTab Header="{local:Tr View}">
+                <r:RibbonGroup Header="{local:Tr Layout}">
+                    <r:RibbonToggleButton Label="{local:Tr Details}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" LargeImageSource="{StaticResource DetailsIcon}" SmallImageSource="{StaticResource DetailsIcon}"/>
+                    <r:RibbonToggleButton Label="{local:Tr List}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" LargeImageSource="{StaticResource ListIcon}" SmallImageSource="{StaticResource ListIcon}"/>
+                    <r:RibbonToggleButton Label="{local:Tr Tiles}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" LargeImageSource="{StaticResource TilesIcon}" SmallImageSource="{StaticResource TilesIcon}"/>
+                </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Navigation}">
+                    <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" LargeImageSource="{StaticResource RefreshIcon}" SmallImageSource="{StaticResource RefreshIcon}"/>
+                    <r:RibbonButton Label="{local:Tr ClearFilter}" Command="{Binding Commands[ClearFilter]}" LargeImageSource="{StaticResource FilterIcon}" SmallImageSource="{StaticResource FilterIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Search}" Command="{Binding Commands[Search]}" LargeImageSource="{StaticResource SearchIcon}" SmallImageSource="{StaticResource SearchIcon}"/>
+                </r:RibbonGroup>
+            </r:RibbonTab>
+            <r:RibbonTab Header="{local:Tr FileTabOpen}">
+                <r:RibbonGroup Header="{local:Tr Edit}">
+                    <r:RibbonButton Label="{local:Tr Open}" Command="{Binding Commands[OpenItem]}" LargeImageSource="{StaticResource FolderOpenIcon}" SmallImageSource="{StaticResource FolderOpenIcon}"/>
+                    <r:RibbonButton Label="{local:Tr OpenWith}" Command="{Binding Commands[OpenWith]}" LargeImageSource="{StaticResource ExternalIcon}" SmallImageSource="{StaticResource ExternalIcon}"/>
+                    <r:RibbonButton Label="{local:Tr EditText}" Command="{Binding Commands[EditText]}" LargeImageSource="{StaticResource EditIcon}" SmallImageSource="{StaticResource EditIcon}"/>
+                </r:RibbonGroup>
+            </r:RibbonTab>
+        </r:Ribbon>
+        <Grid Grid.Row="2" Margin="12,10,12,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="282"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center">
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Back]}" ToolTip="{local:Tr Back}" AutomationProperties.Name="{local:Tr Back}"><Image Source="{StaticResource BackIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Forward]}" ToolTip="{local:Tr Forward}" AutomationProperties.Name="{local:Tr Forward}"><Image Source="{StaticResource ForwardIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Up]}" ToolTip="{local:Tr ParentFolder}" AutomationProperties.Name="{local:Tr ParentFolder}"><Image Source="{StaticResource UpIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Refresh]}" ToolTip="{local:Tr RefreshShortcut}" AutomationProperties.Name="{local:Tr Refresh}"><Image Source="{StaticResource RefreshIcon}" Width="18" Height="18"/></Button>
+            </StackPanel>
+            <Border Grid.Column="1" Style="{StaticResource Panel}" Margin="0,0,10,0" Height="37" Padding="8,0">
+                <DockPanel LastChildFill="True">
+                    <Image DockPanel.Dock="Left" Source="{StaticResource FolderIcon}" Width="18" Height="18" Margin="1,0,4,0"/>
+                    <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Breadcrumbs}" VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="›" Foreground="{StaticResource MutedBrush}" Margin="1,0" VerticalAlignment="Center" Visibility="{Binding HasSeparator, Converter={StaticResource VisibleWhen}}"/>
+                                        <Button Style="{StaticResource FlatButton}" Content="{Binding Name}" CommandParameter="{Binding Path}"
+                                                Command="{Binding DataContext.Commands[GoTo], RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Panel}" Height="37">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Left" Style="{StaticResource FlatButton}" Command="{Binding Commands[Search]}" ToolTip="{local:Tr SearchVault}" AutomationProperties.Name="{local:Tr SearchVault}">
+                        <Image Source="{StaticResource SearchIcon}" Width="18" Height="18"/>
+                    </Button>
+                    <Grid VerticalAlignment="Center">
+                        <TextBlock Text="{local:Tr SearchPlaceholder}" IsHitTestVisible="False" FontSize="12"
+                                   Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="2,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBox x:Name="SearchBox" Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{local:Tr SearchAccessibility}" BorderThickness="0" Background="Transparent"
+                                 IsEnabled="{Binding HasSession}" Padding="1,3" KeyDown="SearchBoxKeyDown" Foreground="{StaticResource TextBrush}"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <Grid Grid.Row="3" Margin="12,0,12,10" x:Name="VaultBrowser"
+              Visibility="{Binding HasSession, Converter={StaticResource VisibleWhen}}">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="286" MinWidth="220"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition>
+                        <RowDefinition.Style>
+                            <Style TargetType="RowDefinition">
+                                <Setter Property="Height" Value="*"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsExpanded, ElementName=FoldersPanel}" Value="False">
+                                        <Setter Property="Height" Value="Auto"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </RowDefinition.Style>
+                    </RowDefinition>
+                    <RowDefinition Height="10"/>
+                    <RowDefinition>
+                        <RowDefinition.Style>
+                            <Style TargetType="RowDefinition">
+                                <Setter Property="Height" Value="1.3*"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsExpanded, ElementName=SessionPanel}" Value="False">
+                                        <Setter Property="Height" Value="Auto"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </RowDefinition.Style>
+                    </RowDefinition>
+                </Grid.RowDefinitions>
+                <Expander x:Name="FoldersPanel" Style="{StaticResource ExplorerSidePanel}" AutomationProperties.Name="{local:Tr FoldersPanel}">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal"><Image Source="{StaticResource FolderIcon}" Width="19" Height="18" Margin="0,0,8,0"/><TextBlock Text="{local:Tr FoldersPanel}" Style="{StaticResource HeaderText}"/></StackPanel>
+                        </Expander.Header>
+                        <TreeView ItemsSource="{Binding Folders}" ItemContainerStyle="{StaticResource FolderNode}" x:Name="FolderTree"
+                                  Background="Transparent" BorderThickness="0" Padding="8"
+                                  TreeViewItem.Expanded="FolderExpanded" SelectedItemChanged="FolderSelected"
+                                  AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop"
+                                  ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="FolderMenuOpening"
+                                  AutomationProperties.Name="{local:Tr VaultTree}">
+                            <TreeView.Resources>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#DCEBFE"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#182B45"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#DCEBFE"/>
+                            </TreeView.Resources>
+                        </TreeView>
+                </Expander>
+                <Expander Grid.Row="2" x:Name="SessionPanel" Style="{StaticResource ExplorerSidePanel}" AutomationProperties.Name="{local:Tr VaultAndSecurity}">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal"><Image Source="{StaticResource ShieldIcon}" Width="19" Height="18" Margin="0,0,8,0"/><TextBlock Text="{local:Tr VaultAndSecurity}" Style="{StaticResource HeaderText}"/></StackPanel>
+                        </Expander.Header>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="12,10,12,10" TextElement.FontSize="13">
+                            <Border CornerRadius="5" Background="{Binding SecurityBackground}" Padding="9,6" Margin="0,0,0,7">
+                                <TextBlock Text="{Binding SecurityStatus}" Foreground="{Binding SecurityForeground}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding InfoRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#E5EBF3" BorderThickness="0,0,0,1" Padding="1,5">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.15*"/></Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Label}" Foreground="{StaticResource MutedBrush}" Margin="0,0,8,0"
+                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Value}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="{local:Tr VerifyIntegrity}" HorizontalAlignment="Left" Margin="-3,5,0,0" Style="{StaticResource FlatButton}" Command="{Binding Commands[Verify]}"/>
+                        </StackPanel>
+                        </ScrollViewer>
+                </Expander>
+            </Grid>
+            <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="Transparent" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"/>
+            <Border Grid.Column="2" Style="{StaticResource Panel}" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" Padding="13,9" CornerRadius="7,7,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding ListingTitle}" Style="{StaticResource HeaderText}" FontSize="14"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding ListingTitle}"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" ToolTip="{local:Tr Details}" AutomationProperties.Name="{local:Tr DetailView}"><Image Source="{StaticResource DetailsIcon}" Width="17" Height="17"/></RadioButton>
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" ToolTip="{local:Tr List}" AutomationProperties.Name="{local:Tr ListView}"><Image Source="{StaticResource ListIcon}" Width="17" Height="17"/></RadioButton>
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" ToolTip="{local:Tr Tiles}" AutomationProperties.Name="{local:Tr TileView}"><Image Source="{StaticResource TilesIcon}" Width="17" Height="17"/></RadioButton>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Grid>
+                        <DataGrid x:Name="DetailsList" ItemsSource="{Binding EntriesView}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  SelectionMode="Extended" SelectionUnit="FullRow" HeadersVisibility="Column" GridLinesVisibility="None"
+                                  RowStyle="{StaticResource FileRow}" CellStyle="{StaticResource FileCell}" ColumnHeaderStyle="{StaticResource FileColumn}"
+                                  RowBackground="White" AlternatingRowBackground="#F5F8FC" AlternationCount="2" BorderThickness="0"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="White"
+                                  SelectionChanged="SelectionChanged" MouseDoubleClick="OpenDoubleClick"
+                                  PreviewMouseLeftButtonDown="TrackDragStart" PreviewMouseMove="StartEntryDrag"
+                                  ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="ListingMenuOpening"
+                                  PreviewKeyDown="ListingPreviewKeyDown" AutomationProperties.Name="{local:Tr FileDetails}">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="{local:Tr Name}" Width="2.1*" MinWidth="175" CellTemplate="{StaticResource EntryName}" SortMemberPath="DisplayName"/>
+                                <DataGridTextColumn Header="{local:Tr Type}" Binding="{Binding Type}" Width="*" MinWidth="70"/>
+                                <DataGridTextColumn Header="{local:Tr Size}" Binding="{Binding SizeLabel}" SortMemberPath="Size" Width="*" MinWidth="75"/>
+                                <DataGridTextColumn Header="{local:Tr Modified}" Binding="{Binding Modified}" SortMemberPath="Source.ModifiedUtc" Width="1.35*" MinWidth="137" ElementStyle="{StaticResource FileColumnText}"/>
+                                <DataGridTextColumn Header="{local:Tr Access}" Binding="{Binding Access}" Width="1.8*" MinWidth="120" ElementStyle="{StaticResource FileColumnText}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <ListBox x:Name="CompactList" Visibility="Collapsed" ItemsSource="{Binding EntriesView}" SelectionMode="Extended"
+                                 BorderThickness="0" Background="White" Padding="8" ItemTemplate="{StaticResource EntryName}"
+                                 ItemContainerStyle="{StaticResource CompactFileRow}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectionChanged" MouseDoubleClick="OpenDoubleClick"
+                                 PreviewMouseLeftButtonDown="TrackDragStart" PreviewMouseMove="StartEntryDrag"
+                                 ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="ListingMenuOpening"
+                                 PreviewKeyDown="ListingPreviewKeyDown" AutomationProperties.Name="{local:Tr FileList}"/>
+                        <Border Margin="18" Padding="14" CornerRadius="6" VerticalAlignment="Top" HorizontalAlignment="Left"
+                                Background="{StaticResource HeaderBrush}" Visibility="{Binding ShowEmptyFolder, Converter={StaticResource VisibleWhen}}"
+                                IsHitTestVisible="False">
+                            <TextBlock Text="{Binding EmptyFolderText}" Foreground="{StaticResource MutedBrush}"/>
+                        </Border>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <Border Grid.Row="3" Margin="12,0,12,10" Style="{StaticResource Panel}" Background="{StaticResource CanvasBrush}"
+                Visibility="{Binding ShowWelcome, Converter={StaticResource VisibleWhen}}">
+            <Border Style="{StaticResource Panel}" Padding="32,28" HorizontalAlignment="Center" VerticalAlignment="Center" Width="440">
+                <StackPanel HorizontalAlignment="Stretch">
+                    <Border Width="52" Height="52" CornerRadius="10" Background="{StaticResource AccentWash}" HorizontalAlignment="Left" Margin="0,0,0,16">
+                        <Image Source="{StaticResource LockIcon}" Width="28" Height="28"/>
+                    </Border>
+                    <TextBlock Text="{local:Tr OpenVault}" FontWeight="SemiBold" FontSize="25"/>
+                    <TextBlock Text="{local:Tr WelcomeDescription}" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,14"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="{local:Tr OpenVaultAction}" Style="{StaticResource FlatButton}" Background="{StaticResource AccentWash}" Command="{Binding Commands[OpenVault]}" Padding="14,8"/>
+                        <Button Content="{local:Tr NewVaultAction}" Style="{StaticResource FlatButton}" Command="{Binding Commands[NewVault]}" Margin="6,0,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+        <Border Grid.Row="3" Margin="12,0,12,10" Style="{StaticResource Panel}" Background="{StaticResource CanvasBrush}"
+                Visibility="{Binding IsLocked, Converter={StaticResource VisibleWhen}}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Image Source="{StaticResource LockIcon}" Width="36" Height="36" Margin="0,0,0,10"/>
+                <TextBlock Text="{local:Tr VaultLocked}" FontSize="23" FontWeight="SemiBold"/>
+                <Button Content="{local:Tr UnlockAction}" Style="{StaticResource FlatButton}" Background="{StaticResource AccentWash}" Margin="0,12,0,0" Command="{Binding Commands[Unlock]}"/>
+            </StackPanel>
+        </Border>
+        <StatusBar Grid.Row="4" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource BorderBrush}"
+                   BorderThickness="0,1,0,0" Padding="0" Foreground="{StaticResource TextBrush}">
+            <StatusBarItem HorizontalContentAlignment="Stretch" Padding="0">
+                <StackPanel>
+                    <Border Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+                            Padding="15,5" Visibility="{Binding HasFileTiming, Converter={StaticResource VisibleWhen}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <DockPanel>
+                                <Image DockPanel.Dock="Left" Source="{Binding FileTimingIcon}" Width="17" Height="17" Margin="0,0,7,0"/>
+                                <TextBlock Text="{Binding FileTimingTitle}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding FileTimingTitle}"/>
+                            </DockPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                                <TextBlock Text="{Binding FilePercentText}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                           Foreground="{StaticResource PrimaryBrush}" Margin="0,0,12,0"/>
+                                <Image Source="{StaticResource TimerIcon}" Width="16" Height="16" Margin="0,0,6,0"/>
+                                <TextBlock Text="{Binding FileTimingText}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Grid Margin="15,2" MinHeight="33">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" MaxWidth="350">
+                            <Image Source="{StaticResource SelectionIcon}" Width="16" Height="16" Margin="0,0,7,0"/>
+                            <TextBlock Text="{Binding ItemStatus}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding ItemStatus}"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding OperationStatus}" Foreground="{StaticResource MutedBrush}"
+                                   Margin="14,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding OperationStatus}"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ProgressBar Width="100" Height="5" Margin="0,0,8,0" Foreground="{StaticResource PrimaryBrush}"
+                                         Background="{StaticResource AccentWash}" BorderBrush="{StaticResource BorderBrush}"
+                                         IsIndeterminate="{Binding ProgressIndeterminate}" Maximum="100"
+                                         Value="{Binding ProgressValue, Mode=OneWay}" Visibility="{Binding ShowOperationProgress, Converter={StaticResource VisibleWhen}}"
+                                         AutomationProperties.Name="{local:Tr ProgressAccessibility}"/>
+                            <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Cancel]}"
+                                    Visibility="{Binding CanCancel, Converter={StaticResource VisibleWhen}}" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Source="{StaticResource CancelIcon}" Width="15" Height="15" Margin="0,0,5,0"/>
+                                    <TextBlock Text="{local:Tr Cancel}"/>
+                                </StackPanel>
+                            </Button>
+                            <Image Source="{Binding StatusIcon}" Width="16" Height="16" Margin="0,0,6,0"/>
+                            <TextBlock Text="{Binding VaultStatus}" FontWeight="SemiBold" Foreground="{Binding SecurityForeground}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </StatusBarItem>
+        </StatusBar>
+    </Grid>
+</Window>

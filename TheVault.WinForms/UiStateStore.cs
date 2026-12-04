@@ -49,6 +49,29 @@ internal sealed class UiStateStore
         set { lock (_sync) { _state.RememberWindowLayout = value; PersistState(); } }
     }
 
+    public string? WpfLanguage
+    {
+        get { lock (_sync) { return _state.WpfLanguage; } }
+    }
+
+    public void SaveWpfLanguage(string language)
+    {
+        lock (_sync)
+        {
+            if (string.Equals(_state.WpfLanguage, language, StringComparison.Ordinal))
+                return;
+
+            string? previous = _state.WpfLanguage;
+            _state.WpfLanguage = language;
+            try { WriteState(); }
+            catch
+            {
+                _state.WpfLanguage = previous;
+                throw;
+            }
+        }
+    }
+
     public bool DefaultCompressContent
     {
         get { lock (_sync) { return _state.DefaultCompressContent; } }
@@ -204,6 +227,23 @@ internal sealed class UiStateStore
         }
     }
 
+    internal WindowLayoutSettings? GetWpfWindowLayout()
+    {
+        lock (_sync)
+        {
+            return _state.WpfWindow is { } layout ? Clone(layout) : null;
+        }
+    }
+
+    internal void SaveWpfWindowLayout(WindowLayoutSettings layout)
+    {
+        lock (_sync)
+        {
+            _state.WpfWindow = Clone(layout);
+            PersistState();
+        }
+    }
+
     public IReadOnlyList<RecentVaultEntry> GetRecentVaults()
     {
         lock (_sync)
@@ -279,24 +319,30 @@ internal sealed class UiStateStore
 
     private void PersistState()
     {
-        try
-        {
-            string? directoryPath = Path.GetDirectoryName(_settingsFilePath);
-            if (!string.IsNullOrWhiteSpace(directoryPath))
-            {
-                Directory.CreateDirectory(directoryPath);
-            }
-
-            string json = JsonSerializer.Serialize(_state, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
-
-            File.WriteAllText(_settingsFilePath, json);
-        }
+        try { WriteState(); }
         catch
         {
             // UI state persistence must never block the application flow.
+        }
+    }
+
+    private void WriteState()
+    {
+        string? directoryPath = Path.GetDirectoryName(_settingsFilePath);
+        if (!string.IsNullOrWhiteSpace(directoryPath))
+            Directory.CreateDirectory(directoryPath);
+
+        string json = JsonSerializer.Serialize(_state, new JsonSerializerOptions { WriteIndented = true });
+        string temporaryPath = $"{_settingsFilePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporaryPath, json);
+            File.Move(temporaryPath, _settingsFilePath, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(temporaryPath); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 
