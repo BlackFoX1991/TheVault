@@ -16,7 +16,7 @@ REM  overwrite the first app's runtimeconfig/apphost and break it.
 REM
 REM  Output:
 REM    dist_release\x64\TheVault\TheVault.exe          (CLI)
-REM    dist_release\x64\TheVault.GUI\TheVault.GUI.exe  (GUI)
+REM    dist_release\x64\TheVault.Wpf\TheVault.Wpf.exe  (WPF GUI)
 REM ===========================================================================
 
 set "CONFIG=Release"
@@ -24,7 +24,7 @@ set "RID=win-x64"
 set "OUTROOT=%~dp0dist_release"
 set "OUTBASE=%OUTROOT%\x64"
 set "CLI=%~dp0TheVault\TheVault.csproj"
-set "GUI=%~dp0TheVault.WinForms\TheVault.GUI.csproj"
+set "GUI=%~dp0TheVault.Wpf\TheVault.Wpf.csproj"
 
 REM Shared publish flags:
 REM  --self-contained true                       bundle the .NET runtime
@@ -55,15 +55,15 @@ dotnet publish "%CLI%" -c %CONFIG% -r %RID% -o "%OUTBASE%\TheVault" %FLAGS%
 if errorlevel 1 goto :failed
 
 echo.
-echo --- Publishing GUI  (TheVault.GUI.exe) ---
-dotnet publish "%GUI%" -c %CONFIG% -r %RID% -o "%OUTBASE%\TheVault.GUI" %FLAGS%
+echo --- Publishing WPF GUI  (TheVault.Wpf.exe) ---
+dotnet publish "%GUI%" -c %CONFIG% -r %RID% -o "%OUTBASE%\TheVault.Wpf" %FLAGS%
 if errorlevel 1 goto :failed
 
 echo.
 echo ===========================================================================
 echo  Done.  64-bit build in: %OUTBASE%
 echo    TheVault\TheVault.exe           (CLI)
-echo    TheVault.GUI\TheVault.GUI.exe   (GUI)
+echo    TheVault.Wpf\TheVault.Wpf.exe   (WPF GUI)
 echo ===========================================================================
 exit /b 0
 

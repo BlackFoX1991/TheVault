@@ -1,0 +1,368 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Windows.Data;
+using System.Windows.Media.Imaging;
+
+namespace TheVault.Wpf;
+
+internal static partial class VaultDialogs
+{
+    internal sealed record SettingsResult(VaultConnectionOptions? UpdatedConnection, bool NeedsReload);
+
+    internal static SettingsResult VaultSettings(Window owner, VaultSessionContext session)
+    {
+        var dialog = new ExplorerDialog(T("VaultSettings"), "Settings", T("Apply"), width: 660);
+        var tabs = ExplorerDialog.Tabs();
+        var general = new StackPanel { Margin = new Thickness(12) };
+        var access = new StackPanel { Margin = new Thickness(12) };
+        var integrity = new StackPanel { Margin = new Thickness(12) };
+        tabs.Items.Add(new TabItem { Header = T("General"), Content = general });
+        tabs.Items.Add(new TabItem { Header = T("Passwords"), Content = access });
+        tabs.Items.Add(new TabItem { Header = T("Integrity"), Content = integrity });
+        dialog.Body.Children.Add(tabs);
+
+        var store = UiStateStore.Instance;
+        RecentVaultEntry? recent = store.FindVault(session.Connection.VaultPath);
+        string original = session.Overview.Name ?? recent?.Name ?? "";
+        var name = dialog.TextField(T("VaultName"), original, panel: general);
+        var external = ExplorerDialog.Check(general, T("FindExternalKeyOnOpen"), recent?.PreferExternalKey == true);
+        var metadata = Table(T("VaultInformation"), 208, (T("Property"), nameof(ExplorerInfo.Label), 1), (T("Value"), nameof(ExplorerInfo.Value), 3));
+        metadata.ItemsSource = new ExplorerInfo[]
+        {
+            new(T("Location"), session.Overview.VaultPath), new(T("VaultId"), session.Overview.VaultId),
+            new(T("Format"), $"{session.Overview.Format} v{session.Overview.Version}"), new(T("Compression"), FormatCompression(session.Overview.ContentCompression)),
+            new(T("Owner"), session.Overview.OwnerId), new(T("KeyFile"), session.SessionInfo.KeyPath),
+            new(T("Created"), ExplorerEntry.FormatTimestamp(session.Overview.CreatedUtc)), new(T("NodesUsers"), $"{session.Overview.NodeCount} / {session.Overview.UserCount}"),
+            new(T("JournalEntries"), session.Overview.JournalCount.ToString(Culture))
+        };
+        general.Children.Add(metadata);
+
+        IVaultToolkit toolkit = session.Toolkit;
+        VaultConnectionOptions connection = session.Connection;
+        bool credentialsChanged = false;
+        bool needsReload = false;
+        dialog.Action(access, T("ChangeVaultPasswordAction"), () => ChangePasswordAsync(vault: true));
+        access.Children.Add(ExplorerDialog.Note(T("ChangeVaultPasswordHint")));
+        dialog.Action(access, T("ChangeKeyPasswordAction"), () => ChangePasswordAsync(vault: false));
+        access.Children.Add(ExplorerDialog.Note(T("ChangeKeyPasswordHint")));
+
+        async Task ChangePasswordAsync(bool vault)
+        {
+            if (PromptPasswords(dialog, vault) is not { } passwords)
+                return;
+            await dialog.RunAsync(vault ? T("ChangingVaultPassword") : T("ChangingKeyPassword"), async token =>
+            {
+                if (vault)
+                {
+                    VaultConnectionOptions old = connection with { VaultPassword = passwords.Current };
+                    await Task.Run(() => toolkit.ChangeVaultPasswordAsync(old, passwords.New, token), token);
+                    // A key unlocked by the old vault password still needs that password after vault rotation.
+                    connection = old with { VaultPassword = passwords.New, KeyPassword = old.KeyPassword ?? passwords.Current };
+                }
+                else
+                {
+                    await Task.Run(() => toolkit.ChangeKeyPasswordAsync(session.SessionInfo.KeyPath, passwords.Current, passwords.New, token), token);
+                    connection = connection with { KeyPassword = passwords.New };
+                }
+                credentialsChanged = true;
+            }, canCancel: false);
+            ExplorerDialog.Message(dialog, vault ? T("VaultPasswordChanged") : T("KeyPasswordChanged"), T("NewPasswordApplied"));
+        }
+
+        dialog.Action(integrity, T("VerifyIntegrityAction"), async () =>
+        {
+            IReadOnlyList<string> report = [];
+            try
+            {
+                await dialog.RunAsync(T("CheckingVaultIntegrity"), async token =>
+                    report = await Task.Run(() => toolkit.CreateClient(connection).VerifyAsync(token), token));
+            }
+            catch (Exception ex) when (IsManifestError(ex))
+            {
+                if (ConfirmRepair(dialog, ex.Message)) await RepairAsync();
+                return;
+            }
+            ExplorerDialog.Message(dialog, T("IntegrityCheck"), FormatReport(report));
+        });
+        dialog.Action(integrity, T("RepairManifestAction"), async () =>
+        {
+            if (ConfirmRepair(dialog)) await RepairAsync();
+        });
+        dialog.Action(integrity, T("ResetRollbackAction"), async () =>
+        {
+            if (!ConfirmReset(dialog)) return;
+            IReadOnlyList<string> report = [];
+            await dialog.RunAsync(T("SavingRollbackAnchor"), async token =>
+                report = await Task.Run(() => toolkit.ResetRollbackAnchorAsync(connection, token), token), canCancel: false);
+            needsReload = true;
+            ExplorerDialog.Message(dialog, T("RollbackAnchorSaved"), FormatReport(report));
+        });
+        async Task RepairAsync()
+        {
+            IReadOnlyList<string> report = [];
+            await dialog.RunAsync(T("RebuildingManifest"), async token =>
+                report = await Task.Run(() => toolkit.RepairVaultAsync(connection, token), token), canCancel: false);
+            needsReload = true;
+            ExplorerDialog.Message(dialog, T("ManifestRepaired"), FormatReport(report));
+        }
+
+        dialog.AcceptAsync = async () =>
+        {
+            string? label = ExplorerDialog.Optional(name.Text);
+            if (!string.Equals(label ?? "", original, StringComparison.Ordinal))
+            {
+                await dialog.RunAsync(T("SavingVaultName"),
+                    token => Task.Run(() => toolkit.SetVaultNameAsync(connection, label, token), token));
+                needsReload = true;
+            }
+            store.RememberRecentVault(connection.VaultPath, connection.KeyPath, label, external.IsChecked == true);
+            return true;
+        };
+        ExplorerDialog.Show(owner, dialog);
+        return new SettingsResult(credentialsChanged ? connection : null, needsReload || credentialsChanged);
+    }
+
+    private sealed record PasswordChange(string Current, string New);
+
+    private static PasswordChange? PromptPasswords(Window owner, bool vault)
+    {
+        var dialog = new ExplorerDialog(vault ? T("ChangeVaultPassword") : T("ChangeKeyPassword"), "Lock", T("ChangePassword"));
+        var current = dialog.Password(T("CurrentPassword"));
+        var next = dialog.Password(T("NewPassword"));
+        var confirmation = dialog.Password(T("ConfirmNewPassword"));
+        PasswordChange? result = null;
+        dialog.AcceptAsync = () =>
+        {
+            string password = ExplorerDialog.Require(next.Value, T("NewPasswordRequired"));
+            if (!string.Equals(password, confirmation.Value, StringComparison.Ordinal))
+                throw new ArgumentException(T("PasswordsDoNotMatch"));
+            result = new PasswordChange(ExplorerDialog.Require(current.Value, T("CurrentPasswordRequired")), password);
+            return Task.FromResult(true);
+        };
+        return ExplorerDialog.Show(owner, dialog) ? result : null;
+    }
+
+    internal static bool AppSettings(Window owner)
+    {
+        var dialog = new ExplorerDialog(T("AppSettings"), "Settings", T("Apply"), width: 640);
+        var tabs = ExplorerDialog.Tabs();
+        var general = new StackPanel { Margin = new Thickness(12) };
+        var icons = new StackPanel { Margin = new Thickness(12) };
+        var recent = new StackPanel { Margin = new Thickness(12) };
+        tabs.Items.Add(new TabItem { Header = T("General"), Content = general });
+        tabs.Items.Add(new TabItem { Header = T("Icons"), Content = icons });
+        tabs.Items.Add(new TabItem { Header = T("History"), Content = recent });
+        dialog.Body.Children.Add(tabs);
+        var store = UiStateStore.Instance;
+        var languages = UiLanguage.Options.ToArray();
+        int selectedLanguage = Array.FindIndex(languages, choice => choice.Tag == Culture.Name);
+        var language = dialog.Choice(T("Language"), languages.Select(choice => choice.Label), selectedLanguage, general);
+        var verify = ExplorerDialog.Check(general, T("VerifyOnOpen"), store.VerifyOnOpen);
+        var layout = ExplorerDialog.Check(general, T("RememberLayout"), store.RememberWindowLayout);
+        var compress = ExplorerDialog.Check(general, T("DefaultCompression"), store.DefaultCompressContent);
+        var external = ExplorerDialog.Check(general, T("PreferExternalKeys"), store.DefaultPreferExternalKey);
+        var autoLock = dialog.TextField(T("AutoLockMinutes"), store.AutoLockMinutes.ToString(Culture), panel: general);
+
+        var removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var recentList = Table(T("HistoryVaults"), 230, (T("Vault"), nameof(RecentDisplay.Label), 3),
+            (T("LastOpened"), nameof(RecentDisplay.LastOpened), 1));
+        recent.Children.Add(recentList);
+        void RefreshRecent() => recentList.ItemsSource = store.GetRecentVaults().Where(item => !removed.Contains(item.VaultPath))
+            .Select(item => new RecentDisplay(item)).ToList();
+        RefreshRecent();
+        var recentActions = new WrapPanel();
+        recent.Children.Add(recentActions);
+        dialog.Action(recentActions, T("RemoveSelectedRecent"), () =>
+        {
+            if (recentList.SelectedItem is RecentDisplay item) removed.Add(item.Entry.VaultPath);
+            RefreshRecent();
+            return Task.CompletedTask;
+        });
+        dialog.Action(recentActions, T("ClearHistoryAction"), () =>
+        {
+            if (ExplorerDialog.Message(dialog, T("ClearHistory"), T("ClearHistoryConfirm"), T("ClearHistory"), warning: true))
+            {
+                removed.UnionWith(store.GetRecentVaults().Select(entry => entry.VaultPath));
+                RefreshRecent();
+            }
+            return Task.CompletedTask;
+        });
+
+        var customIcons = new Dictionary<string, string>(store.GetFileTypeIcons(), StringComparer.OrdinalIgnoreCase);
+        string? folder = store.FolderIcon;
+        string? generic = store.GenericFileIcon;
+        AddIconRow(T("FolderIcon"), "FolderIcon", () => folder, value => folder = value);
+        AddIconRow(T("GenericFileIcon"), "FileIcon", () => generic, value => generic = value);
+        var types = Table(T("FileTypeIcons"), 150, (T("FileExtension"), nameof(IconEntry.Extension), 1));
+        var thumbnail = new FrameworkElementFactory(typeof(Image));
+        thumbnail.SetValue(FrameworkElement.WidthProperty, 21d);
+        thumbnail.SetValue(FrameworkElement.HeightProperty, 21d);
+        thumbnail.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+        thumbnail.SetBinding(Image.SourceProperty, new Binding(nameof(IconEntry.Image)));
+        types.Columns[0].MinWidth = 115;
+        types.Columns.Insert(0, new DataGridTemplateColumn
+        {
+            Header = T("Icon"), Width = 75, MinWidth = 75, CellTemplate = new DataTemplate { VisualTree = thumbnail }
+        });
+        icons.Children.Add(types);
+        var typeActions = new WrapPanel();
+        icons.Children.Add(typeActions);
+        void RefreshTypes(string? selected = null)
+        {
+            var items = customIcons.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(pair => new IconEntry(pair.Key, DecodeIcon(pair.Value))).ToList();
+            types.ItemsSource = items;
+            types.SelectedItem = items.FirstOrDefault(item => item.Extension == selected);
+        }
+        RefreshTypes();
+        dialog.Action(typeActions, T("AddAction"), () =>
+        {
+            var input = new ExplorerDialog(T("FileTypeIcon"), "File", T("Continue"));
+            var extensionBox = input.TextField(T("FileExtension"), ".txt");
+            string? extension = null;
+            input.AcceptAsync = () =>
+            {
+                extension = UiStateStore.NormalizeExtension(extensionBox.Text);
+                if (extension.Length == 1 || extension[1..].Any(character => !char.IsLetterOrDigit(character) && character != '-'))
+                    throw new ArgumentException(T("FileExtensionInvalid"));
+                return Task.FromResult(true);
+            };
+            if (ExplorerDialog.Show(dialog, input) && extension is not null &&
+                (!customIcons.ContainsKey(extension) || ExplorerDialog.Message(dialog, T("ReplaceIcon"), T("ReplaceIconConfirm", extension),
+                    T("Replace"), warning: true)) && ReadIcon() is { } icon)
+            {
+                customIcons[extension] = icon;
+                RefreshTypes(extension);
+            }
+            return Task.CompletedTask;
+        });
+        var changeType = dialog.Action(typeActions, T("ChangeAction"), () =>
+        {
+            if (types.SelectedItem is IconEntry item && ReadIcon() is { } icon)
+            {
+                customIcons[item.Extension] = icon;
+                RefreshTypes(item.Extension);
+            }
+            return Task.CompletedTask;
+        });
+        var removeType = dialog.Action(typeActions, T("Remove"), () =>
+        {
+            if (types.SelectedItem is IconEntry item) customIcons.Remove(item.Extension);
+            RefreshTypes();
+            return Task.CompletedTask;
+        });
+        types.SelectionChanged += (_, _) => changeType.IsEnabled = removeType.IsEnabled = types.SelectedItem is IconEntry;
+        changeType.IsEnabled = removeType.IsEnabled = false;
+
+        void AddIconRow(string label, string fallback, Func<string?> get, Action<string?> set)
+        {
+            var row = new WrapPanel { Margin = new Thickness(0, 0, 0, 7) };
+            var image = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0) };
+            row.Children.Add(image);
+            row.Children.Add(new TextBlock { Text = label, Width = 174, VerticalAlignment = VerticalAlignment.Center });
+            void Refresh()
+            {
+                if (get() is { } raw && DecodeIcon(raw) is { } source) image.Source = source;
+                else image.SetResourceReference(Image.SourceProperty, fallback);
+            }
+            dialog.Action(row, T("ChangeAction"), () =>
+            {
+                if (ReadIcon() is { } icon) { set(icon); Refresh(); }
+                return Task.CompletedTask;
+            });
+            dialog.Action(row, T("Default"), () =>
+            {
+                set(null); Refresh();
+                return Task.CompletedTask;
+            });
+            Refresh();
+            icons.Children.Add(row);
+        }
+        string? ReadIcon()
+        {
+            string? filename = ExplorerDialog.PickFile(dialog, T("SelectIcon"), T("ImageFilter"), "");
+            if (filename is null) return null;
+            using var image = FileIconCatalog.LoadFromFile(filename);
+            return FileIconCatalog.Encode(image);
+        }
+
+        dialog.AcceptAsync = () =>
+        {
+            if (!int.TryParse(autoLock.Text, NumberStyles.Integer, Culture, out int minutes) || minutes < 0 || minutes > 1440)
+                throw new ArgumentException(T("AutoLockInvalid"));
+            try { store.SaveWpfLanguage(languages[language.SelectedIndex].Tag); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException(T("LanguageSaveFailed"), ex);
+            }
+            store.VerifyOnOpen = verify.IsChecked == true;
+            store.RememberWindowLayout = layout.IsChecked == true;
+            store.DefaultCompressContent = compress.IsChecked == true;
+            store.DefaultPreferExternalKey = external.IsChecked == true;
+            store.AutoLockMinutes = minutes;
+            store.SaveIconSettings(folder, generic, customIcons);
+            foreach (string path in removed) store.RemoveRecentVault(path);
+            return Task.FromResult(true);
+        };
+        return ExplorerDialog.Show(owner, dialog);
+    }
+
+    private sealed record IconEntry(string Extension, ImageSource? Image);
+
+    internal static ImageSource? DecodeIcon(string content)
+    {
+        try
+        {
+            using var stream = new MemoryStream(Convert.FromBase64String(content));
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static string FormatCompression(string value) => value switch
+    {
+        "Disabled" or "None" => T("CompressionOff"),
+        "LZMA2 (adaptive)" => T("CompressionAdaptive"),
+        _ => value
+    };
+
+    private static readonly (Regex Pattern, string Resource)[] ReportPatterns =
+    [
+        (new(@"^State integrity OK: index \+ (\d+) node\(s\) match the freshness manifest \(generation (\d+)\)\.$"), "ReportState"),
+        (new(@"^Journal integrity OK: (\d+) entr(?:y|ies) verified\.$"), "ReportJournal"),
+        (new(@"^Content check: (\d+) file\(s\) authenticated\. All referenced objects are present\.$"), "ReportContent"),
+        (new(@"^Content check partial: (\d+) file\(s\) checked for presence only \(no read permission\)\.$"), "ReportPartial"),
+        (new(@"^Repaired freshness manifest: index \+ (\d+) segment\(s\), generation (\d+)\.$"), "ReportRepaired")
+    ];
+
+    internal static string FormatReport(IEnumerable<string> report) => string.Join(Environment.NewLine, report.Select(FormatReportLine));
+
+    private static string FormatReportLine(string line)
+    {
+        switch (line)
+        {
+            case "Checking referenced file objects...":
+                return T("ReadingFiles");
+            case "Anti-rollback anchor reset to the current vault state.":
+                return T("ReportReset");
+        }
+        if (line.StartsWith("WARNING: --repair ", StringComparison.Ordinal))
+            return T("ReportRepairWarning");
+        foreach (var (pattern, resource) in ReportPatterns)
+        {
+            Match match = pattern.Match(line);
+            if (match.Success)
+                return T(resource, match.Groups.Values.Skip(1).Select(group => group.Value).ToArray<object>());
+        }
+        return line;
+    }
+}

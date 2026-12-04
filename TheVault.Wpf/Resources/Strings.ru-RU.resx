@@ -1,0 +1,1248 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="Access" xml:space="preserve">
+    <value>Доступ</value>
+  </data>
+  <data name="AccessDenied" xml:space="preserve">
+    <value>Доступ запрещён.</value>
+  </data>
+  <data name="AddAction" xml:space="preserve">
+    <value>Добавить…</value>
+  </data>
+  <data name="AppSettings" xml:space="preserve">
+    <value>Настройки приложения</value>
+  </data>
+  <data name="Application" xml:space="preserve">
+    <value>Приложение</value>
+  </data>
+  <data name="Apply" xml:space="preserve">
+    <value>Применить</value>
+  </data>
+  <data name="AuthenticationFailed" xml:space="preserve">
+    <value>Не удалось войти или проверить зашифрованные данные. Проверьте пароль и файл ключа.</value>
+  </data>
+  <data name="AutoLockInvalid" xml:space="preserve">
+    <value>Укажите время автоблокировки от 0 до 1440 минут.</value>
+  </data>
+  <data name="AutoLockMinutes" xml:space="preserve">
+    <value>Автоблокировка через указанное число минут (0 — выкл.)</value>
+  </data>
+  <data name="Back" xml:space="preserve">
+    <value>Назад</value>
+  </data>
+  <data name="BinaryFile" xml:space="preserve">
+    <value>Файл содержит двоичные данные. Чтобы сохранить исходный файл, выберите «Экспортировать».</value>
+  </data>
+  <data name="Browse" xml:space="preserve">
+    <value>Обзор…</value>
+  </data>
+  <data name="BrowseField" xml:space="preserve">
+    <value>Обзор: {0}</value>
+  </data>
+  <data name="BrowseOtherFolder" xml:space="preserve">
+    <value>Выбрать другую папку…</value>
+  </data>
+  <data name="Bytes" xml:space="preserve">
+    <value>Б</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="CancelOperation" xml:space="preserve">
+    <value>Отменить операцию</value>
+  </data>
+  <data name="CanceledAfter" xml:space="preserve">
+    <value>Отменено через {0}</value>
+  </data>
+  <data name="CanceledDetailed" xml:space="preserve">
+    <value>Операция отменена.</value>
+  </data>
+  <data name="ChangeAction" xml:space="preserve">
+    <value>Изменить…</value>
+  </data>
+  <data name="ChangeKeyPassword" xml:space="preserve">
+    <value>Изменить пароль ключа</value>
+  </data>
+  <data name="ChangeKeyPasswordAction" xml:space="preserve">
+    <value>Изменить пароль ключа…</value>
+  </data>
+  <data name="ChangeKeyPasswordHint" xml:space="preserve">
+    <value>Защищает контейнер закрытого ключа новым паролем.</value>
+  </data>
+  <data name="ChangePassword" xml:space="preserve">
+    <value>Изменить пароль</value>
+  </data>
+  <data name="ChangeVaultPassword" xml:space="preserve">
+    <value>Изменить пароль хранилища</value>
+  </data>
+  <data name="ChangeVaultPasswordAction" xml:space="preserve">
+    <value>Изменить пароль хранилища…</value>
+  </data>
+  <data name="ChangeVaultPasswordHint" xml:space="preserve">
+    <value>Шифрует индекс, папки и журнал новым паролем хранилища.</value>
+  </data>
+  <data name="ChangingKeyPassword" xml:space="preserve">
+    <value>Изменение пароля ключа…</value>
+  </data>
+  <data name="ChangingVaultPassword" xml:space="preserve">
+    <value>Изменение пароля хранилища…</value>
+  </data>
+  <data name="CheckingDestination" xml:space="preserve">
+    <value>Проверка папки назначения</value>
+  </data>
+  <data name="CheckingIntegrity" xml:space="preserve">
+    <value>Проверка целостности</value>
+  </data>
+  <data name="CheckingPassword" xml:space="preserve">
+    <value>Проверка пароля…</value>
+  </data>
+  <data name="CheckingVaultIntegrity" xml:space="preserve">
+    <value>Проверка состояния хранилища, журнала и файлов…</value>
+  </data>
+  <data name="ChooseOtherDestination" xml:space="preserve">
+    <value>Выберите другую папку назначения.</value>
+  </data>
+  <data name="ChooseRecentOrBrowse" xml:space="preserve">
+    <value>Выберите хранилище или укажите другую папку.</value>
+  </data>
+  <data name="ClearFilter" xml:space="preserve">
+    <value>Сбросить фильтр</value>
+  </data>
+  <data name="ClearHistory" xml:space="preserve">
+    <value>Очистить историю</value>
+  </data>
+  <data name="ClearHistoryAction" xml:space="preserve">
+    <value>Очистить историю…</value>
+  </data>
+  <data name="ClearHistoryConfirm" xml:space="preserve">
+    <value>Удалить все записи из истории?</value>
+  </data>
+  <data name="Clipboard" xml:space="preserve">
+    <value>Буфер обмена</value>
+  </data>
+  <data name="ClipboardCopy" xml:space="preserve">
+    <value>Выбрано для копирования: {0}</value>
+  </data>
+  <data name="ClipboardMove" xml:space="preserve">
+    <value>Выбрано для перемещения: {0}</value>
+  </data>
+  <data name="Close" xml:space="preserve">
+    <value>Закрыть</value>
+  </data>
+  <data name="CompletedIn" xml:space="preserve">
+    <value>Выполнено за {0}</value>
+  </data>
+  <data name="CompressBeforeEncryption" xml:space="preserve">
+    <value>Сжимать файлы перед шифрованием</value>
+  </data>
+  <data name="Compression" xml:space="preserve">
+    <value>Сжатие</value>
+  </data>
+  <data name="CompressionAdaptive" xml:space="preserve">
+    <value>LZMA2 (адаптивное)</value>
+  </data>
+  <data name="CompressionOff" xml:space="preserve">
+    <value>Отключено</value>
+  </data>
+  <data name="ConfirmNewPassword" xml:space="preserve">
+    <value>Повторите новый пароль</value>
+  </data>
+  <data name="Continue" xml:space="preserve">
+    <value>Далее</value>
+  </data>
+  <data name="Copy" xml:space="preserve">
+    <value>Копировать</value>
+  </data>
+  <data name="CopyName" xml:space="preserve">
+    <value>{0} — копия</value>
+  </data>
+  <data name="CopyNameExtension" xml:space="preserve">
+    <value>{0} — копия{1}</value>
+  </data>
+  <data name="CopyTo" xml:space="preserve">
+    <value>Копировать в</value>
+  </data>
+  <data name="CopyToAction" xml:space="preserve">
+    <value>Копировать в…</value>
+  </data>
+  <data name="CopyingItems" xml:space="preserve">
+    <value>Копирование объектов</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>Создать</value>
+  </data>
+  <data name="CreateRight" xml:space="preserve">
+    <value>Создание объектов</value>
+  </data>
+  <data name="Created" xml:space="preserve">
+    <value>Дата создания</value>
+  </data>
+  <data name="CreatingFolder" xml:space="preserve">
+    <value>Создание папки</value>
+  </data>
+  <data name="CreatingVault" xml:space="preserve">
+    <value>Создание хранилища…</value>
+  </data>
+  <data name="CryptoProfile" xml:space="preserve">
+    <value>Криптографический профиль</value>
+  </data>
+  <data name="CurrentPassword" xml:space="preserve">
+    <value>Текущий пароль</value>
+  </data>
+  <data name="CurrentPasswordRequired" xml:space="preserve">
+    <value>Введите текущий пароль.</value>
+  </data>
+  <data name="Cut" xml:space="preserve">
+    <value>Вырезать</value>
+  </data>
+  <data name="DecryptingExport" xml:space="preserve">
+    <value>Расшифрование и экспорт файлов</value>
+  </data>
+  <data name="DecryptingTextFile" xml:space="preserve">
+    <value>Расшифрование текстового файла</value>
+  </data>
+  <data name="DecryptingToOpen" xml:space="preserve">
+    <value>Расшифрование файла для открытия</value>
+  </data>
+  <data name="Decryption" xml:space="preserve">
+    <value>Расшифрование</value>
+  </data>
+  <data name="Default" xml:space="preserve">
+    <value>По умолчанию</value>
+  </data>
+  <data name="DefaultCompression" xml:space="preserve">
+    <value>Включать сжатие в новых хранилищах</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Удалить</value>
+  </data>
+  <data name="DeleteAction" xml:space="preserve">
+    <value>Удалить…</value>
+  </data>
+  <data name="DeleteItems" xml:space="preserve">
+    <value>Удаление объектов</value>
+  </data>
+  <data name="DeleteManyConfirm" xml:space="preserve">
+    <value>Удалить выбранные объекты из хранилища безвозвратно ({0})?</value>
+  </data>
+  <data name="DeleteSingleConfirm" xml:space="preserve">
+    <value>Удалить «{0}» из хранилища безвозвратно?</value>
+  </data>
+  <data name="DeletingItems" xml:space="preserve">
+    <value>Удаление объектов</value>
+  </data>
+  <data name="DestinationVaultPath" xml:space="preserve">
+    <value>Путь назначения в хранилище</value>
+  </data>
+  <data name="DetailView" xml:space="preserve">
+    <value>Представление «Таблица»</value>
+  </data>
+  <data name="Details" xml:space="preserve">
+    <value>Таблица</value>
+  </data>
+  <data name="DiagnosticDetails" xml:space="preserve">
+    <value>Технические сведения</value>
+  </data>
+  <data name="Direct" xml:space="preserve">
+    <value>Прямые</value>
+  </data>
+  <data name="DirectoryNotFound" xml:space="preserve">
+    <value>Указанная папка не найдена.</value>
+  </data>
+  <data name="DuplicateExportNames" xml:space="preserve">
+    <value>У нескольких файлов совпадают имена назначения. Экспортируйте их по одному.</value>
+  </data>
+  <data name="Edit" xml:space="preserve">
+    <value>Редактирование</value>
+  </data>
+  <data name="EditText" xml:space="preserve">
+    <value>Редактировать текст</value>
+  </data>
+  <data name="EffectiveRights" xml:space="preserve">
+    <value>Действующие разрешения</value>
+  </data>
+  <data name="Elapsed" xml:space="preserve">
+    <value>Прошло {0}</value>
+  </data>
+  <data name="ElapsedRemaining" xml:space="preserve">
+    <value>Прошло {0} · осталось около {1}</value>
+  </data>
+  <data name="EmptyFolder" xml:space="preserve">
+    <value>Эта папка пуста.</value>
+  </data>
+  <data name="EncryptingEdits" xml:space="preserve">
+    <value>Шифрование изменений и сохранение в хранилище</value>
+  </data>
+  <data name="EncryptingImport" xml:space="preserve">
+    <value>Шифрование и импорт данных</value>
+  </data>
+  <data name="EncryptingTextFile" xml:space="preserve">
+    <value>Шифрование и сохранение текстового файла</value>
+  </data>
+  <data name="Encryption" xml:space="preserve">
+    <value>Шифрование</value>
+  </data>
+  <data name="EnterExistingKeyPassword" xml:space="preserve">
+    <value>Введите пароль ключа.</value>
+  </data>
+  <data name="EnterKeyPassword" xml:space="preserve">
+    <value>Введите пароль ключа.</value>
+  </data>
+  <data name="Export" xml:space="preserve">
+    <value>Экспортировать</value>
+  </data>
+  <data name="ExportAction" xml:space="preserve">
+    <value>Экспортировать…</value>
+  </data>
+  <data name="ExportDecryptedFile" xml:space="preserve">
+    <value>Экспорт расшифрованного файла</value>
+  </data>
+  <data name="ExportDestination" xml:space="preserve">
+    <value>Папка для расшифрованных файлов</value>
+  </data>
+  <data name="ExportFiles" xml:space="preserve">
+    <value>Экспортировать файлы</value>
+  </data>
+  <data name="ExportPublicKey" xml:space="preserve">
+    <value>Экспортировать открытый ключ</value>
+  </data>
+  <data name="ExportPublicRibbon" xml:space="preserve">
+    <value>Экспорт открытого ключа</value>
+  </data>
+  <data name="ExportingPublicKey" xml:space="preserve">
+    <value>Экспорт открытого ключа…</value>
+  </data>
+  <data name="ExternalCopyRedirected" xml:space="preserve">
+    <value>Рабочий файл указывает на другое расположение.</value>
+  </data>
+  <data name="ExternalFileChanged" xml:space="preserve">
+    <value>Файл изменён</value>
+  </data>
+  <data name="ExternalKeyUnavailable" xml:space="preserve">
+    <value>Введите имя хранилища и подключите внешний диск либо выберите файл ключа.</value>
+  </data>
+  <data name="ExternalKeyVaultNameRequired" xml:space="preserve">
+    <value>Для автоматического создания внешнего ключа укажите имя хранилища, допустимое для имени папки.</value>
+  </data>
+  <data name="ExternalReimportConfirm" xml:space="preserve">
+    <value>Сохранить изменения файла «{0}» в исходном хранилище?</value>
+  </data>
+  <data name="ExternalWorkingCopy" xml:space="preserve">
+    <value>Локальная рабочая копия</value>
+  </data>
+  <data name="ExternalWorkingCopyLocation" xml:space="preserve">
+    <value>Изменённая рабочая копия сохранена здесь:{0}{1}</value>
+  </data>
+  <data name="FailedAfter" xml:space="preserve">
+    <value>Ошибка через {0}</value>
+  </data>
+  <data name="File" xml:space="preserve">
+    <value>Файл</value>
+  </data>
+  <data name="FileAlreadyExists" xml:space="preserve">
+    <value>Файл «{0}» уже существует.</value>
+  </data>
+  <data name="FileContent" xml:space="preserve">
+    <value>Содержимое файла</value>
+  </data>
+  <data name="FileDetails" xml:space="preserve">
+    <value>Сведения о файлах</value>
+  </data>
+  <data name="FileExtension" xml:space="preserve">
+    <value>Расширение файла</value>
+  </data>
+  <data name="FileExtensionInvalid" xml:space="preserve">
+    <value>Введите допустимое расширение файла, например .txt.</value>
+  </data>
+  <data name="FileKeyTip" xml:space="preserve">
+    <value>F</value>
+  </data>
+  <data name="FileList" xml:space="preserve">
+    <value>Список файлов</value>
+  </data>
+  <data name="FileNotFound" xml:space="preserve">
+    <value>Указанный файл не найден.</value>
+  </data>
+  <data name="FileProperties" xml:space="preserve">
+    <value>Свойства файла</value>
+  </data>
+  <data name="FileSystem" xml:space="preserve">
+    <value>Файловая система</value>
+  </data>
+  <data name="FileTabOpen" xml:space="preserve">
+    <value>Открытие файла</value>
+  </data>
+  <data name="FileTypeIcon" xml:space="preserve">
+    <value>Значок типа файла</value>
+  </data>
+  <data name="FileTypeIcons" xml:space="preserve">
+    <value>Типы файлов с собственными значками</value>
+  </data>
+  <data name="Files" xml:space="preserve">
+    <value>Файлы</value>
+  </data>
+  <data name="FindExternalKeyOnOpen" xml:space="preserve">
+    <value>Искать внешний ключ при открытии хранилища</value>
+  </data>
+  <data name="Folder" xml:space="preserve">
+    <value>Папка</value>
+  </data>
+  <data name="FolderActions" xml:space="preserve">
+    <value>Действия с папкой</value>
+  </data>
+  <data name="FolderActionsFor" xml:space="preserve">
+    <value>Действия с папкой: {0}</value>
+  </data>
+  <data name="FolderIcon" xml:space="preserve">
+    <value>Значок папки</value>
+  </data>
+  <data name="FolderName" xml:space="preserve">
+    <value>Имя папки</value>
+  </data>
+  <data name="FolderTree" xml:space="preserve">
+    <value>Дерево папок</value>
+  </data>
+  <data name="FoldersPanel" xml:space="preserve">
+    <value>Папки</value>
+  </data>
+  <data name="Format" xml:space="preserve">
+    <value>Формат</value>
+  </data>
+  <data name="Forward" xml:space="preserve">
+    <value>Вперёд</value>
+  </data>
+  <data name="General" xml:space="preserve">
+    <value>Общие</value>
+  </data>
+  <data name="Generate" xml:space="preserve">
+    <value>Создать</value>
+  </data>
+  <data name="GenerateKey" xml:space="preserve">
+    <value>Создать ключ</value>
+  </data>
+  <data name="GeneratedKeyPaths" xml:space="preserve">
+    <value>Контейнер ключа
+{0}
+
+Открытый ключ
+{1}</value>
+  </data>
+  <data name="GeneratingKey" xml:space="preserve">
+    <value>Создание ключа…</value>
+  </data>
+  <data name="GenericFileIcon" xml:space="preserve">
+    <value>Значок файла по умолчанию</value>
+  </data>
+  <data name="Gigabytes" xml:space="preserve">
+    <value>ГБ</value>
+  </data>
+  <data name="Grant" xml:space="preserve">
+    <value>Предоставить доступ</value>
+  </data>
+  <data name="GrantAccess" xml:space="preserve">
+    <value>Предоставить доступ</value>
+  </data>
+  <data name="GrantAccessAction" xml:space="preserve">
+    <value>Предоставить доступ…</value>
+  </data>
+  <data name="Hide" xml:space="preserve">
+    <value>Скрыть</value>
+  </data>
+  <data name="History" xml:space="preserve">
+    <value>История</value>
+  </data>
+  <data name="HistoryVaults" xml:space="preserve">
+    <value>История хранилищ</value>
+  </data>
+  <data name="Home" xml:space="preserve">
+    <value>Главная</value>
+  </data>
+  <data name="Icon" xml:space="preserve">
+    <value>Значок</value>
+  </data>
+  <data name="Icons" xml:space="preserve">
+    <value>Значки</value>
+  </data>
+  <data name="ImageFilter" xml:space="preserve">
+    <value>Изображения|*.png;*.ico;*.bmp;*.jpg;*.jpeg;*.gif|Все файлы (*.*)|*.*</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>Импорт</value>
+  </data>
+  <data name="ImportFilesAction" xml:space="preserve">
+    <value>Импортировать файлы…</value>
+  </data>
+  <data name="ImportFilesHere" xml:space="preserve">
+    <value>Импортировать файлы сюда…</value>
+  </data>
+  <data name="ImportFilesToVault" xml:space="preserve">
+    <value>Импорт файлов в хранилище</value>
+  </data>
+  <data name="ImportFolderAction" xml:space="preserve">
+    <value>Импортировать папку…</value>
+  </data>
+  <data name="ImportFolderHere" xml:space="preserve">
+    <value>Импортировать папку сюда…</value>
+  </data>
+  <data name="ImportFolderRibbon" xml:space="preserve">
+    <value>Импорт папки</value>
+  </data>
+  <data name="ImportFolderToVault" xml:space="preserve">
+    <value>Импорт папки в хранилище</value>
+  </data>
+  <data name="Inherited" xml:space="preserve">
+    <value>Унаследованные</value>
+  </data>
+  <data name="Integrity" xml:space="preserve">
+    <value>Целостность</value>
+  </data>
+  <data name="IntegrityCheck" xml:space="preserve">
+    <value>Проверка целостности</value>
+  </data>
+  <data name="IntegrityFailed" xml:space="preserve">
+    <value>Не удалось проверить целостность</value>
+  </data>
+  <data name="IntegrityPartial" xml:space="preserve">
+    <value>Содержимое проверено частично</value>
+  </data>
+  <data name="IntegrityVerified" xml:space="preserve">
+    <value>Целостность проверена</value>
+  </data>
+  <data name="InvalidVaultPath" xml:space="preserve">
+    <value>Введите допустимый путь в хранилище с именами файлов, допустимыми в Windows.</value>
+  </data>
+  <data name="InvalidWindowsName" xml:space="preserve">
+    <value>Введите допустимое имя файла Windows без разделителей пути, зарезервированных имён устройств и точки в конце.</value>
+  </data>
+  <data name="ItemActions" xml:space="preserve">
+    <value>Действия: {0}</value>
+  </data>
+  <data name="ItemCount" xml:space="preserve">
+    <value>Объектов: {0}</value>
+  </data>
+  <data name="JournalEntries" xml:space="preserve">
+    <value>Записи журнала</value>
+  </data>
+  <data name="Key" xml:space="preserve">
+    <value>Ключ</value>
+  </data>
+  <data name="KeyAltEnter" xml:space="preserve">
+    <value>Alt+Enter</value>
+  </data>
+  <data name="KeyContainer" xml:space="preserve">
+    <value>Контейнер ключа</value>
+  </data>
+  <data name="KeyContainerFilter" xml:space="preserve">
+    <value>Контейнеры ключей (*.json)|*.json|Все файлы (*.*)|*.*</value>
+  </data>
+  <data name="KeyContainerRequired" xml:space="preserve">
+    <value>Выберите контейнер ключа.</value>
+  </data>
+  <data name="KeyContainerSaved" xml:space="preserve">
+    <value>Контейнер ключа сохранён</value>
+  </data>
+  <data name="KeyCopy" xml:space="preserve">
+    <value>Ctrl+C</value>
+  </data>
+  <data name="KeyCut" xml:space="preserve">
+    <value>Ctrl+X</value>
+  </data>
+  <data name="KeyDelete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="KeyEnter" xml:space="preserve">
+    <value>Enter</value>
+  </data>
+  <data name="KeyFile" xml:space="preserve">
+    <value>Файл ключа</value>
+  </data>
+  <data name="KeyFileOptional" xml:space="preserve">
+    <value>Файл ключа (необязательно)</value>
+  </data>
+  <data name="KeyGenerated" xml:space="preserve">
+    <value>Ключ создан</value>
+  </data>
+  <data name="KeyId" xml:space="preserve">
+    <value>Идентификатор ключа</value>
+  </data>
+  <data name="KeyPassword" xml:space="preserve">
+    <value>Пароль ключа</value>
+  </data>
+  <data name="KeyPasswordChanged" xml:space="preserve">
+    <value>Пароль ключа изменён</value>
+  </data>
+  <data name="KeyPasswordOptional" xml:space="preserve">
+    <value>Пароль ключа (необязательно)</value>
+  </data>
+  <data name="KeyPaste" xml:space="preserve">
+    <value>Ctrl+V</value>
+  </data>
+  <data name="Keys" xml:space="preserve">
+    <value>Ключи</value>
+  </data>
+  <data name="Kilobytes" xml:space="preserve">
+    <value>КБ</value>
+  </data>
+  <data name="Language" xml:space="preserve">
+    <value>Язык интерфейса</value>
+  </data>
+  <data name="LanguageSaveFailed" xml:space="preserve">
+    <value>Не удалось сохранить язык интерфейса.</value>
+  </data>
+  <data name="LastOpened" xml:space="preserve">
+    <value>Последнее открытие</value>
+  </data>
+  <data name="Layout" xml:space="preserve">
+    <value>Представление</value>
+  </data>
+  <data name="LessThanOneSecond" xml:space="preserve">
+    <value>менее 1 с</value>
+  </data>
+  <data name="LineEndings" xml:space="preserve">
+    <value>Окончания строк</value>
+  </data>
+  <data name="List" xml:space="preserve">
+    <value>Список</value>
+  </data>
+  <data name="ListContents" xml:space="preserve">
+    <value>Просмотр списка</value>
+  </data>
+  <data name="ListView" xml:space="preserve">
+    <value>Представление «Список»</value>
+  </data>
+  <data name="Loading" xml:space="preserve">
+    <value>Загрузка…</value>
+  </data>
+  <data name="LoadingFolders" xml:space="preserve">
+    <value>Загрузка папок</value>
+  </data>
+  <data name="LoadingUsers" xml:space="preserve">
+    <value>Загрузка списка пользователей</value>
+  </data>
+  <data name="Location" xml:space="preserve">
+    <value>Расположение</value>
+  </data>
+  <data name="Lock" xml:space="preserve">
+    <value>Заблокировать</value>
+  </data>
+  <data name="Manage" xml:space="preserve">
+    <value>Управление</value>
+  </data>
+  <data name="ManifestRepaired" xml:space="preserve">
+    <value>Манифест целостности восстановлен</value>
+  </data>
+  <data name="MaximizeRestore" xml:space="preserve">
+    <value>Развернуть или восстановить</value>
+  </data>
+  <data name="Megabytes" xml:space="preserve">
+    <value>МБ</value>
+  </data>
+  <data name="Minimize" xml:space="preserve">
+    <value>Свернуть</value>
+  </data>
+  <data name="Modified" xml:space="preserve">
+    <value>Дата изменения</value>
+  </data>
+  <data name="Move" xml:space="preserve">
+    <value>Переместить</value>
+  </data>
+  <data name="MoveToAction" xml:space="preserve">
+    <value>Переместить в…</value>
+  </data>
+  <data name="MovingItems" xml:space="preserve">
+    <value>Перемещение объектов</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>Имя</value>
+  </data>
+  <data name="Navigation" xml:space="preserve">
+    <value>Навигация</value>
+  </data>
+  <data name="New" xml:space="preserve">
+    <value>Создать</value>
+  </data>
+  <data name="NewFolder" xml:space="preserve">
+    <value>Новая папка</value>
+  </data>
+  <data name="NewFolderAction" xml:space="preserve">
+    <value>Новая папка…</value>
+  </data>
+  <data name="NewName" xml:space="preserve">
+    <value>Новое имя</value>
+  </data>
+  <data name="NewPassword" xml:space="preserve">
+    <value>Новый пароль</value>
+  </data>
+  <data name="NewPasswordApplied" xml:space="preserve">
+    <value>Новый пароль действует.</value>
+  </data>
+  <data name="NewPasswordRequired" xml:space="preserve">
+    <value>Введите новый пароль.</value>
+  </data>
+  <data name="NewSubfolder" xml:space="preserve">
+    <value>Новая вложенная папка…</value>
+  </data>
+  <data name="NewText" xml:space="preserve">
+    <value>Новый текстовый файл</value>
+  </data>
+  <data name="NewTextAction" xml:space="preserve">
+    <value>Новый текстовый файл…</value>
+  </data>
+  <data name="NewTextFilename" xml:space="preserve">
+    <value>Новый.txt</value>
+  </data>
+  <data name="NewVault" xml:space="preserve">
+    <value>Новое хранилище</value>
+  </data>
+  <data name="NewVaultAction" xml:space="preserve">
+    <value>Создать хранилище…</value>
+  </data>
+  <data name="NewVaultShortcut" xml:space="preserve">
+    <value>Создать хранилище (Ctrl+N)</value>
+  </data>
+  <data name="NoMatchingItems" xml:space="preserve">
+    <value>Подходящие объекты не найдены.</value>
+  </data>
+  <data name="NoRecentVaults" xml:space="preserve">
+    <value>Недавних хранилищ пока нет.</value>
+  </data>
+  <data name="NoVault" xml:space="preserve">
+    <value>Хранилище не открыто</value>
+  </data>
+  <data name="NoVaultError" xml:space="preserve">
+    <value>Хранилище не открыто.</value>
+  </data>
+  <data name="NodesEntries" xml:space="preserve">
+    <value>Узлов: {0:N0} · Записей: {1:N0}</value>
+  </data>
+  <data name="NodesUsers" xml:space="preserve">
+    <value>Узлы / пользователи</value>
+  </data>
+  <data name="Open" xml:space="preserve">
+    <value>Открыть</value>
+  </data>
+  <data name="OpenClassic" xml:space="preserve">
+    <value>Открыть классический проводник</value>
+  </data>
+  <data name="OpenFolder" xml:space="preserve">
+    <value>Открыть папку</value>
+  </data>
+  <data name="OpenVault" xml:space="preserve">
+    <value>Открыть хранилище</value>
+  </data>
+  <data name="OpenVaultAction" xml:space="preserve">
+    <value>Открыть хранилище…</value>
+  </data>
+  <data name="OpenVaultShortcut" xml:space="preserve">
+    <value>Открыть хранилище (Ctrl+O)</value>
+  </data>
+  <data name="OpenWith" xml:space="preserve">
+    <value>Открыть с помощью…</value>
+  </data>
+  <data name="OpeningFolder" xml:space="preserve">
+    <value>Открытие папки</value>
+  </data>
+  <data name="OpeningVault" xml:space="preserve">
+    <value>Открытие хранилища</value>
+  </data>
+  <data name="OpeningVaultBusy" xml:space="preserve">
+    <value>Открытие хранилища…</value>
+  </data>
+  <data name="OperationCanceled" xml:space="preserve">
+    <value>Операция отменена</value>
+  </data>
+  <data name="OperationFailed" xml:space="preserve">
+    <value>Не удалось выполнить операцию</value>
+  </data>
+  <data name="OptionalName" xml:space="preserve">
+    <value>Имя (необязательно)</value>
+  </data>
+  <data name="Organize" xml:space="preserve">
+    <value>Управление</value>
+  </data>
+  <data name="OutputFileOptional" xml:space="preserve">
+    <value>Выходной файл (необязательно)</value>
+  </data>
+  <data name="OverwriteExportConfirm" xml:space="preserve">
+    <value>Перезаписать существующие файлы в папке назначения?</value>
+  </data>
+  <data name="OverwriteFile" xml:space="preserve">
+    <value>Перезаписать файл</value>
+  </data>
+  <data name="OverwriteFileList" xml:space="preserve">
+    <value>Будут перезаписаны следующие файлы:</value>
+  </data>
+  <data name="OverwriteFiles" xml:space="preserve">
+    <value>Перезаписать файлы</value>
+  </data>
+  <data name="OverwriteVault" xml:space="preserve">
+    <value>Перезаписать хранилище</value>
+  </data>
+  <data name="OverwriteVaultMessage" xml:space="preserve">
+    <value>Существующие данные хранилища в папке
+{0}
+будут безвозвратно перезаписаны.</value>
+  </data>
+  <data name="Owner" xml:space="preserve">
+    <value>Владелец</value>
+  </data>
+  <data name="ParentFolder" xml:space="preserve">
+    <value>Родительская папка</value>
+  </data>
+  <data name="PasswordHigh" xml:space="preserve">
+    <value>Высокая · Argon2id, 256 МиБ</value>
+  </data>
+  <data name="PasswordProtection" xml:space="preserve">
+    <value>Защита пароля</value>
+  </data>
+  <data name="PasswordStandard" xml:space="preserve">
+    <value>Стандартная · Argon2id, 64 МиБ</value>
+  </data>
+  <data name="PasswordVeryHigh" xml:space="preserve">
+    <value>Очень высокая · Argon2id, 1 ГиБ</value>
+  </data>
+  <data name="Passwords" xml:space="preserve">
+    <value>Пароли</value>
+  </data>
+  <data name="PasswordsDoNotMatch" xml:space="preserve">
+    <value>Новые пароли не совпадают.</value>
+  </data>
+  <data name="Paste" xml:space="preserve">
+    <value>Вставить</value>
+  </data>
+  <data name="PasteHere" xml:space="preserve">
+    <value>Вставить сюда</value>
+  </data>
+  <data name="Path" xml:space="preserve">
+    <value>Путь</value>
+  </data>
+  <data name="PathOutsideVaultView" xml:space="preserve">
+    <value>Путь находится за пределами доступной части хранилища.</value>
+  </data>
+  <data name="PermanentDelete" xml:space="preserve">
+    <value>Удалить безвозвратно</value>
+  </data>
+  <data name="Permissions" xml:space="preserve">
+    <value>Разрешения</value>
+  </data>
+  <data name="PreferExternalKeys" xml:space="preserve">
+    <value>Предпочитать внешние ключи</value>
+  </data>
+  <data name="PrivateKeyRequired" xml:space="preserve">
+    <value>Выберите закрытый ключ.</value>
+  </data>
+  <data name="PrivateRsaKey" xml:space="preserve">
+    <value>Закрытый ключ RSA</value>
+  </data>
+  <data name="Profile" xml:space="preserve">
+    <value>Профиль</value>
+  </data>
+  <data name="ProfilePostQuantum" xml:space="preserve">
+    <value>Постквантовый · ML-KEM-768 / ML-DSA-65</value>
+  </data>
+  <data name="ProfilePostQuantumShort" xml:space="preserve">
+    <value>Постквантовый · ML-KEM / ML-DSA</value>
+  </data>
+  <data name="ProgressAccessibility" xml:space="preserve">
+    <value>Ход операции</value>
+  </data>
+  <data name="Properties" xml:space="preserve">
+    <value>Свойства</value>
+  </data>
+  <data name="Property" xml:space="preserve">
+    <value>Свойство</value>
+  </data>
+  <data name="Protect" xml:space="preserve">
+    <value>Защитить</value>
+  </data>
+  <data name="ProtectDestinationMustDiffer" xml:space="preserve">
+    <value>Выберите место сохранения, чтобы не перезаписать исходный закрытый ключ.</value>
+  </data>
+  <data name="ProtectPrivateKey" xml:space="preserve">
+    <value>Защитить закрытый ключ</value>
+  </data>
+  <data name="ProtectPrivateKeyDescription" xml:space="preserve">
+    <value>Помещает незащищённый закрытый ключ RSA в зашифрованный контейнер.</value>
+  </data>
+  <data name="ProtectingKey" xml:space="preserve">
+    <value>Защита ключа…</value>
+  </data>
+  <data name="PublicDestinationMustDiffer" xml:space="preserve">
+    <value>Выберите выходной файл, отличный от контейнера закрытого ключа.</value>
+  </data>
+  <data name="PublicKey" xml:space="preserve">
+    <value>Открытый ключ</value>
+  </data>
+  <data name="PublicKeyExported" xml:space="preserve">
+    <value>Открытый ключ экспортирован</value>
+  </data>
+  <data name="PublicKeyFilter" xml:space="preserve">
+    <value>Открытые ключи (*.pem)|*.pem|Все файлы (*.*)|*.*</value>
+  </data>
+  <data name="PublicKeyNotFound" xml:space="preserve">
+    <value>Файл открытого ключа не найден.</value>
+  </data>
+  <data name="PublicKeyPathRequired" xml:space="preserve">
+    <value>Выберите файл открытого ключа.</value>
+  </data>
+  <data name="Read" xml:space="preserve">
+    <value>Чтение</value>
+  </data>
+  <data name="ReadingFiles" xml:space="preserve">
+    <value>Проверка связанных объектов файлов…</value>
+  </data>
+  <data name="ReadingPermissions" xml:space="preserve">
+    <value>Чтение разрешений…</value>
+  </data>
+  <data name="ReadingProperties" xml:space="preserve">
+    <value>Чтение свойств</value>
+  </data>
+  <data name="Ready" xml:space="preserve">
+    <value>Готово</value>
+  </data>
+  <data name="RebuildingManifest" xml:space="preserve">
+    <value>Восстановление манифеста целостности…</value>
+  </data>
+  <data name="RecentVaults" xml:space="preserve">
+    <value>Недавние хранилища</value>
+  </data>
+  <data name="RecentVaultsAction" xml:space="preserve">
+    <value>Недавние хранилища…</value>
+  </data>
+  <data name="ReconnectingVault" xml:space="preserve">
+    <value>Повторное подключение к хранилищу</value>
+  </data>
+  <data name="RecreateExistingVault" xml:space="preserve">
+    <value>Создать существующее хранилище заново</value>
+  </data>
+  <data name="RecreateVault" xml:space="preserve">
+    <value>Создание хранилища заново</value>
+  </data>
+  <data name="Refresh" xml:space="preserve">
+    <value>Обновить</value>
+  </data>
+  <data name="RefreshShortcut" xml:space="preserve">
+    <value>Обновить (F5)</value>
+  </data>
+  <data name="RefreshTree" xml:space="preserve">
+    <value>Обновить дерево папок</value>
+  </data>
+  <data name="RefreshingPermissions" xml:space="preserve">
+    <value>Обновление разрешений</value>
+  </data>
+  <data name="RefreshingVault" xml:space="preserve">
+    <value>Обновление хранилища</value>
+  </data>
+  <data name="RegisteredUsers" xml:space="preserve">
+    <value>{0} · Всего: {1}</value>
+  </data>
+  <data name="RememberLayout" xml:space="preserve">
+    <value>Запоминать размер и положение окна</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>Удалить</value>
+  </data>
+  <data name="RemoveSelectedRecent" xml:space="preserve">
+    <value>Удалить выбранную запись</value>
+  </data>
+  <data name="Rename" xml:space="preserve">
+    <value>Переименовать</value>
+  </data>
+  <data name="RenameAction" xml:space="preserve">
+    <value>Переименовать…</value>
+  </data>
+  <data name="RepairManifest" xml:space="preserve">
+    <value>Восстановить манифест целостности</value>
+  </data>
+  <data name="RepairManifestAction" xml:space="preserve">
+    <value>Восстановить манифест целостности…</value>
+  </data>
+  <data name="RepairManifestConfirm" xml:space="preserve">
+    <value>Восстановить манифест</value>
+  </data>
+  <data name="RepairManifestWarning" xml:space="preserve">
+    <value>Восстановление признает текущие данные на диске действительными. Используйте его после сбоя, только если можете исключить подмену данных.</value>
+  </data>
+  <data name="Replace" xml:space="preserve">
+    <value>Заменить</value>
+  </data>
+  <data name="ReplaceIcon" xml:space="preserve">
+    <value>Заменить значок</value>
+  </data>
+  <data name="ReplaceIconConfirm" xml:space="preserve">
+    <value>Заменить значок для {0}?</value>
+  </data>
+  <data name="ReportContent" xml:space="preserve">
+    <value>Проверка файлов. Подлинность подтверждена для файлов: {0}. Все связанные объекты присутствуют.</value>
+  </data>
+  <data name="ReportJournal" xml:space="preserve">
+    <value>Журнал проверен. Проверено записей: {0}.</value>
+  </data>
+  <data name="ReportPartial" xml:space="preserve">
+    <value>Содержимое проверено частично. Для файлов без права чтения проверено только наличие: {0}.</value>
+  </data>
+  <data name="ReportRepairWarning" xml:space="preserve">
+    <value>При восстановлении текущее состояние данных на диске признано действительным.</value>
+  </data>
+  <data name="ReportRepaired" xml:space="preserve">
+    <value>Манифест целостности восстановлен. Сегментов в индексе: {0}. Поколение: {1}.</value>
+  </data>
+  <data name="ReportReset" xml:space="preserve">
+    <value>Метка защиты от отката установлена на текущее состояние хранилища.</value>
+  </data>
+  <data name="ReportState" xml:space="preserve">
+    <value>Состояние хранилища проверено. Индекс и узлы ({0}) соответствуют манифесту целостности (поколение {1}).</value>
+  </data>
+  <data name="ResetAnchor" xml:space="preserve">
+    <value>Сбросить метку</value>
+  </data>
+  <data name="ResetRollback" xml:space="preserve">
+    <value>Сбросить метку защиты от отката</value>
+  </data>
+  <data name="ResetRollbackAction" xml:space="preserve">
+    <value>Сбросить метку защиты от отката…</value>
+  </data>
+  <data name="ResetRollbackWarning" xml:space="preserve">
+    <value>Текущее состояние станет новой точкой отсчёта. Сбрасывайте метку только после намеренного восстановления более ранней резервной копии.</value>
+  </data>
+  <data name="Rights" xml:space="preserve">
+    <value>Права</value>
+  </data>
+  <data name="RightsRequired" xml:space="preserve">
+    <value>Выберите хотя бы одно разрешение.</value>
+  </data>
+  <data name="RollbackAnchorSaved" xml:space="preserve">
+    <value>Метка защиты от отката сохранена</value>
+  </data>
+  <data name="RsaKeyLength" xml:space="preserve">
+    <value>Длина ключа RSA</value>
+  </data>
+  <data name="RsaPemFilter" xml:space="preserve">
+    <value>Ключи RSA (*.pem)|*.pem|Все файлы (*.*)|*.*</value>
+  </data>
+  <data name="SameDestination" xml:space="preserve">
+    <value>Укажите путь назначения, отличный от исходного.</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="SaveKeyContainer" xml:space="preserve">
+    <value>Сохранить контейнер ключа</value>
+  </data>
+  <data name="SavePublicKey" xml:space="preserve">
+    <value>Сохранить открытый ключ</value>
+  </data>
+  <data name="SavingPermissions" xml:space="preserve">
+    <value>Сохранение разрешений…</value>
+  </data>
+  <data name="SavingRollbackAnchor" xml:space="preserve">
+    <value>Сохранение метки защиты от отката…</value>
+  </data>
+  <data name="SavingVaultIndex" xml:space="preserve">
+    <value>Сохранение индекса хранилища</value>
+  </data>
+  <data name="SavingVaultName" xml:space="preserve">
+    <value>Сохранение имени хранилища…</value>
+  </data>
+  <data name="Search" xml:space="preserve">
+    <value>Поиск</value>
+  </data>
+  <data name="SearchAccessibility" xml:space="preserve">
+    <value>Фильтрация или поиск файлов</value>
+  </data>
+  <data name="SearchPlaceholder" xml:space="preserve">
+    <value>Фильтр · Enter ищет во вложенных папках</value>
+  </data>
+  <data name="SearchResults" xml:space="preserve">
+    <value>Результаты поиска по запросу «{0}»</value>
+  </data>
+  <data name="SearchVault" xml:space="preserve">
+    <value>Поиск в хранилище</value>
+  </data>
+  <data name="SearchingVault" xml:space="preserve">
+    <value>Поиск в хранилище</value>
+  </data>
+  <data name="Security" xml:space="preserve">
+    <value>Безопасность</value>
+  </data>
+  <data name="SelectIcon" xml:space="preserve">
+    <value>Выбрать значок</value>
+  </data>
+  <data name="SelectKeyContainer" xml:space="preserve">
+    <value>Выберите контейнер ключа</value>
+  </data>
+  <data name="SelectOutputFile" xml:space="preserve">
+    <value>Выберите выходной файл.</value>
+  </data>
+  <data name="SelectPrivateKey" xml:space="preserve">
+    <value>Выберите закрытый ключ</value>
+  </data>
+  <data name="SelectPublicKey" xml:space="preserve">
+    <value>Выберите открытый ключ</value>
+  </data>
+  <data name="SelectVaultFolder" xml:space="preserve">
+    <value>Выберите папку хранилища</value>
+  </data>
+  <data name="SelectVaultFolderRequired" xml:space="preserve">
+    <value>Выберите папку хранилища.</value>
+  </data>
+  <data name="SelectedCount" xml:space="preserve">
+    <value>Выбрано: {0}</value>
+  </data>
+  <data name="SelectedItemsMenu" xml:space="preserve">
+    <value>Выбранные объекты: {0}</value>
+  </data>
+  <data name="SettingsAction" xml:space="preserve">
+    <value>Настройки…</value>
+  </data>
+  <data name="Sharing" xml:space="preserve">
+    <value>Общий доступ</value>
+  </data>
+  <data name="Show" xml:space="preserve">
+    <value>Показать</value>
+  </data>
+  <data name="Size" xml:space="preserve">
+    <value>Размер</value>
+  </data>
+  <data name="Source" xml:space="preserve">
+    <value>Источник</value>
+  </data>
+  <data name="Terabytes" xml:space="preserve">
+    <value>ТБ</value>
+  </data>
+  <data name="TextEncoding" xml:space="preserve">
+    <value>Кодировка текста</value>
+  </data>
+  <data name="TextFile" xml:space="preserve">
+    <value>Текстовый файл</value>
+  </data>
+  <data name="TileView" xml:space="preserve">
+    <value>Представление «Плитки»</value>
+  </data>
+  <data name="Tiles" xml:space="preserve">
+    <value>Плитки</value>
+  </data>
+  <data name="TogglePassword" xml:space="preserve">
+    <value>Показать или скрыть: {0}</value>
+  </data>
+  <data name="TreeSize" xml:space="preserve">
+    <value>{0} · В дереве папок: {1} · {2}</value>
+  </data>
+  <data name="Type" xml:space="preserve">
+    <value>Тип</value>
+  </data>
+  <data name="Unlock" xml:space="preserve">
+    <value>Разблокировать</value>
+  </data>
+  <data name="UnlockAction" xml:space="preserve">
+    <value>Разблокировать…</value>
+  </data>
+  <data name="UnlockVault" xml:space="preserve">
+    <value>Разблокировать хранилище</value>
+  </data>
+  <data name="UseExternalKey" xml:space="preserve">
+    <value>Использовать ключи на внешних дисках</value>
+  </data>
+  <data name="User" xml:space="preserve">
+    <value>Пользователь</value>
+  </data>
+  <data name="Users" xml:space="preserve">
+    <value>Пользователи</value>
+  </data>
+  <data name="Utf8WithBom" xml:space="preserve">
+    <value>UTF-8 с BOM</value>
+  </data>
+  <data name="Value" xml:space="preserve">
+    <value>Значение</value>
+  </data>
+  <data name="Vault" xml:space="preserve">
+    <value>Хранилище</value>
+  </data>
+  <data name="VaultAndSecurity" xml:space="preserve">
+    <value>Хранилище и безопасность</value>
+  </data>
+  <data name="VaultFolder" xml:space="preserve">
+    <value>Папка хранилища</value>
+  </data>
+  <data name="VaultId" xml:space="preserve">
+    <value>Идентификатор хранилища</value>
+  </data>
+  <data name="VaultInformation" xml:space="preserve">
+    <value>Сведения о хранилище</value>
+  </data>
+  <data name="VaultLocked" xml:space="preserve">
+    <value>Хранилище заблокировано</value>
+  </data>
+  <data name="VaultName" xml:space="preserve">
+    <value>Имя хранилища</value>
+  </data>
+  <data name="VaultNameOptional" xml:space="preserve">
+    <value>Имя хранилища (необязательно)</value>
+  </data>
+  <data name="VaultOpened" xml:space="preserve">
+    <value>Хранилище открыто · V{0}</value>
+  </data>
+  <data name="VaultPassword" xml:space="preserve">
+    <value>Пароль хранилища</value>
+  </data>
+  <data name="VaultPasswordChanged" xml:space="preserve">
+    <value>Пароль хранилища изменён</value>
+  </data>
+  <data name="VaultPasswordRequired" xml:space="preserve">
+    <value>Введите пароль хранилища.</value>
+  </data>
+  <data name="VaultPath" xml:space="preserve">
+    <value>Путь в хранилище</value>
+  </data>
+  <data name="VaultSettings" xml:space="preserve">
+    <value>Настройки хранилища</value>
+  </data>
+  <data name="VaultTree" xml:space="preserve">
+    <value>Дерево папок хранилища</value>
+  </data>
+  <data name="VaultUsers" xml:space="preserve">
+    <value>Пользователи хранилища</value>
+  </data>
+  <data name="Vaults" xml:space="preserve">
+    <value>Хранилища</value>
+  </data>
+  <data name="VerificationPending" xml:space="preserve">
+    <value>Открыто · полная проверка не выполнена</value>
+  </data>
+  <data name="VerifyIntegrity" xml:space="preserve">
+    <value>Проверить целостность</value>
+  </data>
+  <data name="VerifyIntegrityAction" xml:space="preserve">
+    <value>Проверить целостность…</value>
+  </data>
+  <data name="VerifyOnOpen" xml:space="preserve">
+    <value>Проверять целостность при открытии хранилища</value>
+  </data>
+  <data name="View" xml:space="preserve">
+    <value>Вид</value>
+  </data>
+  <data name="ViewFile" xml:space="preserve">
+    <value>Просмотреть файл</value>
+  </data>
+  <data name="ViewText" xml:space="preserve">
+    <value>Просмотреть текст</value>
+  </data>
+  <data name="WelcomeDescription" xml:space="preserve">
+    <value>Откройте существующее хранилище или создайте новое.</value>
+  </data>
+  <data name="WindowsAccountUnavailable" xml:space="preserve">
+    <value>Не удалось определить учётную запись Windows.</value>
+  </data>
+  <data name="Write" xml:space="preserve">
+    <value>Запись</value>
+  </data>
+  <data name="YesOverwrite" xml:space="preserve">
+    <value>Перезаписать</value>
+  </data>
+</root>

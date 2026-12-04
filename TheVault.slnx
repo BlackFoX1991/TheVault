@@ -2,5 +2,6 @@
   <Project Path="TheVault/TheVault.csproj" />
   <Project Path="TheVault.Api/TheVault.Api.csproj" />
   <Project Path="TheVault.WinForms/TheVault.GUI.csproj" />
+  <Project Path="TheVault.Wpf/TheVault.Wpf.csproj" />
   <Project Path="TheVault.Tests/TheVault.Tests.csproj" />
 </Solution>

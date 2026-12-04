@@ -1,17 +1,51 @@
 # GUI guide (Windows desktop)
 
-The desktop application is an Explorer-style front end for everything the engine can do. It targets
-Windows (`net10.0-windows`).
+The WPF desktop application provides an Explorer-style view for TheVault on Windows
+(`net10.0-windows`).
 
 ```powershell
-TheVault.GUI
+TheVault.Wpf
 ```
 
-The app starts with **no vault open**. Create or open one from the main window.
+The app starts with **no vault open**. Choose **Open vault…** or **New vault…** on the start screen
+or in **File**. To change the display language, open **File → Settings… → General**. English
+(United States) is the default. **Apply** switches the interface immediately and saves the choice
+for future launches. German (Germany) and Russian (Russia) are also available.
+
+- Use **Home** to organize files, import or export data, and access item properties.
+- Use **Vault** to check integrity, lock the session, manage permissions, or work with keys.
+  The **Vault and security** panel shows the active crypto profile and the latest integrity check.
+- Use **View** or the controls above the file list to switch between details, list, and tiles.
+  The search box filters the current listing as you type. Press **Enter** to search accessible
+  subfolders. **Ctrl+F** focuses the box.
+- Use **Open file** or the right-click menu to open a file externally or edit text in place.
+- The file area's context menu follows the clicked item or the selected group. Right-click empty
+  space for folder actions such as creating, importing, or pasting. **Shift+F10** opens the menu
+  from the keyboard. In the file list, **Enter** opens the selected item and **Alt+Enter** shows its
+  properties.
+- Right-click a folder in the tree to open it, inspect permissions, or import and paste into that
+  folder if you have write access. Click the **Folders** or **Vault and security** header to fold
+  away that panel.
+- The status bar shows elapsed time while files are encrypted or decrypted, and reports how long
+  the last file operation took. Imports and exports with measurable byte progress also show a
+  remaining-time estimate once enough progress has been made.
+- Use the breadcrumb or **Alt+Left**, **Alt+Right**, and **Alt+Up** to navigate. Drop files or
+  folders from Windows into the listing to import them. Drag entries within the vault to copy
+  them. Hold **Shift** to move entries when your permissions allow it.
+
+The WPF Explorer and its dialogs use the selected display language. Standard Windows file and
+folder pickers and **Open with…** use the Windows display language. **File → Open classic
+Explorer** opens the original interface.
+
+**Vault → Vault settings** offers password changes and integrity tools. Repairing the
+integrity manifest and resetting the rollback anchor are separate actions with their own
+confirmation prompts.
 
 ---
 
-## Creating and opening vaults
+## Classic Explorer
+
+### Creating and opening vaults
 
 The **Session** menu (and the toolbar) offer:
 
