@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
     <SolidColorBrush x:Key="CanvasBrush" Color="#EFF3F8"/>
     <SolidColorBrush x:Key="PanelBrush" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="HeaderBrush" Color="#F3F6FB"/>
@@ -16,6 +17,39 @@
     <SolidColorBrush x:Key="WarningWash" Color="#FFF1D8"/>
     <SolidColorBrush x:Key="DangerBrush" Color="#9F2939"/>
     <SolidColorBrush x:Key="DangerWash" Color="#FCE8EC"/>
+
+    <Style TargetType="ToolTip">
+        <Setter Property="Background" Value="#F5F9FBFF"/>
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="11,7"/>
+        <Setter Property="FontFamily" Value="Segoe UI"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="MaxWidth" Value="320"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Grid Margin="8,6,8,10">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#142944" BlurRadius="9" ShadowDepth="2" Direction="270" Opacity=".22"/>
+                            </Border.Effect>
+                        </Border>
+                        <ContentPresenter Margin="{TemplateBinding Padding}">
+                            <ContentPresenter.Resources>
+                                <DataTemplate DataType="{x:Type sys:String}">
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                </DataTemplate>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
     <Style x:Key="ExplorerContextMenu" TargetType="ContextMenu">
         <Setter Property="FontFamily" Value="Segoe UI"/>

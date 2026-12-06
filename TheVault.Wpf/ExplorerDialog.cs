@@ -138,6 +138,9 @@ internal sealed class ExplorerDialog : Window
 
     internal StackPanel Body { get; }
     internal Func<Task<bool>>? AcceptAsync { get; set; }
+    internal Func<bool>? CanSubmit { get; set; }
+    private bool _expired;
+    private bool _closed;
     internal bool AcceptEnabled { get => _primary.IsEnabled; set => _primary.IsEnabled = value; }
 
     internal static TabControl Tabs()
@@ -205,6 +208,7 @@ internal sealed class ExplorerDialog : Window
     internal PasswordField Password(string label, Panel? panel = null)
     {
         var password = new PasswordField(label);
+        Closed += (_, _) => password.Clear();
         AddField(panel ?? Body, label, password.Input, password);
         _firstInput ??= password.Input;
         return password;
@@ -272,7 +276,22 @@ internal sealed class ExplorerDialog : Window
             _primary.IsEnabled = acceptEnabled;
             _cancel.Content = cancelLabel;
             _cancel.Visibility = cancelVisibility;
+            if (_expired)
+                Close();
         }
+    }
+
+    internal void Expire()
+    {
+        if (_expired || _closed)
+            return;
+
+        _expired = true;
+        Content = null;
+        if (_busy is null)
+            Close();
+        else if (_canCancel)
+            _busy.Cancel();
     }
 
     private void SetError(string? error)
@@ -290,15 +309,17 @@ internal sealed class ExplorerDialog : Window
     {
         if (!_primary.IsEnabled)
             return;
-        if (AcceptAsync is null || await AcceptAsync())
+        if ((AcceptAsync is null || await AcceptAsync()) && !_expired && (CanSubmit?.Invoke() ?? true))
             DialogResult = true;
     });
 
     private async Task TryAsync(Func<Task> work)
     {
+        if (_expired || CanSubmit?.Invoke() == false)
+            return;
         SetError(null);
         try { await work(); }
-        catch (Exception ex) { SetError(DescribeError(ex)); }
+        catch (Exception ex) { if (!_expired) SetError(DescribeError(ex)); }
     }
 
     internal static string DescribeError(Exception ex)
@@ -334,6 +355,12 @@ internal sealed class ExplorerDialog : Window
         base.OnClosing(e);
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+        base.OnClosed(e);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         if (WindowState == WindowState.Normal && double.IsPositiveInfinity(availableSize.Height))
@@ -341,14 +368,19 @@ internal sealed class ExplorerDialog : Window
         return base.MeasureOverride(availableSize);
     }
 
-    internal static bool Show(Window owner, ExplorerDialog dialog)
+    internal static bool Show(Window owner, ExplorerDialog dialog, bool allowLocked = false)
     {
         dialog.Owner = owner;
         var dpi = VisualTreeHelper.GetDpi(owner);
         var workArea = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(owner).EnsureHandle()).WorkingArea;
         dialog.Width = Math.Min(dialog.Width, workArea.Width / dpi.DpiScaleX);
         dialog._autoSizeHeightLimit = workArea.Height / dpi.DpiScaleY * .92;
-        return owner is MainWindow explorer ? explorer.ShowDialog(dialog) : dialog.ShowDialog() == true;
+        for (Window? window = owner; window is not null; window = window.Owner)
+        {
+            if (window is MainWindow explorer)
+                return explorer.ShowDialog(dialog, allowLocked);
+        }
+        return dialog.ShowDialog() == true;
     }
 
     internal static bool Message(Window owner, string title, string message, string? action = null,
@@ -388,7 +420,7 @@ internal sealed class ExplorerDialog : Window
 
 internal sealed class PasswordField : Grid
 {
-    private readonly TextBox _revealed = new() { Visibility = Visibility.Collapsed };
+    private readonly TextBox _revealed = new() { Visibility = Visibility.Collapsed, IsUndoEnabled = false };
 
     internal PasswordField(string label)
     {
@@ -422,4 +454,10 @@ internal sealed class PasswordField : Grid
 
     internal PasswordBox Input { get; } = new();
     internal string Value => _revealed.Visibility == Visibility.Visible ? _revealed.Text : Input.Password;
+
+    internal void Clear()
+    {
+        Input.Clear();
+        _revealed.Clear();
+    }
 }

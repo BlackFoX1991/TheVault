@@ -110,6 +110,7 @@ public partial class ProgressDialog : Form
         {
             VaultExecutionOptions options = new VaultExecutionOptions
             {
+                MaxDegreeOfParallelism = UiStateStore.Instance.FileWorkerCount,
                 Progress = new Progress<VaultOperationProgress>(HandleProgressUpdate)
             };
 

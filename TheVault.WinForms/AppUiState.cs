@@ -5,6 +5,7 @@ internal sealed class AppUiState
     public WindowLayoutSettings MainWindow { get; set; } = new();
     public WindowLayoutSettings? WpfWindow { get; set; }
     public string? WpfLanguage { get; set; }
+    public int? FileWorkerCount { get; set; }
 
     /// <summary>Whether the multi-step startup wizard is shown on launch. When false, the GUI opens
     /// the compact open dialog (prefilled with the most recent vault) instead.</summary>

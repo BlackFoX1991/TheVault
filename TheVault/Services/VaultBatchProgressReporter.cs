@@ -18,8 +18,12 @@ internal sealed class VaultBatchProgressReporter
 
     public void Report(string status, string? currentItem, bool isIndeterminate = false)
     {
-        VaultService.ReportProgress(_options, status, currentItem, _completedUnits, _totalUnits, _unitName, isIndeterminate);
+        lock (_syncRoot)
+            VaultService.ReportProgress(_options, status, currentItem, _completedUnits, _totalUnits, _unitName, isIndeterminate);
     }
+
+    public void Complete(string status, string? currentItem) =>
+        _options?.Progress?.Report(new VaultOperationProgress(status, currentItem, _totalUnits, _totalUnits, _unitName));
 
     public Action<long, long> CreateFileProgressCallback(string itemKey, string? fallbackItem, string status, long totalItemUnits)
     {
@@ -38,17 +42,14 @@ internal sealed class VaultBatchProgressReporter
 
     private void ReportItemProgress(string itemKey, string? fallbackItem, string status, long completedUnits)
     {
-        long totalCompleted;
         lock (_syncRoot)
         {
             _itemProgress.TryGetValue(itemKey, out long previousUnits);
             long normalizedUnits = Math.Clamp(completedUnits, 0L, _totalUnits);
             _itemProgress[itemKey] = normalizedUnits;
             _completedUnits = Math.Clamp(_completedUnits + normalizedUnits - previousUnits, 0L, _totalUnits);
-            totalCompleted = _completedUnits;
+            VaultService.ReportProgress(_options, status, fallbackItem, _completedUnits, _totalUnits, _unitName);
         }
-
-        VaultService.ReportProgress(_options, status, fallbackItem, totalCompleted, _totalUnits, _unitName);
     }
 
     private static long ScaleUnits(long completedUnits, long reportedTotalUnits, long targetUnits)

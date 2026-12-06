@@ -45,7 +45,7 @@ internal static class VaultObjectStorageService
         return objectName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static async Task WriteObjectFromFileAsync(
+    public static async Task<long> WriteObjectFromFileAsync(
         string sourcePath,
         string objectPath,
         string bindingId,
@@ -53,7 +53,8 @@ internal static class VaultObjectStorageService
         byte[] fileKey,
         bool compress,
         CancellationToken cancellationToken,
-        Action<long, long>? reportProgress = null)
+        Action<long, long>? reportProgress = null,
+        int? maxWorkers = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
@@ -69,22 +70,21 @@ internal static class VaultObjectStorageService
             await WriteHeaderAsync(destinationStream, totalBytes, chunkCount, cancellationToken);
 
             long processedBytes = 0L;
-            byte[] buffer = GC.AllocateUninitializedArray<byte>(ChunkPlaintextBytes);
-            for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
-            {
-                int bytesRead = await ReadAtLeastAsync(sourceStream, buffer, cancellationToken);
-                if (bytesRead <= 0)
+            await ProcessChunksAsync(chunkCount, maxWorkers, cancellationToken,
+                async index =>
                 {
-                    break;
-                }
-
-                byte[] plaintextChunk = buffer.AsSpan(0, bytesRead).ToArray();
-                StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, chunkCount, fileKey, compress);
-                await WriteChunkAsync(destinationStream, chunk, cancellationToken);
-                processedBytes += bytesRead;
-                reportProgress?.Invoke(processedBytes, totalBytes);
-            }
+                    int count = (int)Math.Min(ChunkPlaintextBytes, totalBytes - (long)index * ChunkPlaintextBytes);
+                    return await ReadExactAsync(sourceStream, count, cancellationToken);
+                },
+                (index, plaintext) => CreateStoredChunk(plaintext, virtualPath, bindingId, index, chunkCount, fileKey, compress),
+                async chunk =>
+                {
+                    await WriteChunkAsync(destinationStream, chunk, cancellationToken);
+                    processedBytes += chunk.UncompressedLength;
+                    reportProgress?.Invoke(processedBytes, totalBytes);
+                });
         }, cancellationToken, 1024 * 128);
+        return totalBytes;
     }
 
     public static async Task WriteObjectFromBytesAsync(
@@ -95,7 +95,8 @@ internal static class VaultObjectStorageService
         byte[] fileKey,
         bool compress,
         CancellationToken cancellationToken,
-        Action<long, long>? reportProgress = null)
+        Action<long, long>? reportProgress = null,
+        int? maxWorkers = null)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
@@ -109,16 +110,19 @@ internal static class VaultObjectStorageService
             await WriteHeaderAsync(destinationStream, content.LongLength, chunkCount, cancellationToken);
 
             long processedBytes = 0L;
-            for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
-            {
-                int offset = chunkIndex * ChunkPlaintextBytes;
-                int count = Math.Min(ChunkPlaintextBytes, content.Length - offset);
-                byte[] plaintextChunk = content.AsSpan(offset, count).ToArray();
-                StoredChunk chunk = CreateStoredChunk(plaintextChunk, virtualPath, bindingId, chunkIndex, chunkCount, fileKey, compress);
-                await WriteChunkAsync(destinationStream, chunk, cancellationToken);
-                processedBytes += count;
-                reportProgress?.Invoke(processedBytes, content.LongLength);
-            }
+            await ProcessChunksAsync(chunkCount, maxWorkers, cancellationToken,
+                index =>
+                {
+                    int offset = index * ChunkPlaintextBytes;
+                    return ValueTask.FromResult(content.AsMemory(offset, Math.Min(ChunkPlaintextBytes, content.Length - offset)));
+                },
+                (index, plaintext) => CreateStoredChunk(plaintext.ToArray(), virtualPath, bindingId, index, chunkCount, fileKey, compress),
+                async chunk =>
+                {
+                    await WriteChunkAsync(destinationStream, chunk, cancellationToken);
+                    processedBytes += chunk.UncompressedLength;
+                    reportProgress?.Invoke(processedBytes, content.LongLength);
+                });
         }, cancellationToken, 1024 * 128);
     }
 
@@ -127,7 +131,8 @@ internal static class VaultObjectStorageService
         string bindingId,
         byte[] fileKey,
         CancellationToken cancellationToken,
-        Action<long, long>? reportProgress = null)
+        Action<long, long>? reportProgress = null,
+        int? maxWorkers = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
@@ -141,8 +146,15 @@ internal static class VaultObjectStorageService
         }
 
         using MemoryStream outputStream = new MemoryStream((int)header.UncompressedSize);
-        await ReadObjectToStreamCoreAsync(sourceStream, outputStream, bindingId, fileKey, header, cancellationToken, reportProgress);
-        return outputStream.ToArray();
+        try
+        {
+            await ReadObjectToStreamCoreAsync(sourceStream, outputStream, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers);
+            return outputStream.ToArray();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(outputStream.GetBuffer());
+        }
     }
 
     public static async Task ReadObjectToFileAsync(
@@ -151,7 +163,8 @@ internal static class VaultObjectStorageService
         string bindingId,
         byte[] fileKey,
         CancellationToken cancellationToken,
-        Action<long, long>? reportProgress = null)
+        Action<long, long>? reportProgress = null,
+        int? maxWorkers = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
@@ -159,14 +172,57 @@ internal static class VaultObjectStorageService
         ArgumentNullException.ThrowIfNull(fileKey);
 
         await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? throw new InvalidOperationException("Unable to determine export directory."));
-        await using FileStream destinationStream = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 128, FileOptions.Asynchronous);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
-        await ReadObjectToStreamCoreAsync(sourceStream, destinationStream, bindingId, fileKey, header, cancellationToken, reportProgress);
+        await AtomicFile.WriteAsync(outputPath, destinationStream =>
+            ReadObjectToStreamCoreAsync(sourceStream, destinationStream, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers),
+            cancellationToken, 1024 * 128, flushToDisk: false);
+    }
+
+    internal static async Task CopyObjectAsync(
+        string sourcePath, string destinationPath, string sourceBindingId, string destinationBindingId,
+        string virtualPath, long expectedSize, byte[] fileKey, bool compress, CancellationToken cancellationToken,
+        Action<long, long> reportProgress, int? maxWorkers)
+    {
+        await using FileStream source = new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
+        if (header.UncompressedSize != expectedSize)
+            throw new InvalidDataException("Object header size does not match the file metadata.");
+
+        await AtomicFile.WriteAsync(destinationPath, async destination =>
+        {
+            await WriteHeaderAsync(destination, expectedSize, header.ChunkCount, cancellationToken);
+            long writtenBytes = 0;
+            await ProcessChunksAsync(header.ChunkCount, maxWorkers, cancellationToken,
+                _ => new ValueTask<StoredChunk>(ReadChunkAsync(source, cancellationToken)),
+                (index, chunk) =>
+                {
+                    byte[] plaintext = DecryptChunk(chunk, sourceBindingId, index, header.ChunkCount, header.FormatVersion, fileKey);
+                    try
+                    {
+                        int expectedLength = (int)Math.Min(ChunkPlaintextBytes, expectedSize - (long)index * ChunkPlaintextBytes);
+                        if (plaintext.Length != expectedLength)
+                            throw new InvalidDataException("Decoded object chunk size does not match the file metadata.");
+                        return CreateStoredChunk(plaintext, virtualPath, destinationBindingId, index, header.ChunkCount, fileKey, compress);
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(plaintext);
+                    }
+                },
+                async chunk =>
+                {
+                    await WriteChunkAsync(destination, chunk, cancellationToken);
+                    writtenBytes += chunk.UncompressedLength;
+                    reportProgress(writtenBytes, expectedSize);
+                });
+            if (source.Position != source.Length)
+                throw new InvalidDataException("Unexpected trailing data in the object.");
+        }, cancellationToken, 1024 * 128);
     }
 
     internal static async Task VerifyObjectAsync(
-        string objectPath, string bindingId, byte[] fileKey, long expectedSize, CancellationToken cancellationToken)
+        string objectPath, string bindingId, byte[] fileKey, long expectedSize, CancellationToken cancellationToken, int? maxWorkers = null)
     {
         await using FileStream source = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
@@ -175,7 +231,7 @@ internal static class VaultObjectStorageService
             throw new InvalidDataException("Object header size does not match the file metadata.");
         }
 
-        long decodedSize = await ReadObjectToStreamCoreAsync(source, Stream.Null, bindingId, fileKey, header, cancellationToken, null);
+        long decodedSize = await ReadObjectToStreamCoreAsync(source, Stream.Null, bindingId, fileKey, header, cancellationToken, null, maxWorkers);
         if (decodedSize != expectedSize || source.Position != source.Length)
         {
             throw new InvalidDataException("Decoded object size or end of file does not match the file metadata.");
@@ -189,19 +245,77 @@ internal static class VaultObjectStorageService
         byte[] fileKey,
         StoredObjectHeader header,
         CancellationToken cancellationToken,
-        Action<long, long>? reportProgress)
+        Action<long, long>? reportProgress,
+        int? maxWorkers = null)
     {
         long writtenBytes = 0L;
-        for (int chunkIndex = 0; chunkIndex < header.ChunkCount; chunkIndex++)
-        {
-            StoredChunk chunk = await ReadChunkAsync(sourceStream, cancellationToken);
-            byte[] plaintextChunk = DecryptChunk(chunk, bindingId, chunkIndex, header.ChunkCount, header.FormatVersion, fileKey);
-            await destinationStream.WriteAsync(plaintextChunk, cancellationToken);
-            writtenBytes += plaintextChunk.LongLength;
-            reportProgress?.Invoke(writtenBytes, header.UncompressedSize);
-        }
+        await ProcessChunksAsync(header.ChunkCount, maxWorkers, cancellationToken,
+            _ => new ValueTask<StoredChunk>(ReadChunkAsync(sourceStream, cancellationToken)),
+            (index, chunk) => DecryptChunk(chunk, bindingId, index, header.ChunkCount, header.FormatVersion, fileKey),
+            async plaintext =>
+            {
+                try
+                {
+                    await destinationStream.WriteAsync(plaintext, cancellationToken);
+                    writtenBytes += plaintext.LongLength;
+                    reportProgress?.Invoke(writtenBytes, header.UncompressedSize);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(plaintext);
+                }
+            }, discard: plaintext => CryptographicOperations.ZeroMemory(plaintext));
 
         return writtenBytes;
+    }
+
+    private static async Task ProcessChunksAsync<TInput, TOutput>(
+        int chunkCount, int? maxWorkers, CancellationToken cancellationToken,
+        Func<int, ValueTask<TInput>> read, Func<int, TInput, TOutput> transform, Func<TOutput, ValueTask> write,
+        Action<TOutput>? discard = null)
+    {
+        int workers = VaultExecutionOptions.ResolveFileWorkers(maxWorkers, chunkCount);
+        if (workers == 1)
+        {
+            for (int index = 0; index < chunkCount; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await write(transform(index, await read(index)));
+            }
+            return;
+        }
+
+        // Stream reads and writes stay ordered while CPU work overlaps I/O within the worker limit.
+        var pending = new Queue<Task<TOutput>>(workers);
+        try
+        {
+            for (int index = 0; index < chunkCount; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int chunkIndex = index;
+                TInput input = await read(chunkIndex);
+                pending.Enqueue(Task.Run(() => transform(chunkIndex, input), cancellationToken));
+                if (pending.Count == workers)
+                    await write(await pending.Dequeue());
+            }
+
+            while (pending.TryDequeue(out Task<TOutput>? work))
+                await write(await work);
+        }
+        catch
+        {
+            // The caller can release its file key as soon as this method returns.
+            while (pending.TryDequeue(out Task<TOutput>? work))
+            {
+                try
+                {
+                    TOutput result = await work;
+                    discard?.Invoke(result);
+                }
+                catch { }
+            }
+            throw;
+        }
     }
 
     private static StoredChunk CreateStoredChunk(byte[] plaintextChunk, string virtualPath, string bindingId, int chunkIndex, int chunkCount, byte[] fileKey, bool compress)
@@ -263,16 +377,14 @@ internal static class VaultObjectStorageService
             return payload;
         }
 
-        if (chunk.CompressionAlgorithm != CompressionLzma2)
-        {
-            throw new InvalidDataException($"Unsupported object compression algorithm id: {chunk.CompressionAlgorithm}");
-        }
-
         try
         {
+            if (chunk.CompressionAlgorithm != CompressionLzma2)
+                throw new InvalidDataException($"Unsupported object compression algorithm id: {chunk.CompressionAlgorithm}");
             byte[] decompressed = FL2.Decompress(payload);
             if (decompressed.Length != chunk.UncompressedLength)
             {
+                CryptographicOperations.ZeroMemory(decompressed);
                 throw new InvalidDataException("Chunk length mismatch after decompression.");
             }
 
@@ -281,6 +393,10 @@ internal static class VaultObjectStorageService
         catch (FL2Exception ex)
         {
             throw new InvalidDataException("LZMA2 decompression failed.", ex);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(payload);
         }
     }
 
@@ -406,27 +522,6 @@ internal static class VaultObjectStorageService
         return contentLength == 0L
             ? 0
             : (int)((contentLength + ChunkPlaintextBytes - 1L) / ChunkPlaintextBytes);
-    }
-
-    private static async Task<int> ReadAtLeastAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
-    {
-        int totalRead = 0;
-        while (totalRead < buffer.Length)
-        {
-            int bytesRead = await stream.ReadAsync(buffer.AsMemory(totalRead, buffer.Length - totalRead), cancellationToken);
-            if (bytesRead == 0)
-            {
-                break;
-            }
-
-            totalRead += bytesRead;
-            if (totalRead == buffer.Length)
-            {
-                break;
-            }
-        }
-
-        return totalRead;
     }
 
     private static async Task<byte[]> ReadExactAsync(Stream stream, int length, CancellationToken cancellationToken)

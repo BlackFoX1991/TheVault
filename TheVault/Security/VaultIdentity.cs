@@ -1,7 +1,5 @@
 namespace TheVault.Security;
 
-// .NET 10 exposes ML-KEM through an experimental API. Keep its use inside the vault key implementation.
-#pragma warning disable SYSLIB5006
 internal sealed class VaultIdentity : IDisposable
 {
     private const string PublicKeyLabel = "THEVAULT ML-KEM-768 ML-DSA-65 PUBLIC KEY";
@@ -15,29 +13,22 @@ internal sealed class VaultIdentity : IDisposable
     private const string LegacyPostQuantumWrapAlgorithm = "ML-KEM-768-HKDF-SHA256-AES-256-GCM";
     internal const string PostQuantumWrapAlgorithm = "ML-KEM-768-HKDF-SHA256-AES-256-GCM-SIV";
 
-    private static MLKemAlgorithm KemAlgorithm => MLKemAlgorithm.MLKem768;
-    private static MLDsaAlgorithm SignatureAlgorithm => MLDsaAlgorithm.MLDsa65;
-
-    private readonly MLKem? _kem;
-    private readonly MLDsa? _signature;
+    private readonly PostQuantumKey? _postQuantumKey;
 
     internal VaultIdentity(RSA rsa)
     {
         Rsa = rsa;
     }
 
-    private VaultIdentity(MLKem kem, MLDsa signature, bool hasPrivateKey = false)
+    private VaultIdentity(PostQuantumKey key, bool hasPrivateKey = false)
     {
-        _kem = kem;
-        _signature = signature;
+        _postQuantumKey = key;
         HasPrivateKey = hasPrivateKey;
     }
 
     internal RSA? Rsa { get; }
     internal VaultCryptoProfile Profile => Rsa is null ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa;
     private bool HasPrivateKey { get; }
-
-    internal static bool IsPostQuantumSupported => MLKem.IsSupported && MLDsa.IsSupported;
 
     internal static VaultCryptoProfile ParseProfile(string value) => value.ToLowerInvariant() switch
     {
@@ -46,14 +37,6 @@ internal sealed class VaultIdentity : IDisposable
         _ => throw new ArgumentException("Expected --profile rsa or --profile post-quantum.")
     };
 
-    private static void EnsurePostQuantumSupport()
-    {
-        if (!IsPostQuantumSupported)
-        {
-            throw new PlatformNotSupportedException("The Post-Quantum profile requires operating-system support for ML-KEM and ML-DSA.");
-        }
-    }
-
     internal static VaultIdentity Generate(VaultCryptoProfile profile, int rsaBits = 3072)
     {
         if (profile == VaultCryptoProfile.Rsa)
@@ -61,8 +44,7 @@ internal sealed class VaultIdentity : IDisposable
             return new VaultIdentity(CryptoService.CreateRsa(rsaBits));
         }
 
-        EnsurePostQuantumSupport();
-        byte[] seeds = RandomNumberGenerator.GetBytes(KemAlgorithm.PrivateSeedSizeInBytes + SignatureAlgorithm.PrivateSeedSizeInBytes);
+        byte[] seeds = RandomNumberGenerator.GetBytes(PostQuantumKey.PrivateSeedSize);
         try
         {
             return ImportSeeds(seeds);
@@ -80,9 +62,8 @@ internal sealed class VaultIdentity : IDisposable
             return CryptoService.ExportPublicPem(Rsa);
         }
 
-        byte[] publicKeys = new byte[KemAlgorithm.EncapsulationKeySizeInBytes + SignatureAlgorithm.PublicKeySizeInBytes];
-        _kem!.ExportEncapsulationKey(publicKeys.AsSpan(0, KemAlgorithm.EncapsulationKeySizeInBytes));
-        _signature!.ExportMLDsaPublicKey(publicKeys.AsSpan(KemAlgorithm.EncapsulationKeySizeInBytes));
+        byte[] publicKeys = new byte[PostQuantumKey.PublicKeySize];
+        _postQuantumKey!.ExportPublicKeys(publicKeys);
         return CryptoService.NormalizePemForHash(PemEncoding.WriteString(PublicKeyLabel, publicKeys));
     }
 
@@ -94,24 +75,13 @@ internal sealed class VaultIdentity : IDisposable
             return new VaultIdentity(CryptoService.ImportPublicPem(text));
         }
 
-        EnsurePostQuantumSupport();
-        if (pem[fields.Location].Length != pem.Length
-            || fields.DecodedDataLength != KemAlgorithm.EncapsulationKeySizeInBytes + SignatureAlgorithm.PublicKeySizeInBytes)
+        if (pem[fields.Location].Length != pem.Length || fields.DecodedDataLength != PostQuantumKey.PublicKeySize)
         {
             throw new InvalidDataException("Invalid TheVault Post-Quantum public key bundle.");
         }
 
         byte[] publicKeys = Convert.FromBase64String(pem[fields.Base64Data].ToString());
-        MLKem kem = MLKem.ImportEncapsulationKey(KemAlgorithm, publicKeys.AsSpan(0, KemAlgorithm.EncapsulationKeySizeInBytes));
-        try
-        {
-            return new VaultIdentity(kem, MLDsa.ImportMLDsaPublicKey(SignatureAlgorithm, publicKeys.AsSpan(KemAlgorithm.EncapsulationKeySizeInBytes)));
-        }
-        catch
-        {
-            kem.Dispose();
-            throw;
-        }
+        return new VaultIdentity(PostQuantumKey.ImportPublicKeys(publicKeys));
     }
 
     internal static VaultIdentity Load(string path, string password, bool allowRawPem) =>
@@ -140,7 +110,6 @@ internal sealed class VaultIdentity : IDisposable
             throw new InvalidDataException("Unsupported key container format or algorithm.");
         }
 
-        EnsurePostQuantumSupport();
         byte[] passwordKey = CryptoService.DeriveKey(password, container.Kdf);
         try
         {
@@ -180,12 +149,11 @@ internal sealed class VaultIdentity : IDisposable
             PublicPem = ExportPublicKey(),
             Kdf = CryptoService.NewKdf()
         };
-        byte[] seeds = new byte[KemAlgorithm.PrivateSeedSizeInBytes + SignatureAlgorithm.PrivateSeedSizeInBytes];
+        byte[] seeds = new byte[PostQuantumKey.PrivateSeedSize];
         byte[] passwordKey = CryptoService.DeriveKey(password, container.Kdf);
         try
         {
-            _kem!.ExportPrivateSeed(seeds.AsSpan(0, KemAlgorithm.PrivateSeedSizeInBytes));
-            _signature!.ExportMLDsaPrivateSeed(seeds.AsSpan(KemAlgorithm.PrivateSeedSizeInBytes));
+            _postQuantumKey!.ExportPrivateSeeds(seeds);
             container.PrivateKey = CryptoService.EncryptPacket(passwordKey, seeds, Encoding.UTF8.GetBytes(KeyContainerAad));
         }
         finally
@@ -201,21 +169,12 @@ internal sealed class VaultIdentity : IDisposable
 
     private static VaultIdentity ImportSeeds(byte[] seeds)
     {
-        if (seeds.Length != KemAlgorithm.PrivateSeedSizeInBytes + SignatureAlgorithm.PrivateSeedSizeInBytes)
+        if (seeds.Length != PostQuantumKey.PrivateSeedSize)
         {
             throw new InvalidDataException("Invalid TheVault Post-Quantum private key bundle.");
         }
 
-        MLKem kem = MLKem.ImportPrivateSeed(KemAlgorithm, seeds.AsSpan(0, KemAlgorithm.PrivateSeedSizeInBytes));
-        try
-        {
-            return new VaultIdentity(kem, MLDsa.ImportMLDsaPrivateSeed(SignatureAlgorithm, seeds.AsSpan(KemAlgorithm.PrivateSeedSizeInBytes)), hasPrivateKey: true);
-        }
-        catch
-        {
-            kem.Dispose();
-            throw;
-        }
+        return new VaultIdentity(PostQuantumKey.ImportPrivateSeeds(seeds), hasPrivateKey: true);
     }
 
     internal KeySlot WrapFileKey(byte[] key, List<string> rights)
@@ -226,7 +185,7 @@ internal sealed class VaultIdentity : IDisposable
             return new KeySlot { WrappedKeyBase64 = Convert.ToBase64String(wrappedKey), Rights = rights };
         }
 
-        _kem!.Encapsulate(out byte[] encapsulation, out byte[] secret);
+        _postQuantumKey!.Encapsulate(out byte[] encapsulation, out byte[] secret);
         byte[] wrappingKey = DeriveWrappingKey(secret, WrapContext);
         try
         {
@@ -247,13 +206,13 @@ internal sealed class VaultIdentity : IDisposable
             return CryptoService.UnwrapKeyWithPrivateKey(slot.WrappedKeyBase64, Rsa);
         }
 
-        if (_kem is null || slot.Algorithm is not (PostQuantumWrapAlgorithm or LegacyPostQuantumWrapAlgorithm))
+        if (_postQuantumKey is null || slot.Algorithm is not (PostQuantumWrapAlgorithm or LegacyPostQuantumWrapAlgorithm))
         {
             throw new InvalidDataException("The file key slot does not match the vault's cryptographic profile.");
         }
 
         byte[] envelope = Convert.FromBase64String(slot.WrappedKeyBase64);
-        int kemSize = KemAlgorithm.CiphertextSizeInBytes;
+        int kemSize = PostQuantumKey.EncapsulationSize;
         if (envelope.Length != kemSize + NonceSize + TagSize + FileKeySize)
         {
             throw new InvalidDataException("Invalid Post-Quantum file key envelope length.");
@@ -261,7 +220,7 @@ internal sealed class VaultIdentity : IDisposable
 
         byte[] encapsulation = envelope[..kemSize];
         bool legacy = slot.Algorithm == LegacyPostQuantumWrapAlgorithm;
-        byte[] wrappingKey = DeriveWrappingKey(_kem.Decapsulate(encapsulation), legacy ? LegacyWrapContext : WrapContext);
+        byte[] wrappingKey = DeriveWrappingKey(_postQuantumKey.Decapsulate(encapsulation), legacy ? LegacyWrapContext : WrapContext);
         try
         {
             byte[] nonce = envelope[kemSize..(kemSize + NonceSize)];
@@ -291,7 +250,7 @@ internal sealed class VaultIdentity : IDisposable
 
     internal string Sign(string message) => Rsa is not null
         ? CryptoService.SignOperation(Rsa, message)
-        : Convert.ToBase64String(_signature!.SignData(Encoding.UTF8.GetBytes(message)));
+        : Convert.ToBase64String(_postQuantumKey!.Sign(Encoding.UTF8.GetBytes(message)));
 
     internal bool Verify(string message, string signatureBase64)
     {
@@ -300,16 +259,15 @@ internal sealed class VaultIdentity : IDisposable
             return CryptoService.VerifyOperation(Rsa, message, signatureBase64);
         }
 
-        Span<byte> signature = stackalloc byte[SignatureAlgorithm.SignatureSizeInBytes];
+        Span<byte> signature = stackalloc byte[PostQuantumKey.SignatureSize];
         return Convert.TryFromBase64String(signatureBase64, signature, out int length)
             && length == signature.Length
-            && _signature!.VerifyData(Encoding.UTF8.GetBytes(message).AsSpan(), signature);
+            && _postQuantumKey!.Verify(Encoding.UTF8.GetBytes(message), signature);
     }
 
     public void Dispose()
     {
         Rsa?.Dispose();
-        _kem?.Dispose();
-        _signature?.Dispose();
+        _postQuantumKey?.Dispose();
     }
 }

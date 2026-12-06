@@ -17,7 +17,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly Dictionary<string, VaultDirectoryView> _directories = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ImageSource> _customIcons = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _history = new();
-    private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(10) };
+    private readonly DispatcherTimer _idleTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _fileTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly ExternalDocuments _externalDocuments;
     private VaultSessionContext? _session;
@@ -33,7 +33,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private string _operationStatus = "";
     private string? _searchTerm;
     private VaultDirectoryStats? _directoryStats;
-    private bool _locked;
     private bool _restoringTree;
     private bool _changingView;
     private bool _dialogOpen;
@@ -41,7 +40,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private bool _allowCancel;
     private double? _progress;
     private FileOperationTiming? _fileTiming;
-    private DateTime _lastInteraction = DateTime.UtcNow;
     private IntegrityState _integrity;
     private LayoutMode _layout;
 
@@ -74,6 +72,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }, persist: false);
         PreviewMouseMove += RecordInput;
         PreviewKeyDown += RecordInput;
+        PreviewMouseDown += RecordInput;
+        PreviewMouseWheel += RecordInput;
+        PreviewTextInput += RecordInput;
+        SourceInitialized += (_, _) => StartSessionMonitoring();
+        Activated += (_, _) => CheckIdle();
         _idleTimer.Tick += (_, _) => CheckIdle();
         _idleTimer.Start();
         _fileTimer.Tick += (_, _) => Changed(nameof(FileTimingText));
@@ -86,15 +89,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public ObservableCollection<ExplorerFolder> Folders { get; } = new();
     public ObservableCollection<ExplorerBreadcrumb> Breadcrumbs { get; } = new();
     public ObservableCollection<ExplorerInfo> InfoRows { get; } = new();
-    public bool HasSession => _session is not null && !_locked;
-    public bool IsLocked => _locked;
-    public bool ShowWelcome => _session is null;
+    public bool HasSession => _session is not null && !IsLocked;
+    public bool IsLocked => _lockedVault is not null;
+    public bool ShowWelcome => _session is null && !IsLocked;
     public bool ShowEmptyFolder => HasSession && _directory is not null && EntriesView.IsEmpty;
     public string EmptyFolderText => _searchTerm is not null || FilterText.Length != 0 ? T("NoMatchingItems") : T("EmptyFolder");
     public string WindowTitle => $"TheVault {VaultVersion.Display} · {TitleDetail}";
     public string TitleDetail => HasSession ? $"{_session!.Overview.Name ?? Path.GetFileName(_session.Overview.VaultPath)}  /  {_currentPath.TrimStart('/')}" : VaultStatus;
     public string ListingTitle => _searchTerm is not null ? T("SearchResults", _searchTerm) : FolderDisplayName(_currentPath);
-    public string VaultStatus => _locked ? T("VaultLocked") : _session is null ? T("NoVault") : T("VaultOpened", _session.Overview.Version);
+    public string VaultStatus => IsLocked ? T("VaultLocked") : _session is null ? T("NoVault") : T("VaultOpened", _session.Overview.Version);
     public ImageSource StatusIcon => IconResource(!HasSession ? "Lock" : _integrity switch
     {
         IntegrityState.Verified => "Shield",
@@ -165,9 +168,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private bool Ready => !_closed && _running is null && !_locked && !_dialogOpen;
+    private bool Ready => !_closed && _running is null && !IsLocked && !_dialogOpen && _deadline?.IsExpired != true;
     private bool Browsing => Ready && HasSession && _directory is not null;
-    private IVaultClient Client => _session?.Client ?? throw new InvalidOperationException(T("NoVaultError"));
+    private IVaultClient Client => _deadline?.IsExpired != true && _session is { } session
+        ? session.Client
+        : throw new OperationCanceledException(T("VaultLocked"));
 
     private void Changed([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
@@ -188,10 +193,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
 
     internal async Task RunAsync(string status, Func<VaultExecutionOptions, Task> work, bool allowCancel = true,
-        Action? onError = null, FileOperationKind fileOperation = FileOperationKind.None)
+        Action? onError = null, FileOperationKind fileOperation = FileOperationKind.None, bool allowLocked = false)
     {
-        if (_running is not null || _closed)
+        if (_running is not null || _closed || (CheckIdle() && !allowLocked))
             return;
+
+        long epoch = _sessionEpoch;
 
         using CancellationTokenSource cancellation = new();
         _running = cancellation;
@@ -208,9 +215,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var options = new VaultExecutionOptions
         {
             CancellationToken = cancellation.Token,
+            MaxDegreeOfParallelism = UiStateStore.Instance.FileWorkerCount,
             Progress = new Progress<VaultOperationProgress>(progress =>
             {
-                if (!ReferenceEquals(_running, cancellation)) return;
+                if (!ReferenceEquals(_running, cancellation) || epoch != _sessionEpoch) return;
                 if (!timed)
                     UpdateProgress(progress.Status == "Saving index" ? T("SavingVaultIndex") : status, progress.Percentage);
                 else if (_fileTiming is { Result: null } timing)
@@ -224,16 +232,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         try
         {
             await work(options);
+            CheckIdle();
+            if (epoch != _sessionEpoch) return;
             if (timed) FinishFileTiming(FileOperationResult.Completed);
             UpdateProgress("", null);
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested || epoch != _sessionEpoch)
         {
+            if (epoch != _sessionEpoch) return;
             if (timed) FinishFileTiming(FileOperationResult.Canceled);
             UpdateProgress(timed && _fileTiming?.Result == FileOperationResult.Canceled ? "" : T("OperationCanceled"), null);
         }
         catch (Exception ex)
         {
+            if (epoch != _sessionEpoch) return;
             if (timed) FinishFileTiming(FileOperationResult.Failed);
             onError?.Invoke();
             UpdateProgress(timed && _fileTiming?.Result == FileOperationResult.Failed ? "" : T("OperationFailed"), null);
@@ -242,7 +254,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         finally
         {
             _running = null;
-            _lastInteraction = DateTime.UtcNow;
             NotifyState();
             _externalDocuments.Resume();
         }
@@ -273,17 +284,39 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Changed(nameof(FilePercentText));
     }
 
-    internal bool ShowDialog(ExplorerDialog dialog)
+    internal bool ShowDialog(ExplorerDialog dialog, bool allowLocked = false)
     {
+        if (CheckIdle() && !allowLocked)
+            return false;
+
+        bool wasDialogOpen = _dialogOpen;
         _dialogOpen = true;
-        try { return dialog.ShowDialog() == true; }
-        finally { FinishDialog(); }
+        long epoch = _sessionEpoch;
+        _sessionDialogs.Add(dialog);
+        dialog.PreviewMouseMove += RecordInput;
+        dialog.PreviewMouseDown += RecordInput;
+        dialog.PreviewMouseWheel += RecordInput;
+        dialog.PreviewKeyDown += RecordInput;
+        dialog.PreviewTextInput += RecordInput;
+        dialog.CanSubmit = () => epoch == _sessionEpoch && (!CheckIdle() || allowLocked);
+        try { return dialog.ShowDialog() == true && epoch == _sessionEpoch && (!CheckIdle() || allowLocked); }
+        finally
+        {
+            _sessionDialogs.Remove(dialog);
+            dialog.CanSubmit = null;
+            dialog.PreviewMouseMove -= RecordInput;
+            dialog.PreviewMouseDown -= RecordInput;
+            dialog.PreviewMouseWheel -= RecordInput;
+            dialog.PreviewKeyDown -= RecordInput;
+            dialog.PreviewTextInput -= RecordInput;
+            _dialogOpen = wasDialogOpen;
+            if (!wasDialogOpen) FinishDialog();
+        }
     }
 
     private void FinishDialog()
     {
         _dialogOpen = false;
-        _lastInteraction = DateTime.UtcNow;
         CommandManager.InvalidateRequerySuggested();
         _externalDocuments.Resume();
     }
@@ -301,6 +334,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private async Task OpenSessionAsync(VaultSessionContext session, VaultExecutionOptions options)
     {
         CancellationToken token = options.CancellationToken;
+        long epoch = _sessionEpoch;
+        long authenticatedAt = TimeProvider.System.GetTimestamp();
+        VaultSessionPolicyStatus policy = await Task.Run(() => _toolkit.GetSessionPolicyAsync(session.Connection, token), token);
+        var deadline = new SessionDeadline(policy.Policy, TimeProvider.System, authenticatedAt);
         var (start, root, directory, rootDirectory) = await Task.Run(async () =>
         {
             string preferred = await session.Client.GetPreferredStartDirectoryAsync(token);
@@ -320,10 +357,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             return (preferred, preferred, initial, initial);
         }, token);
 
+        token.ThrowIfCancellationRequested();
+        if (epoch != _sessionEpoch)
+            return;
+
         CancelSizes();
         ClearFileTiming();
         _session = session;
-        _locked = false;
+        _lockedVault = null;
+        _sessionPolicy = policy;
+        _deadline = deadline;
+        if (CheckIdle())
+            return;
         _clipboard = null;
         _integrity = IntegrityState.Unchecked;
         _directories.Clear();
@@ -336,7 +381,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ResetTree();
         DisplayDirectory(directory);
         await SyncTreeAsync(start, token);
-        if (UiStateStore.Instance.VerifyOnOpen)
+        if (epoch == _sessionEpoch && !CheckIdle() && UiStateStore.Instance.VerifyOnOpen)
             await VerifyCoreAsync(token, showReport: false);
     }
 
@@ -640,14 +685,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             UpdateSelection();
     }
 
-    private void RecordInput(object sender, InputEventArgs e) => _lastInteraction = DateTime.UtcNow;
-    private void CheckIdle()
-    {
-        int minutes = UiStateStore.Instance.AutoLockMinutes;
-        if (minutes > 0 && Browsing && DateTime.UtcNow - _lastInteraction >= TimeSpan.FromMinutes(minutes))
-            Lock();
-    }
-
     private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
     private void ToggleMaximized(object sender, RoutedEventArgs e)
     {
@@ -696,6 +733,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        StopSessionMonitoring();
         _idleTimer.Stop();
         _fileTimer.Stop();
         CancelSizes();

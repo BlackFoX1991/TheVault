@@ -42,7 +42,12 @@ internal sealed class ExternalDocuments : IDisposable
             await Task.Run(() => origin.Client.ExportManyAsync([new VaultExportRequest(entry.Path, path)], options), options.CancellationToken);
             onDecrypted();
             byte[] baseline = await Task.Run(() => ReadHash(path), options.CancellationToken);
-            document = new OpenDocument(origin, entry, path, baseline);
+            if (!_window.IsCurrentSession(origin.Overview.VaultId, origin.SessionInfo.ActorId))
+            {
+                DeleteCopy(path);
+                return;
+            }
+            document = new OpenDocument(origin.Overview.VaultId, origin.SessionInfo.ActorId, entry, path, baseline);
             StartWatching(document);
             _documents.Add(document);
             if (usePicker)
@@ -143,10 +148,10 @@ internal sealed class ExternalDocuments : IDisposable
                     continue;
 
                 Remove(document, wipe: false);
-                bool canReimport = _window.IsCurrentSession(document.Origin) && document.Entry.Source.CanWrite;
+                bool canReimport = _window.IsCurrentSession(document.VaultId, document.ActorId) && document.Entry.Source.CanWrite;
                 if (canReimport && ExplorerDialog.Message(_window, T("ExternalFileChanged"),
                     T("ExternalReimportConfirm", document.Entry.Source.Name), T("Apply"), warning: true) &&
-                    await _window.ReimportExternalAsync(document.Origin, document.Entry, document.Path))
+                    await _window.ReimportExternalAsync(document.VaultId, document.ActorId, document.Entry, document.Path))
                 {
                     DeleteCopy(document.Path);
                 }
@@ -221,7 +226,7 @@ internal sealed class ExternalDocuments : IDisposable
             Remove(document, wipe: true);
     }
 
-    private sealed record OpenDocument(VaultSessionContext Origin, ExplorerEntry Entry, string Path, byte[] Baseline)
+    private sealed record OpenDocument(string VaultId, string ActorId, ExplorerEntry Entry, string Path, byte[] Baseline)
     {
         public FileSystemWatcher? Watcher { get; set; }
         public DateTime? CheckAfter { get; set; }

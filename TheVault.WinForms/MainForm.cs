@@ -270,7 +270,7 @@ public partial class MainForm : Form, IMessageFilter
                 this,
                 "Verify Integrity",
                 "Checking the journal, vault state, and file contents...",
-                options => Session.Client.VerifyAsync(options.CancellationToken));
+                options => Session.Client.VerifyAsync(options.CancellationToken, options.MaxDegreeOfParallelism));
             MessageBox.Show(this, string.Join(Environment.NewLine, messages), "Integrity Verified", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
@@ -1669,7 +1669,8 @@ public partial class MainForm : Form, IMessageFilter
             return;
         }
 
-        if (!TryRunOperationAsync("Loading File", "Reading the file content from the vault...", () => Session.Client.ReadFileBytesAsync(entry.Path), out byte[] fileBytes))
+        if (!TryRunOperationAsync("Loading File", "Reading the file content from the vault...",
+            options => Session.Client.ReadFileBytesAsync(entry.Path, options.CancellationToken, options.MaxDegreeOfParallelism), out byte[] fileBytes))
         {
             return;
         }
@@ -2622,18 +2623,18 @@ public partial class MainForm : Form, IMessageFilter
 
     private async Task BulkCopyMoveAsync(PathOperationMode mode, IReadOnlyList<VaultEntryView> entries, string targetDirectory, VaultExecutionOptions options)
     {
+        if (mode == PathOperationMode.Copy)
+        {
+            await Session.Client.CopyManyAsync(entries.Select(entry =>
+                new VaultCopyRequest(entry.Path, VaultPathUtility.Combine(targetDirectory, entry.Name))).ToArray(), options);
+            return;
+        }
+
         foreach (VaultEntryView entry in entries)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
             string target = VaultPathUtility.Combine(targetDirectory, entry.Name);
-            if (mode == PathOperationMode.Copy)
-            {
-                await Session.Client.CopyAsync(entry.Path, target, options);
-            }
-            else
-            {
-                await Session.Client.MoveAsync(entry.Path, target, options);
-            }
+            await Session.Client.MoveAsync(entry.Path, target, options);
         }
     }
 
@@ -2898,7 +2899,7 @@ public partial class MainForm : Form, IMessageFilter
         try
         {
             ProgressDialog.Execute(this, "Verify Integrity", "Checking the journal, vault state, and file contents...",
-                options => Session.Client.VerifyAsync(options.CancellationToken));
+                options => Session.Client.VerifyAsync(options.CancellationToken, options.MaxDegreeOfParallelism));
         }
         catch (Exception ex)
         {

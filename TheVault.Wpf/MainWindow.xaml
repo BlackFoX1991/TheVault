@@ -91,71 +91,106 @@
             </r:Ribbon.QuickAccessToolBar>
             <r:RibbonTab Header="{local:Tr File}" KeyTip="{local:Tr FileKeyTip}">
                 <r:RibbonGroup Header="{local:Tr Vaults}">
-                    <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" LargeImageSource="{StaticResource FolderAddIcon}" SmallImageSource="{StaticResource FolderAddIcon}"/>
-                    <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" LargeImageSource="{StaticResource FolderOpenIcon}" SmallImageSource="{StaticResource FolderOpenIcon}"/>
-                    <r:RibbonButton Label="{local:Tr RecentVaultsAction}" Command="{Binding Commands[Recent]}" LargeImageSource="{StaticResource ListIcon}" SmallImageSource="{StaticResource ListIcon}"/>
+                    <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" LargeImageSource="{StaticResource FolderAddIcon}" SmallImageSource="{StaticResource FolderAddIcon}"
+                                    ToolTip="{local:Tr NewVaultShortcut}"/>
+                    <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" LargeImageSource="{StaticResource FolderOpenIcon}" SmallImageSource="{StaticResource FolderOpenIcon}"
+                                    ToolTip="{local:Tr OpenVaultShortcut}"/>
+                    <r:RibbonButton Label="{local:Tr RecentVaultsAction}" Command="{Binding Commands[Recent]}" LargeImageSource="{StaticResource ListIcon}" SmallImageSource="{StaticResource ListIcon}"
+                                    ToolTip="{local:Tr TooltipRecent}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Application}">
-                    <r:RibbonButton Label="{local:Tr SettingsAction}" Command="{Binding Commands[AppSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"/>
-                    <r:RibbonButton Label="{local:Tr OpenClassic}" Command="{Binding Commands[Classic]}" LargeImageSource="{StaticResource ExternalIcon}" SmallImageSource="{StaticResource ExternalIcon}"/>
+                    <r:RibbonButton Label="{local:Tr SettingsAction}" Command="{Binding Commands[AppSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"
+                                    ToolTip="{local:Tr TooltipAppSettings}"/>
+                    <r:RibbonButton Label="{local:Tr OpenClassic}" Command="{Binding Commands[Classic]}" LargeImageSource="{StaticResource ExternalIcon}" SmallImageSource="{StaticResource ExternalIcon}"
+                                    ToolTip="{local:Tr TooltipClassic}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr Home}">
                 <r:RibbonGroup Header="{local:Tr New}">
-                    <r:RibbonButton Label="{local:Tr Folder}" Command="{Binding Commands[NewFolder]}" LargeImageSource="{StaticResource FolderAddIcon}" SmallImageSource="{StaticResource FolderAddIcon}"/>
-                    <r:RibbonButton Label="{local:Tr TextFile}" Command="{Binding Commands[NewText]}" LargeImageSource="{StaticResource FileAddIcon}" SmallImageSource="{StaticResource FileAddIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Folder}" Command="{Binding Commands[NewFolder]}" LargeImageSource="{StaticResource FolderAddIcon}" SmallImageSource="{StaticResource FolderAddIcon}"
+                                    ToolTip="{local:Tr TooltipNewFolder}"/>
+                    <r:RibbonButton Label="{local:Tr TextFile}" Command="{Binding Commands[NewText]}" LargeImageSource="{StaticResource FileAddIcon}" SmallImageSource="{StaticResource FileAddIcon}"
+                                    ToolTip="{local:Tr TooltipNewText}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Clipboard}">
-                    <r:RibbonButton Label="{local:Tr Cut}" Command="{Binding Commands[Cut]}" LargeImageSource="{StaticResource CutIcon}" SmallImageSource="{StaticResource CutIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Copy}" Command="{Binding Commands[Copy]}" LargeImageSource="{StaticResource CopyIcon}" SmallImageSource="{StaticResource CopyIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Paste}" Command="{Binding Commands[Paste]}" LargeImageSource="{StaticResource PasteIcon}" SmallImageSource="{StaticResource PasteIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Cut}" Command="{Binding Commands[Cut]}" LargeImageSource="{StaticResource CutIcon}" SmallImageSource="{StaticResource CutIcon}"
+                                    ToolTip="{local:Tr TooltipCut}"/>
+                    <r:RibbonButton Label="{local:Tr Copy}" Command="{Binding Commands[Copy]}" LargeImageSource="{StaticResource CopyIcon}" SmallImageSource="{StaticResource CopyIcon}"
+                                    ToolTip="{local:Tr TooltipCopy}"/>
+                    <r:RibbonButton Label="{local:Tr Paste}" Command="{Binding Commands[Paste]}" LargeImageSource="{StaticResource PasteIcon}" SmallImageSource="{StaticResource PasteIcon}"
+                                    ToolTip="{local:Tr TooltipPaste}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Organize}">
-                    <r:RibbonButton Label="{local:Tr Rename}" Command="{Binding Commands[Rename]}" LargeImageSource="{StaticResource EditIcon}" SmallImageSource="{StaticResource EditIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Move}" Command="{Binding Commands[MoveTo]}" LargeImageSource="{StaticResource MoveIcon}" SmallImageSource="{StaticResource MoveIcon}"/>
-                    <r:RibbonButton Label="{local:Tr CopyTo}" Command="{Binding Commands[CopyTo]}" LargeImageSource="{StaticResource CopyIcon}" SmallImageSource="{StaticResource CopyIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Delete}" Command="{Binding Commands[Delete]}" LargeImageSource="{StaticResource DeleteIcon}" SmallImageSource="{StaticResource DeleteIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Properties}" Command="{Binding Commands[Properties]}" LargeImageSource="{StaticResource InfoIcon}" SmallImageSource="{StaticResource InfoIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Rename}" Command="{Binding Commands[Rename]}" LargeImageSource="{StaticResource EditIcon}" SmallImageSource="{StaticResource EditIcon}"
+                                    ToolTip="{local:Tr TooltipRename}"/>
+                    <r:RibbonButton Label="{local:Tr Move}" Command="{Binding Commands[MoveTo]}" LargeImageSource="{StaticResource MoveIcon}" SmallImageSource="{StaticResource MoveIcon}"
+                                    ToolTip="{local:Tr TooltipMoveTo}"/>
+                    <r:RibbonButton Label="{local:Tr CopyTo}" Command="{Binding Commands[CopyTo]}" LargeImageSource="{StaticResource CopyIcon}" SmallImageSource="{StaticResource CopyIcon}"
+                                    ToolTip="{local:Tr TooltipCopyTo}"/>
+                    <r:RibbonButton Label="{local:Tr Delete}" Command="{Binding Commands[Delete]}" LargeImageSource="{StaticResource DeleteIcon}" SmallImageSource="{StaticResource DeleteIcon}"
+                                    ToolTip="{local:Tr TooltipDelete}"/>
+                    <r:RibbonButton Label="{local:Tr Properties}" Command="{Binding Commands[Properties]}" LargeImageSource="{StaticResource InfoIcon}" SmallImageSource="{StaticResource InfoIcon}"
+                                    ToolTip="{local:Tr TooltipProperties}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Files}">
-                    <r:RibbonButton Label="{local:Tr Import}" Command="{Binding Commands[ImportFiles]}" LargeImageSource="{StaticResource ImportIcon}" SmallImageSource="{StaticResource ImportIcon}"/>
-                    <r:RibbonButton Label="{local:Tr ImportFolderRibbon}" Command="{Binding Commands[ImportFolder]}" LargeImageSource="{StaticResource FolderImportIcon}" SmallImageSource="{StaticResource FolderImportIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Export}" Command="{Binding Commands[Export]}" LargeImageSource="{StaticResource ExportIcon}" SmallImageSource="{StaticResource ExportIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Import}" Command="{Binding Commands[ImportFiles]}" LargeImageSource="{StaticResource ImportIcon}" SmallImageSource="{StaticResource ImportIcon}"
+                                    ToolTip="{local:Tr TooltipImportFiles}"/>
+                    <r:RibbonButton Label="{local:Tr ImportFolderRibbon}" Command="{Binding Commands[ImportFolder]}" LargeImageSource="{StaticResource FolderImportIcon}" SmallImageSource="{StaticResource FolderImportIcon}"
+                                    ToolTip="{local:Tr TooltipImportFolder}"/>
+                    <r:RibbonButton Label="{local:Tr Export}" Command="{Binding Commands[Export]}" LargeImageSource="{StaticResource ExportIcon}" SmallImageSource="{StaticResource ExportIcon}"
+                                    ToolTip="{local:Tr TooltipExport}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr Vault}">
                 <r:RibbonGroup Header="{local:Tr Security}">
-                    <r:RibbonButton Label="{local:Tr VerifyIntegrity}" Command="{Binding Commands[Verify]}" LargeImageSource="{StaticResource ShieldIcon}" SmallImageSource="{StaticResource ShieldIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Lock}" Command="{Binding Commands[Lock]}" LargeImageSource="{StaticResource LockIcon}" SmallImageSource="{StaticResource LockIcon}"/>
-                    <r:RibbonButton Label="{local:Tr VaultSettings}" Command="{Binding Commands[VaultSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"/>
+                    <r:RibbonButton Label="{local:Tr VerifyIntegrity}" Command="{Binding Commands[Verify]}" LargeImageSource="{StaticResource ShieldIcon}" SmallImageSource="{StaticResource ShieldIcon}"
+                                    ToolTip="{local:Tr TooltipVerify}"/>
+                    <r:RibbonButton Label="{local:Tr Lock}" Command="{Binding Commands[Lock]}" LargeImageSource="{StaticResource LockIcon}" SmallImageSource="{StaticResource LockIcon}"
+                                    ToolTip="{local:Tr TooltipLock}"/>
+                    <r:RibbonButton Label="{local:Tr VaultSettings}" Command="{Binding Commands[VaultSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"
+                                    ToolTip="{local:Tr TooltipVaultSettings}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Sharing}">
-                    <r:RibbonButton Label="{local:Tr Permissions}" Command="{Binding Commands[Permissions]}" LargeImageSource="{StaticResource KeyIcon}" SmallImageSource="{StaticResource KeyIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Users}" Command="{Binding Commands[Users]}" LargeImageSource="{StaticResource UsersIcon}" SmallImageSource="{StaticResource UsersIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Permissions}" Command="{Binding Commands[Permissions]}" LargeImageSource="{StaticResource KeyIcon}" SmallImageSource="{StaticResource KeyIcon}"
+                                    ToolTip="{local:Tr TooltipPermissions}"/>
+                    <r:RibbonButton Label="{local:Tr Users}" Command="{Binding Commands[Users]}" LargeImageSource="{StaticResource UsersIcon}" SmallImageSource="{StaticResource UsersIcon}"
+                                    ToolTip="{local:Tr TooltipUsers}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Keys}">
-                    <r:RibbonButton Label="{local:Tr Generate}" Command="{Binding Commands[GenerateKey]}" LargeImageSource="{StaticResource KeyIcon}" SmallImageSource="{StaticResource KeyIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Protect}" Command="{Binding Commands[ProtectKey]}" LargeImageSource="{StaticResource LockIcon}" SmallImageSource="{StaticResource LockIcon}"/>
-                    <r:RibbonButton Label="{local:Tr ExportPublicRibbon}" Command="{Binding Commands[PublicKey]}" LargeImageSource="{StaticResource ExportIcon}" SmallImageSource="{StaticResource ExportIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Generate}" Command="{Binding Commands[GenerateKey]}" LargeImageSource="{StaticResource KeyIcon}" SmallImageSource="{StaticResource KeyIcon}"
+                                    ToolTip="{local:Tr TooltipGenerateKey}"/>
+                    <r:RibbonButton Label="{local:Tr Protect}" Command="{Binding Commands[ProtectKey]}" LargeImageSource="{StaticResource LockIcon}" SmallImageSource="{StaticResource LockIcon}"
+                                    ToolTip="{local:Tr TooltipProtectKey}"/>
+                    <r:RibbonButton Label="{local:Tr ExportPublicRibbon}" Command="{Binding Commands[PublicKey]}" LargeImageSource="{StaticResource ExportIcon}" SmallImageSource="{StaticResource ExportIcon}"
+                                    ToolTip="{local:Tr TooltipPublicKey}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr View}">
                 <r:RibbonGroup Header="{local:Tr Layout}">
-                    <r:RibbonToggleButton Label="{local:Tr Details}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" LargeImageSource="{StaticResource DetailsIcon}" SmallImageSource="{StaticResource DetailsIcon}"/>
-                    <r:RibbonToggleButton Label="{local:Tr List}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" LargeImageSource="{StaticResource ListIcon}" SmallImageSource="{StaticResource ListIcon}"/>
-                    <r:RibbonToggleButton Label="{local:Tr Tiles}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" LargeImageSource="{StaticResource TilesIcon}" SmallImageSource="{StaticResource TilesIcon}"/>
+                    <r:RibbonToggleButton Label="{local:Tr Details}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" LargeImageSource="{StaticResource DetailsIcon}" SmallImageSource="{StaticResource DetailsIcon}"
+                                    ToolTip="{local:Tr TooltipDetails}"/>
+                    <r:RibbonToggleButton Label="{local:Tr List}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" LargeImageSource="{StaticResource ListIcon}" SmallImageSource="{StaticResource ListIcon}"
+                                    ToolTip="{local:Tr TooltipList}"/>
+                    <r:RibbonToggleButton Label="{local:Tr Tiles}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" LargeImageSource="{StaticResource TilesIcon}" SmallImageSource="{StaticResource TilesIcon}"
+                                    ToolTip="{local:Tr TooltipTiles}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Navigation}">
-                    <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" LargeImageSource="{StaticResource RefreshIcon}" SmallImageSource="{StaticResource RefreshIcon}"/>
-                    <r:RibbonButton Label="{local:Tr ClearFilter}" Command="{Binding Commands[ClearFilter]}" LargeImageSource="{StaticResource FilterIcon}" SmallImageSource="{StaticResource FilterIcon}"/>
-                    <r:RibbonButton Label="{local:Tr Search}" Command="{Binding Commands[Search]}" LargeImageSource="{StaticResource SearchIcon}" SmallImageSource="{StaticResource SearchIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" LargeImageSource="{StaticResource RefreshIcon}" SmallImageSource="{StaticResource RefreshIcon}"
+                                    ToolTip="{local:Tr RefreshShortcut}"/>
+                    <r:RibbonButton Label="{local:Tr ClearFilter}" Command="{Binding Commands[ClearFilter]}" LargeImageSource="{StaticResource FilterIcon}" SmallImageSource="{StaticResource FilterIcon}"
+                                    ToolTip="{local:Tr TooltipClearFilter}"/>
+                    <r:RibbonButton Label="{local:Tr Search}" Command="{Binding Commands[Search]}" LargeImageSource="{StaticResource SearchIcon}" SmallImageSource="{StaticResource SearchIcon}"
+                                    ToolTip="{local:Tr TooltipSearch}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr FileTabOpen}">
                 <r:RibbonGroup Header="{local:Tr Edit}">
-                    <r:RibbonButton Label="{local:Tr Open}" Command="{Binding Commands[OpenItem]}" LargeImageSource="{StaticResource FolderOpenIcon}" SmallImageSource="{StaticResource FolderOpenIcon}"/>
-                    <r:RibbonButton Label="{local:Tr OpenWith}" Command="{Binding Commands[OpenWith]}" LargeImageSource="{StaticResource ExternalIcon}" SmallImageSource="{StaticResource ExternalIcon}"/>
-                    <r:RibbonButton Label="{local:Tr EditText}" Command="{Binding Commands[EditText]}" LargeImageSource="{StaticResource EditIcon}" SmallImageSource="{StaticResource EditIcon}"/>
+                    <r:RibbonButton Label="{local:Tr Open}" Command="{Binding Commands[OpenItem]}" LargeImageSource="{StaticResource FolderOpenIcon}" SmallImageSource="{StaticResource FolderOpenIcon}"
+                                    ToolTip="{local:Tr TooltipOpenItem}"/>
+                    <r:RibbonButton Label="{local:Tr OpenWith}" Command="{Binding Commands[OpenWith]}" LargeImageSource="{StaticResource ExternalIcon}" SmallImageSource="{StaticResource ExternalIcon}"
+                                    ToolTip="{local:Tr TooltipOpenWith}"/>
+                    <r:RibbonButton Label="{local:Tr EditText}" Command="{Binding Commands[EditText]}" LargeImageSource="{StaticResource EditIcon}" SmallImageSource="{StaticResource EditIcon}"
+                                    ToolTip="{local:Tr TooltipEditText}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
         </r:Ribbon>
@@ -164,9 +199,9 @@
                 <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="282"/>
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center">
-                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Back]}" ToolTip="{local:Tr Back}" AutomationProperties.Name="{local:Tr Back}"><Image Source="{StaticResource BackIcon}" Width="18" Height="18"/></Button>
-                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Forward]}" ToolTip="{local:Tr Forward}" AutomationProperties.Name="{local:Tr Forward}"><Image Source="{StaticResource ForwardIcon}" Width="18" Height="18"/></Button>
-                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Up]}" ToolTip="{local:Tr ParentFolder}" AutomationProperties.Name="{local:Tr ParentFolder}"><Image Source="{StaticResource UpIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Back]}" ToolTip="{local:Tr TooltipBack}" AutomationProperties.Name="{local:Tr Back}"><Image Source="{StaticResource BackIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Forward]}" ToolTip="{local:Tr TooltipForward}" AutomationProperties.Name="{local:Tr Forward}"><Image Source="{StaticResource ForwardIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Up]}" ToolTip="{local:Tr TooltipParentFolder}" AutomationProperties.Name="{local:Tr ParentFolder}"><Image Source="{StaticResource UpIcon}" Width="18" Height="18"/></Button>
                 <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Refresh]}" ToolTip="{local:Tr RefreshShortcut}" AutomationProperties.Name="{local:Tr Refresh}"><Image Source="{StaticResource RefreshIcon}" Width="18" Height="18"/></Button>
             </StackPanel>
             <Border Grid.Column="1" Style="{StaticResource Panel}" Margin="0,0,10,0" Height="37" Padding="8,0">
@@ -179,7 +214,7 @@
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="›" Foreground="{StaticResource MutedBrush}" Margin="1,0" VerticalAlignment="Center" Visibility="{Binding HasSeparator, Converter={StaticResource VisibleWhen}}"/>
-                                        <Button Style="{StaticResource FlatButton}" Content="{Binding Name}" CommandParameter="{Binding Path}"
+                                        <Button Style="{StaticResource FlatButton}" Content="{Binding Name}" CommandParameter="{Binding Path}" ToolTip="{Binding Path}"
                                                 Command="{Binding DataContext.Commands[GoTo], RelativeSource={RelativeSource AncestorType=Window}}"/>
                                     </StackPanel>
                                 </DataTemplate>
@@ -190,7 +225,7 @@
             </Border>
             <Border Grid.Column="2" Style="{StaticResource Panel}" Height="37">
                 <DockPanel LastChildFill="True">
-                    <Button DockPanel.Dock="Left" Style="{StaticResource FlatButton}" Command="{Binding Commands[Search]}" ToolTip="{local:Tr SearchVault}" AutomationProperties.Name="{local:Tr SearchVault}">
+                    <Button DockPanel.Dock="Left" Style="{StaticResource FlatButton}" Command="{Binding Commands[Search]}" ToolTip="{local:Tr TooltipSearch}" AutomationProperties.Name="{local:Tr SearchVault}">
                         <Image Source="{StaticResource SearchIcon}" Width="18" Height="18"/>
                     </Button>
                     <Grid VerticalAlignment="Center">
@@ -206,6 +241,7 @@
                             </TextBlock.Style>
                         </TextBlock>
                         <TextBox x:Name="SearchBox" Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{local:Tr TooltipFilter}"
                                  AutomationProperties.Name="{local:Tr SearchAccessibility}" BorderThickness="0" Background="Transparent"
                                  IsEnabled="{Binding HasSession}" Padding="1,3" KeyDown="SearchBoxKeyDown" Foreground="{StaticResource TextBrush}"/>
                     </Grid>
@@ -283,7 +319,8 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <Button Content="{local:Tr VerifyIntegrity}" HorizontalAlignment="Left" Margin="-3,5,0,0" Style="{StaticResource FlatButton}" Command="{Binding Commands[Verify]}"/>
+                            <Button Content="{local:Tr VerifyIntegrity}" HorizontalAlignment="Left" Margin="-3,5,0,0" Style="{StaticResource FlatButton}"
+                                    Command="{Binding Commands[Verify]}" ToolTip="{local:Tr TooltipVerify}"/>
                         </StackPanel>
                         </ScrollViewer>
                 </Expander>
@@ -298,13 +335,39 @@
                             <TextBlock Text="{Binding ListingTitle}" Style="{StaticResource HeaderText}" FontSize="14"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding ListingTitle}"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" ToolTip="{local:Tr Details}" AutomationProperties.Name="{local:Tr DetailView}"><Image Source="{StaticResource DetailsIcon}" Width="17" Height="17"/></RadioButton>
-                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" ToolTip="{local:Tr List}" AutomationProperties.Name="{local:Tr ListView}"><Image Source="{StaticResource ListIcon}" Width="17" Height="17"/></RadioButton>
-                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" ToolTip="{local:Tr Tiles}" AutomationProperties.Name="{local:Tr TileView}"><Image Source="{StaticResource TilesIcon}" Width="17" Height="17"/></RadioButton>
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" ToolTip="{local:Tr TooltipDetails}" AutomationProperties.Name="{local:Tr DetailView}"><Image Source="{StaticResource DetailsIcon}" Width="17" Height="17"/></RadioButton>
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" ToolTip="{local:Tr TooltipList}" AutomationProperties.Name="{local:Tr ListView}"><Image Source="{StaticResource ListIcon}" Width="17" Height="17"/></RadioButton>
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" ToolTip="{local:Tr TooltipTiles}" AutomationProperties.Name="{local:Tr TileView}"><Image Source="{StaticResource TilesIcon}" Width="17" Height="17"/></RadioButton>
                             </StackPanel>
                         </Grid>
                     </Border>
                     <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition>
+                                <RowDefinition.Style>
+                                    <Style TargetType="RowDefinition">
+                                        <Setter Property="Height" Value="*"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShowEmptyFolder}" Value="True">
+                                                <Setter Property="Height" Value="Auto"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </RowDefinition.Style>
+                            </RowDefinition>
+                            <RowDefinition>
+                                <RowDefinition.Style>
+                                    <Style TargetType="RowDefinition">
+                                        <Setter Property="Height" Value="0"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShowEmptyFolder}" Value="True">
+                                                <Setter Property="Height" Value="*"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </RowDefinition.Style>
+                            </RowDefinition>
+                        </Grid.RowDefinitions>
                         <DataGrid x:Name="DetailsList" ItemsSource="{Binding EntriesView}" AutoGenerateColumns="False" IsReadOnly="True"
                                   SelectionMode="Extended" SelectionUnit="FullRow" HeadersVisibility="Column" GridLinesVisibility="None"
                                   RowStyle="{StaticResource FileRow}" CellStyle="{StaticResource FileCell}" ColumnHeaderStyle="{StaticResource FileColumn}"
@@ -329,10 +392,12 @@
                                  PreviewMouseLeftButtonDown="TrackDragStart" PreviewMouseMove="StartEntryDrag"
                                  ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="ListingMenuOpening"
                                  PreviewKeyDown="ListingPreviewKeyDown" AutomationProperties.Name="{local:Tr FileList}"/>
-                        <Border Margin="18" Padding="14" CornerRadius="6" VerticalAlignment="Top" HorizontalAlignment="Left"
-                                Background="{StaticResource HeaderBrush}" Visibility="{Binding ShowEmptyFolder, Converter={StaticResource VisibleWhen}}"
-                                IsHitTestVisible="False">
-                            <TextBlock Text="{Binding EmptyFolderText}" Foreground="{StaticResource MutedBrush}"/>
+                        <Border x:Name="EmptyFolderPanel" Grid.Row="1" Background="{StaticResource PanelBrush}" Focusable="True"
+                                Visibility="{Binding ShowEmptyFolder, Converter={StaticResource VisibleWhen}}"
+                                ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="ListingMenuOpening">
+                            <TextBlock Text="{Binding EmptyFolderText}" Foreground="{StaticResource MutedBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                       TextWrapping="Wrap" Margin="18"/>
                         </Border>
                     </Grid>
                 </DockPanel>
@@ -348,8 +413,10 @@
                     <TextBlock Text="{local:Tr OpenVault}" FontWeight="SemiBold" FontSize="25"/>
                     <TextBlock Text="{local:Tr WelcomeDescription}" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,14"/>
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="{local:Tr OpenVaultAction}" Style="{StaticResource FlatButton}" Background="{StaticResource AccentWash}" Command="{Binding Commands[OpenVault]}" Padding="14,8"/>
-                        <Button Content="{local:Tr NewVaultAction}" Style="{StaticResource FlatButton}" Command="{Binding Commands[NewVault]}" Margin="6,0,0,0"/>
+                        <Button Content="{local:Tr OpenVaultAction}" Style="{StaticResource FlatButton}" Background="{StaticResource AccentWash}"
+                                Command="{Binding Commands[OpenVault]}" ToolTip="{local:Tr OpenVaultShortcut}" Padding="14,8"/>
+                        <Button Content="{local:Tr NewVaultAction}" Style="{StaticResource FlatButton}" Command="{Binding Commands[NewVault]}"
+                                ToolTip="{local:Tr NewVaultShortcut}" Margin="6,0,0,0"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -359,7 +426,8 @@
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Image Source="{StaticResource LockIcon}" Width="36" Height="36" Margin="0,0,0,10"/>
                 <TextBlock Text="{local:Tr VaultLocked}" FontSize="23" FontWeight="SemiBold"/>
-                <Button Content="{local:Tr UnlockAction}" Style="{StaticResource FlatButton}" Background="{StaticResource AccentWash}" Margin="0,12,0,0" Command="{Binding Commands[Unlock]}"/>
+                <Button Content="{local:Tr UnlockAction}" Style="{StaticResource FlatButton}" Background="{StaticResource AccentWash}"
+                        Margin="0,12,0,0" Command="{Binding Commands[Unlock]}" ToolTip="{local:Tr TooltipUnlock}"/>
             </StackPanel>
         </Border>
         <StatusBar Grid.Row="4" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource BorderBrush}"
@@ -399,7 +467,7 @@
                                          Value="{Binding ProgressValue, Mode=OneWay}" Visibility="{Binding ShowOperationProgress, Converter={StaticResource VisibleWhen}}"
                                          AutomationProperties.Name="{local:Tr ProgressAccessibility}"/>
                             <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Cancel]}"
-                                    Visibility="{Binding CanCancel, Converter={StaticResource VisibleWhen}}" Margin="0,0,12,0">
+                                    ToolTip="{local:Tr CancelOperation}" Visibility="{Binding CanCancel, Converter={StaticResource VisibleWhen}}" Margin="0,0,12,0">
                                 <StackPanel Orientation="Horizontal">
                                     <Image Source="{StaticResource CancelIcon}" Width="15" Height="15" Margin="0,0,5,0"/>
                                     <TextBlock Text="{local:Tr Cancel}"/>

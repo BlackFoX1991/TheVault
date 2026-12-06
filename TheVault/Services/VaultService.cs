@@ -437,11 +437,6 @@ public sealed partial class VaultService
         return index.Nodes.All();
     }
 
-    private static IEnumerable<string> EnumerateAllPaths(VaultIndex index)
-    {
-        return index.Nodes.AllPaths();
-    }
-
     private static VaultNodeStore CreateNodeStore(string vaultPath, byte[] vaultKey, VaultMetadata metadata)
     {
         byte[] segmentKey = CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + metadata.VaultId);

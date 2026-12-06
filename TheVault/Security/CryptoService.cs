@@ -298,7 +298,7 @@ public static partial class CryptoService
         }
     }
 
-    public static bool IsPostQuantumSupported => VaultIdentity.IsPostQuantumSupported;
+    public static bool IsPostQuantumSupported => true;
 
     public static string GetPublicKeySidecarPath(string privateKeyPath)
     {
