@@ -6,7 +6,7 @@ namespace TheVault.Services;
 /// prevents a crash or power loss mid-write from leaving a truncated/corrupt
 /// file behind - which for the vault index or metadata would mean total data loss.
 ///
-/// <para>The temporary file's contents are flushed all the way to the physical medium
+/// <para>By default, the temporary file's contents are flushed all the way to the physical medium
 /// (<see cref="FileStream.Flush(bool)"/> with <c>flushToDisk: true</c>) <em>before</em> the rename, so a
 /// power loss cannot leave the renamed target pointing at data still sitting in the OS write cache.
 /// Note the directory entry created by the rename is not separately fsync'd (.NET exposes no portable
@@ -73,7 +73,8 @@ internal static class AtomicFile
         string path,
         Func<FileStream, Task> writeAsync,
         CancellationToken cancellationToken,
-        int bufferSize = 4096)
+        int bufferSize = 4096,
+        bool flushToDisk = true)
     {
         EnsureDirectory(path);
         string tempPath = GetTempPath(path);
@@ -83,8 +84,11 @@ internal static class AtomicFile
             {
                 await writeAsync(stream);
                 await stream.FlushAsync(cancellationToken);
-                // Force the OS write cache to the physical medium before the rename makes the file visible.
-                stream.Flush(flushToDisk: true);
+                if (flushToDisk)
+                {
+                    // Vault state and objects must be durable before the rename makes them visible.
+                    stream.Flush(flushToDisk: true);
+                }
             }
 
             File.Move(tempPath, path, overwrite: true);

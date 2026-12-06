@@ -125,6 +125,12 @@ public sealed class VaultToolkit : IVaultToolkit
         return await ConsoleCapture.CaptureAsync(() => _service.VerifyAsync(VaultCommandLineFactory.ForConnection(connection, "verify", ("repair", "true")), cancellationToken));
     }
 
+    public Task<VaultSessionPolicyStatus> GetSessionPolicyAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default) =>
+        _service.GetSessionPolicyAsync(VaultCommandLineFactory.ForConnection(connection, "session-policy"), cancellationToken);
+
+    public Task SetSessionPolicyAsync(VaultConnectionOptions connection, VaultSessionPolicy policy, CancellationToken cancellationToken = default) =>
+        _service.SetSessionPolicyAsync(VaultCommandLineFactory.ForConnection(connection, "session-policy"), policy, cancellationToken);
+
     public IReadOnlyList<string> SetVaultName(VaultConnectionOptions connection, string? newName)
     {
         ArgumentNullException.ThrowIfNull(connection);

@@ -136,7 +136,7 @@ TheVault -p grant --path C:\Vault --pass "secret" --vpath /root/docs --user-publ
 ### `keygen` - create an encrypted key container
 `--key <file>` `--pass`/`--key-pass` `[--profile rsa|post-quantum]`. For RSA, `--bits <n>`
 defaults to 3072 and accepts a minimum of 2048. Produces an encrypted private container and a
-`.pub.pem` sidecar. The Post-quantum profile requires native ML-KEM and ML-DSA support.
+`.pub.pem` sidecar. The Post-quantum profile is also available on Windows 10 through Bouncy Castle.
 
 ```powershell
 TheVault keygen --key C:\Keys\member.key.json --profile post-quantum

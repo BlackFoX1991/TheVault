@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Windows.Automation;
 using System.Windows.Data;
 using TheVault.Text;
@@ -53,7 +55,10 @@ internal static partial class VaultDialogs
         return ExplorerDialog.Show(owner, dialog) ? target : null;
     }
 
-    internal sealed record TextEdit(string Path, byte[] Content);
+    internal sealed record TextEdit(string Path, byte[] Content) : IDisposable
+    {
+        public void Dispose() => CryptographicOperations.ZeroMemory(Content);
+    }
 
     internal static TextEdit? EditText(Window owner, string path, byte[] content, bool create, bool writable)
     {
@@ -64,12 +69,15 @@ internal static partial class VaultDialogs
         var file = dialog.TextField(T("VaultPath"), path, readOnly: !create);
         if (!detection.IsText)
         {
+            CryptographicOperations.ZeroMemory(content);
             dialog.Body.Children.Add(ExplorerDialog.Note(T("BinaryFile")));
             ExplorerDialog.Show(owner, dialog);
             return null;
         }
 
-        string initialText = detection.Encoding.Decode(content);
+        string initialText;
+        try { initialText = detection.Encoding.Decode(content); }
+        finally { CryptographicOperations.ZeroMemory(content); }
         string initialNewline = TextEncodingService.DetectNewline(initialText);
         TextEncodingOption[] encodings = TextEncodingService.CommonOptions.Concat(TextEncodingService.AllOptions)
             .DistinctBy(encoding => encoding.Id, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -99,22 +107,32 @@ internal static partial class VaultDialogs
             FontFamily = new FontFamily("Consolas"), MinHeight = 210, Height = 290, Text = initialText,
             AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, IsReadOnly = !editable,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            SpellCheck = { IsEnabled = false }
+            IsUndoEnabled = false, SpellCheck = { IsEnabled = false }
         };
         editor.SetResourceReference(FrameworkElement.StyleProperty, "DialogTextBox");
         ExplorerDialog.AddField(dialog.Body, T("FileContent"), editor);
+        if (editable)
+            dialog.Body.Children.Add(ExplorerDialog.Note(T("SessionEditorDiscard")));
         TextEdit? result = null;
-        string originalEditorText = editor.Text;
+        byte[] originalDigest = SHA256.HashData(MemoryMarshal.AsBytes(editor.Text.AsSpan()));
+        dialog.Closed += (_, _) => editor.Clear();
         dialog.AcceptAsync = () =>
         {
             if (editable)
             {
                 string destination = create ? ValidateVaultPath(file.Text) : path;
-                bool unchanged = string.Equals(editor.Text, originalEditorText, StringComparison.Ordinal)
-                    && encodingChoice.SelectedIndex == initialEncoding && lineChoice.SelectedIndex == initialBreak;
-                byte[] bytes = unchanged ? content : encodings[encodingChoice.SelectedIndex].Encode(
-                    TextEncodingService.NormalizeNewlines(editor.Text, newlines[lineChoice.SelectedIndex]));
-                result = new TextEdit(destination, bytes);
+                string text = editor.Text;
+                Span<byte> digest = stackalloc byte[32];
+                SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan()), digest);
+                bool unchanged = !create && encodingChoice.SelectedIndex == initialEncoding && lineChoice.SelectedIndex == initialBreak
+                    && CryptographicOperations.FixedTimeEquals(digest, originalDigest);
+                CryptographicOperations.ZeroMemory(digest);
+                if (!unchanged)
+                {
+                    byte[] bytes = encodings[encodingChoice.SelectedIndex].Encode(
+                        TextEncodingService.NormalizeNewlines(text, newlines[lineChoice.SelectedIndex]));
+                    result = new TextEdit(destination, bytes);
+                }
             }
             return Task.FromResult(true);
         };
@@ -127,7 +145,23 @@ internal static partial class VaultDialogs
                 await dialog.SubmitAsync();
             };
         }
-        return ExplorerDialog.Show(owner, dialog) ? result : null;
+        try
+        {
+            if (ExplorerDialog.Show(owner, dialog))
+            {
+                TextEdit? accepted = result;
+                result = null;
+                return accepted;
+            }
+            return null;
+        }
+        finally
+        {
+            editor.Clear();
+            dialog.AcceptAsync = null;
+            result?.Dispose();
+            CryptographicOperations.ZeroMemory(originalDigest);
+        }
     }
 
     internal static void Users(Window owner, IReadOnlyList<VaultUserView> users)

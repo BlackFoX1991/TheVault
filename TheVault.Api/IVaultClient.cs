@@ -24,6 +24,8 @@ public interface IVaultClient
     Task<VaultFileContent> ReadFileContentAsync(string vpath, CancellationToken cancellationToken = default);
     byte[] ReadFileBytes(string vpath);
     Task<byte[]> ReadFileBytesAsync(string vpath, CancellationToken cancellationToken = default);
+    Task<byte[]> ReadFileBytesAsync(string vpath, CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
+        ReadFileBytesAsync(vpath, cancellationToken);
     IReadOnlyList<VaultUserView> GetUsers();
     Task<IReadOnlyList<VaultUserView>> GetUsersAsync(CancellationToken cancellationToken = default);
     VaultNodeDetails CreateDirectory(string vpath, VaultExecutionOptions? options = null);
@@ -42,6 +44,11 @@ public interface IVaultClient
     Task ExportManyAsync(IReadOnlyList<VaultExportRequest> requests, VaultExecutionOptions? options = null);
     VaultNodeDetails Copy(string from, string to, VaultExecutionOptions? options = null);
     Task<VaultNodeDetails> CopyAsync(string from, string to, VaultExecutionOptions? options = null);
+    async Task CopyManyAsync(IReadOnlyList<VaultCopyRequest> requests, VaultExecutionOptions? options = null)
+    {
+        foreach (VaultCopyRequest request in requests)
+            await CopyAsync(request.SourcePath, request.DestinationPath, options);
+    }
     VaultNodeDetails Move(string from, string to, VaultExecutionOptions? options = null);
     Task<VaultNodeDetails> MoveAsync(string from, string to, VaultExecutionOptions? options = null);
     void Delete(string vpath, VaultExecutionOptions? options = null);
@@ -53,4 +60,6 @@ public interface IVaultClient
     /// messages on success; throws when an integrity check fails.</summary>
     IReadOnlyList<string> Verify();
     Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
+        VerifyAsync(cancellationToken);
 }

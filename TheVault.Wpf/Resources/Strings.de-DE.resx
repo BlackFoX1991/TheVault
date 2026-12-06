@@ -1245,4 +1245,148 @@ werden dauerhaft überschrieben.</value>
   <data name="YesOverwrite" xml:space="preserve">
     <value>Überschreiben</value>
   </data>
+  <data name="TooltipAppSettings" xml:space="preserve">
+    <value>Anzeigesprache und Programmeinstellungen ändern.</value>
+  </data>
+  <data name="TooltipBack" xml:space="preserve">
+    <value>Zum vorherigen Ort zurückkehren (Alt+Pfeil links).</value>
+  </data>
+  <data name="TooltipClassic" xml:space="preserve">
+    <value>Den klassischen TheVault-Explorer öffnen.</value>
+  </data>
+  <data name="TooltipClearFilter" xml:space="preserve">
+    <value>Filter zurücksetzen und den aktuellen Ordner anzeigen.</value>
+  </data>
+  <data name="TooltipCopy" xml:space="preserve">
+    <value>Ausgewählte Elemente in die Zwischenablage kopieren (Strg+C).</value>
+  </data>
+  <data name="TooltipCopyTo" xml:space="preserve">
+    <value>Das ausgewählte Element in einen anderen Tresorordner kopieren.</value>
+  </data>
+  <data name="TooltipCut" xml:space="preserve">
+    <value>Ausgewählte Elemente ausschneiden und innerhalb des Tresors verschieben (Strg+X).</value>
+  </data>
+  <data name="TooltipDelete" xml:space="preserve">
+    <value>Ausgewählte Elemente aus dem Tresor löschen (Entf).</value>
+  </data>
+  <data name="TooltipDetails" xml:space="preserve">
+    <value>Elemente mit Größe, Datum und Zugriffsrechten anzeigen.</value>
+  </data>
+  <data name="TooltipEditText" xml:space="preserve">
+    <value>Die ausgewählte Datei im integrierten Texteditor öffnen.</value>
+  </data>
+  <data name="TooltipExport" xml:space="preserve">
+    <value>Ausgewählte Dateien entschlüsseln und außerhalb des Tresors speichern.</value>
+  </data>
+  <data name="TooltipFilter" xml:space="preserve">
+    <value>Diesen Ordner während der Eingabe nach Namen filtern. Mit Eingabe auch in Unterordnern suchen.</value>
+  </data>
+  <data name="TooltipForward" xml:space="preserve">
+    <value>Zum nächsten Ort im Verlauf wechseln (Alt+Pfeil rechts).</value>
+  </data>
+  <data name="TooltipGenerateKey" xml:space="preserve">
+    <value>Einen neuen passwortgeschützten Schlüssel für TheVault erzeugen.</value>
+  </data>
+  <data name="TooltipImportFiles" xml:space="preserve">
+    <value>Dateien zum Verschlüsseln und Importieren in diesen Ordner auswählen.</value>
+  </data>
+  <data name="TooltipImportFolder" xml:space="preserve">
+    <value>Einen Ordner samt Inhalt verschlüsseln und hier importieren.</value>
+  </data>
+  <data name="TooltipList" xml:space="preserve">
+    <value>Elemente in einer kompakten Liste anzeigen.</value>
+  </data>
+  <data name="TooltipLock" xml:space="preserve">
+    <value>Die aktuelle Tresorsitzung sperren.</value>
+  </data>
+  <data name="TooltipMoveTo" xml:space="preserve">
+    <value>Das ausgewählte Element in einen anderen Tresorordner verschieben.</value>
+  </data>
+  <data name="TooltipNewFolder" xml:space="preserve">
+    <value>Einen Unterordner im aktuellen Ordner anlegen.</value>
+  </data>
+  <data name="TooltipNewText" xml:space="preserve">
+    <value>Eine Textdatei im aktuellen Ordner anlegen.</value>
+  </data>
+  <data name="TooltipOpenItem" xml:space="preserve">
+    <value>Die ausgewählte Datei oder den ausgewählten Ordner öffnen (Eingabe).</value>
+  </data>
+  <data name="TooltipOpenWith" xml:space="preserve">
+    <value>Eine Windows-App zum Öffnen der ausgewählten Datei wählen.</value>
+  </data>
+  <data name="TooltipParentFolder" xml:space="preserve">
+    <value>Zum übergeordneten Ordner wechseln (Alt+Pfeil nach oben).</value>
+  </data>
+  <data name="TooltipPaste" xml:space="preserve">
+    <value>Kopierte oder ausgeschnittene Elemente hier einfügen (Strg+V).</value>
+  </data>
+  <data name="TooltipPermissions" xml:space="preserve">
+    <value>Zugriffsrechte für das ausgewählte Element ansehen oder verwalten.</value>
+  </data>
+  <data name="TooltipProperties" xml:space="preserve">
+    <value>Informationen zum ausgewählten Element anzeigen (Alt+Eingabe).</value>
+  </data>
+  <data name="TooltipProtectKey" xml:space="preserve">
+    <value>Einen vorhandenen privaten Schlüssel in einem passwortgeschützten Container speichern.</value>
+  </data>
+  <data name="TooltipPublicKey" xml:space="preserve">
+    <value>Den öffentlichen Schlüssel zur Weitergabe exportieren.</value>
+  </data>
+  <data name="TooltipRecent" xml:space="preserve">
+    <value>Einen Tresor aus der Liste der zuletzt geöffneten Tresore auswählen.</value>
+  </data>
+  <data name="TooltipRename" xml:space="preserve">
+    <value>Das ausgewählte Element umbenennen (F2).</value>
+  </data>
+  <data name="TooltipSearch" xml:space="preserve">
+    <value>In diesem Ordner und seinen zugänglichen Unterordnern nach Namen suchen (Eingabe).</value>
+  </data>
+  <data name="TooltipTiles" xml:space="preserve">
+    <value>Elemente als Kacheln mit größeren Symbolen anzeigen.</value>
+  </data>
+  <data name="TooltipUnlock" xml:space="preserve">
+    <value>Den Tresor entsperren und die Sitzung fortsetzen.</value>
+  </data>
+  <data name="TooltipUsers" xml:space="preserve">
+    <value>Die für diesen Tresor bekannten Benutzer anzeigen.</value>
+  </data>
+  <data name="TooltipVaultSettings" xml:space="preserve">
+    <value>Passwörter und Integritätseinstellungen des Tresors verwalten.</value>
+  </data>
+  <data name="TooltipVerify" xml:space="preserve">
+    <value>Journal und Dateiintegrität des Tresors prüfen.</value>
+  </data>
+  <data name="FileWorkers" xml:space="preserve">
+    <value>Parallele Dateiverarbeitung</value>
+  </data>
+  <data name="FileWorkersAutomatic" xml:space="preserve">
+    <value>Automatisch</value>
+  </data>
+  <data name="FileWorkersHint" xml:space="preserve">
+    <value>Begrenzt die parallele Arbeit beim Importieren, Exportieren und Kopieren. Mit 1 bleibt die Auslastung gering. Höhere Werte beanspruchen mehr CPU und Speicher.</value>
+  </data>
+  <data name="SessionIdleMinutes" xml:space="preserve">
+    <value>Sperre bei Inaktivität (Minuten)</value>
+  </data>
+  <data name="SessionMaximumMinutes" xml:space="preserve">
+    <value>Maximale Sitzungsdauer (Minuten)</value>
+  </data>
+  <data name="SessionPolicyHint" xml:space="preserve">
+    <value>Die Sitzung wird gesperrt, sobald eine der beiden Fristen abläuft. Beim Übernehmen wird die aktuelle Sitzung gesperrt.</value>
+  </data>
+  <data name="SessionPolicyReadOnly" xml:space="preserve">
+    <value>Nur der Tresoreigentümer kann diese Fristen ändern. Der Tresor benötigt dafür ein verkettetes Journal.</value>
+  </data>
+  <data name="SessionPolicySave" xml:space="preserve">
+    <value>Sitzungsrichtlinie speichern</value>
+  </data>
+  <data name="SessionPolicyInvalid" xml:space="preserve">
+    <value>Gib Fristen zwischen 1 und 1440 Minuten ein. Die Inaktivitätsfrist darf höchstens so lang sein wie die maximale Sitzungsdauer.</value>
+  </data>
+  <data name="SessionEditorDiscard" xml:space="preserve">
+    <value>Beim Sperren der Sitzung gehen ungespeicherte Änderungen in diesem Editor verloren.</value>
+  </data>
+  <data name="SessionIdentityMismatch" xml:space="preserve">
+    <value>Der Tresor oder der Schlüssel stimmt mit der gesperrten Sitzung nicht überein.</value>
+  </data>
 </root>

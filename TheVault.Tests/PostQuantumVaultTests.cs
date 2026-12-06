@@ -9,16 +9,26 @@ namespace TheVault.Tests;
 public sealed class PostQuantumVaultTests
 {
     [Fact]
+    public void PostQuantumKey_ExportsStandardPublicKeysFromSeeds()
+    {
+        // The reference bundle was generated with OpenSSL 3.6.3 using the same two seeds.
+        byte[] seeds = Enumerable.Range(0, 96).Select(value => (byte)value).ToArray();
+        using PostQuantumKey key = PostQuantumKey.ImportPrivateSeeds(seeds);
+        byte[] publicKeys = new byte[PostQuantumKey.PublicKeySize];
+        key.ExportPublicKeys(publicKeys);
+
+        Assert.Equal("C972852B7423D8D94959493CD56FC31BEEF61F9382A1D715FA6AC3DBC6A669A0",
+            Convert.ToHexString(SHA256.HashData(publicKeys)));
+
+        byte[] exportedSeeds = new byte[PostQuantumKey.PrivateSeedSize];
+        key.ExportPrivateSeeds(exportedSeeds);
+        Assert.Equal(seeds, exportedSeeds);
+    }
+
+    [Fact]
     public async Task PostQuantumVault_RoundTripsSharesAndVerifiesAfterPasswordRotation()
     {
         using TestVault vault = TestVault.CreateEmpty();
-        if (!CryptoService.IsPostQuantumSupported)
-        {
-            await Assert.ThrowsAsync<PlatformNotSupportedException>(() => vault.RunAsync("init", ("profile", "post-quantum")));
-            Assert.False(File.Exists(Path.Combine(vault.VaultPath, "vault.json")));
-            return;
-        }
-
         await vault.RunAsync("init", ("profile", "post-quantum"));
         VaultOverview overview = await vault.GetOverviewAsync();
         Assert.Equal(VaultCryptoProfile.PostQuantum, overview.CryptoProfile);
@@ -56,11 +66,6 @@ public sealed class PostQuantumVaultTests
     [Fact]
     public async Task RsaAndPostQuantumKeys_AreRejectedInTheOtherVaultProfile()
     {
-        if (!CryptoService.IsPostQuantumSupported)
-        {
-            return;
-        }
-
         using TestVault rsaVault = await TestVault.CreateInitializedAsync();
         using TestVault pqVault = TestVault.CreateEmpty();
         await pqVault.RunAsync("init", ("profile", "post-quantum"));
@@ -85,11 +90,6 @@ public sealed class PostQuantumVaultTests
     [Fact]
     public void PostQuantumIdentity_RejectsInvalidSignatureAndDamagedKeyEnvelope()
     {
-        if (!CryptoService.IsPostQuantumSupported)
-        {
-            return;
-        }
-
         using VaultIdentity privateKey = VaultIdentity.Generate(VaultCryptoProfile.PostQuantum);
         using VaultIdentity publicKey = VaultIdentity.ImportPublicKey(privateKey.ExportPublicKey());
         string signature = privateKey.Sign("journal message");

@@ -94,7 +94,7 @@ per file: random 32-byte content key --vault crypto profile--> wrapped into a Ke
   GCM-SIV records. Use a current TheVault version to open the updated vault.
 - Post-quantum sharing requires Post-quantum keys. Each key container holds two encrypted
   private seeds and exports both public keys in a PEM bundle covered by a single fingerprint.
-  The profile requires .NET 10 with native ML-KEM and ML-DSA support.
+  The profile uses native .NET cryptography when both algorithms are available and Bouncy Castle on other systems, including Windows 10.
 
 ## The node index (segments)
 

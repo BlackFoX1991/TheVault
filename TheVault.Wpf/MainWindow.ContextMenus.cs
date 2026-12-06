@@ -7,8 +7,9 @@ public partial class MainWindow
 {
     private void ListingMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        var view = (ItemsControl)sender;
-        var menu = view.ContextMenu;
+        var owner = (FrameworkElement)sender;
+        var view = owner as ItemsControl;
+        var menu = owner.ContextMenu;
         if (!Browsing)
         {
             e.Handled = true;
@@ -17,8 +18,8 @@ public partial class MainWindow
 
         bool keyboard = e.CursorLeft == -1 && e.CursorTop == -1;
         var selection = ActiveSelection;
-        bool onEntries = keyboard && selection.Count != 0;
-        if (!keyboard && e.OriginalSource is DependencyObject source)
+        bool onEntries = view is not null && keyboard && selection.Count != 0;
+        if (view is not null && !keyboard && e.OriginalSource is DependencyObject source)
         {
             DataGridCell? cell = null;
             for (DependencyObject? element = source; element is not null && element != view; element = MenuSourceParent(element))
@@ -47,7 +48,7 @@ public partial class MainWindow
         }
 
         var selected = SingleSelected();
-        if (keyboard && selected is not null && view.ItemContainerGenerator.ContainerFromItem(selected) is UIElement row)
+        if (keyboard && selected is not null && view?.ItemContainerGenerator.ContainerFromItem(selected) is UIElement row)
             menu.PlacementTarget = row;
         else
             menu.ClearValue(ContextMenu.PlacementTargetProperty);

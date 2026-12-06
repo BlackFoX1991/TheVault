@@ -117,7 +117,7 @@ public partial class VaultSettingsDialog : Form
                 this,
                 "Verify Integrity",
                 "Checking the journal, vault state, and file contents...",
-                options => _toolkit.CreateClient(_connection).VerifyAsync(options.CancellationToken));
+                options => _toolkit.CreateClient(_connection).VerifyAsync(options.CancellationToken, options.MaxDegreeOfParallelism));
             MessageBox.Show(this, string.Join(Environment.NewLine, messages), "Integrity Verified", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)

@@ -205,17 +205,26 @@ internal static partial class VaultDialogs
 
     private static string? EmptyPassword(PasswordField field) => field.Value.Length == 0 ? null : field.Value;
 
-    internal static bool Unlock(Window owner, IVaultToolkit toolkit, VaultSessionContext session)
+    internal static VaultSessionContext? Unlock(Window owner, IVaultToolkit toolkit, MainWindow.LockedVault locked)
     {
         var dialog = new ExplorerDialog(T("UnlockVault"), "Unlock", T("Unlock"), T("VaultPasswordRequired"));
-        dialog.Body.Children.Add(ExplorerDialog.Note(session.Overview.VaultPath));
+        dialog.Body.Children.Add(ExplorerDialog.Note(locked.Path));
         var password = dialog.Password(T("VaultPassword"));
+        var keyPassword = dialog.Password(T("KeyPasswordOptional"));
+        VaultSessionContext? result = null;
         dialog.AcceptAsync = async () =>
         {
-            var connection = session.Connection with { VaultPassword = ExplorerDialog.Require(password.Value, T("VaultPasswordRequired")) };
-            await dialog.RunAsync(T("CheckingPassword"), token => Task.Run(() => toolkit.CreateClient(connection).GetOverviewAsync(token), token));
+            var connection = new VaultConnectionOptions(locked.Path, ExplorerDialog.Require(password.Value, T("VaultPasswordRequired")),
+                locked.KeyPath, EmptyPassword(keyPassword), locked.AllowUnencryptedKey);
+            await dialog.RunAsync(T("CheckingPassword"), async token =>
+            {
+                VaultSessionContext session = await LoadSessionAsync(toolkit, connection, token);
+                if (session.Overview.VaultId != locked.Id || session.SessionInfo.ActorId != locked.ActorId)
+                    throw new UnauthorizedAccessException(T("SessionIdentityMismatch"));
+                result = session;
+            });
             return true;
         };
-        return ExplorerDialog.Show(owner, dialog);
+        return ExplorerDialog.Show(owner, dialog, allowLocked: true) ? result : null;
     }
 }

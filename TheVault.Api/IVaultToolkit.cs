@@ -22,6 +22,10 @@ public interface IVaultToolkit
     /// stored in the MAC-protected <c>vault.json</c>. Requires the vault password (in the connection).</summary>
     IReadOnlyList<string> SetVaultName(VaultConnectionOptions connection, string? newName);
     Task<IReadOnlyList<string>> SetVaultNameAsync(VaultConnectionOptions connection, string? newName, CancellationToken cancellationToken = default);
+    Task<VaultSessionPolicyStatus> GetSessionPolicyAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This toolkit does not support vault session policies.");
+    Task SetSessionPolicyAsync(VaultConnectionOptions connection, VaultSessionPolicy policy, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This toolkit does not support vault session policies.");
 
     /// <summary>Rotates the vault password: re-encrypts the index, node segments and journal under a key
     /// derived from <paramref name="newVaultPassword"/> and re-stamps the metadata. The connection's

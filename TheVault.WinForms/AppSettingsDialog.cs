@@ -20,6 +20,7 @@ public partial class AppSettingsDialog : Form
     private PictureBox genericPreviewPictureBox = null!;
     private Button changeIconButton = null!;
     private Button removeIconButton = null!;
+    private readonly ComboBox _fileWorkers = new() { DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left };
 
     public AppSettingsDialog()
     {
@@ -31,6 +32,16 @@ public partial class AppSettingsDialog : Form
         autoLockNumericUpDown.Value = Math.Clamp(store.AutoLockMinutes, (int)autoLockNumericUpDown.Minimum, (int)autoLockNumericUpDown.Maximum);
         defaultCompressCheckBox.Checked = store.DefaultCompressContent;
         defaultPreferExternalKeyCheckBox.Checked = store.DefaultPreferExternalKey;
+
+        _fileWorkers.AccessibleName = "Parallel file workers";
+        _fileWorkers.Items.Add("Automatic");
+        for (int workers = 1; workers <= VaultExecutionOptions.MaximumFileWorkers; workers++)
+            _fileWorkers.Items.Add(workers);
+        _fileWorkers.SelectedIndex = store.FileWorkerCount ?? 0;
+        int performanceRow = generalTableLayoutPanel.RowCount++;
+        generalTableLayoutPanel.RowStyles.Add(new RowStyle());
+        generalTableLayoutPanel.Controls.Add(new Label { Text = "Parallel file workers:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, performanceRow);
+        generalTableLayoutPanel.Controls.Add(_fileWorkers, 1, performanceRow);
 
         foreach (KeyValuePair<string, string> pair in store.GetFileTypeIcons())
         {
@@ -386,6 +397,7 @@ public partial class AppSettingsDialog : Form
         store.RememberWindowLayout = rememberLayoutCheckBox.Checked;
         store.VerifyOnOpen = verifyOnOpenCheckBox.Checked;
         store.AutoLockMinutes = (int)autoLockNumericUpDown.Value;
+        store.FileWorkerCount = _fileWorkers.SelectedIndex > 0 ? _fileWorkers.SelectedIndex : null;
         store.DefaultCompressContent = defaultCompressCheckBox.Checked;
         store.DefaultPreferExternalKey = defaultPreferExternalKeyCheckBox.Checked;
         store.SaveIconSettings(_workingFolderIcon, _workingGenericFileIcon, _workingFileTypeIcons);

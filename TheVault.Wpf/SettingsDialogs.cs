@@ -7,18 +7,20 @@ namespace TheVault.Wpf;
 
 internal static partial class VaultDialogs
 {
-    internal sealed record SettingsResult(VaultConnectionOptions? UpdatedConnection, bool NeedsReload);
+    internal sealed record SettingsResult(VaultConnectionOptions? UpdatedConnection, bool NeedsReload, bool PolicyChanged);
 
-    internal static SettingsResult VaultSettings(Window owner, VaultSessionContext session)
+    internal static SettingsResult VaultSettings(Window owner, VaultSessionContext session, VaultSessionPolicyStatus sessionPolicy)
     {
         var dialog = new ExplorerDialog(T("VaultSettings"), "Settings", T("Apply"), width: 660);
         var tabs = ExplorerDialog.Tabs();
         var general = new StackPanel { Margin = new Thickness(12) };
         var access = new StackPanel { Margin = new Thickness(12) };
         var integrity = new StackPanel { Margin = new Thickness(12) };
+        var security = new StackPanel { Margin = new Thickness(12) };
         tabs.Items.Add(new TabItem { Header = T("General"), Content = general });
         tabs.Items.Add(new TabItem { Header = T("Passwords"), Content = access });
         tabs.Items.Add(new TabItem { Header = T("Integrity"), Content = integrity });
+        tabs.Items.Add(new TabItem { Header = T("Security"), Content = security });
         dialog.Body.Children.Add(tabs);
 
         var store = UiStateStore.Instance;
@@ -41,6 +43,30 @@ internal static partial class VaultDialogs
         VaultConnectionOptions connection = session.Connection;
         bool credentialsChanged = false;
         bool needsReload = false;
+        bool policyChanged = false;
+        var idleLimit = dialog.TextField(T("SessionIdleMinutes"), sessionPolicy.Policy.IdleMinutes.ToString(Culture),
+            readOnly: !sessionPolicy.CanChange, panel: security);
+        var maximumLimit = dialog.TextField(T("SessionMaximumMinutes"), sessionPolicy.Policy.MaximumMinutes.ToString(Culture),
+            readOnly: !sessionPolicy.CanChange, panel: security);
+        security.Children.Add(ExplorerDialog.Note(T(sessionPolicy.CanChange ? "SessionPolicyHint" : "SessionPolicyReadOnly")));
+        if (sessionPolicy.CanChange)
+        {
+            dialog.Action(security, T("SessionPolicySave"), () =>
+            {
+                if (!int.TryParse(idleLimit.Text, NumberStyles.Integer, Culture, out int idle)
+                    || !int.TryParse(maximumLimit.Text, NumberStyles.Integer, Culture, out int maximum))
+                    throw new ArgumentException(T("SessionPolicyInvalid"));
+                var policy = new VaultSessionPolicy(idle, maximum);
+                if (!policy.IsValid)
+                    throw new ArgumentException(T("SessionPolicyInvalid"));
+                if (policy != sessionPolicy.Policy && ConfirmSessionPolicy(dialog, toolkit, connection, policy))
+                {
+                    policyChanged = true;
+                    dialog.DialogResult = true;
+                }
+                return Task.CompletedTask;
+            });
+        }
         dialog.Action(access, T("ChangeVaultPasswordAction"), () => ChangePasswordAsync(vault: true));
         access.Children.Add(ExplorerDialog.Note(T("ChangeVaultPasswordHint")));
         dialog.Action(access, T("ChangeKeyPasswordAction"), () => ChangePasswordAsync(vault: false));
@@ -75,7 +101,7 @@ internal static partial class VaultDialogs
             try
             {
                 await dialog.RunAsync(T("CheckingVaultIntegrity"), async token =>
-                    report = await Task.Run(() => toolkit.CreateClient(connection).VerifyAsync(token), token));
+                    report = await Task.Run(() => toolkit.CreateClient(connection).VerifyAsync(token, store.FileWorkerCount), token));
             }
             catch (Exception ex) when (IsManifestError(ex))
             {
@@ -119,7 +145,25 @@ internal static partial class VaultDialogs
             return true;
         };
         ExplorerDialog.Show(owner, dialog);
-        return new SettingsResult(credentialsChanged ? connection : null, needsReload || credentialsChanged);
+        return new SettingsResult(credentialsChanged ? connection : null, needsReload || credentialsChanged, policyChanged);
+    }
+
+    private static bool ConfirmSessionPolicy(Window owner, IVaultToolkit toolkit, VaultConnectionOptions connection, VaultSessionPolicy policy)
+    {
+        var dialog = new ExplorerDialog(T("SessionPolicySave"), "Lock", T("Apply"));
+        var password = dialog.Password(T("VaultPassword"));
+        var keyPassword = connection.KeyPassword is not null ? dialog.Password(T("KeyPassword")) : null;
+        dialog.AcceptAsync = async () =>
+        {
+            var fresh = connection with
+            {
+                VaultPassword = ExplorerDialog.Require(password.Value, T("VaultPasswordRequired")),
+                KeyPassword = keyPassword?.Value
+            };
+            await dialog.RunAsync(T("SessionPolicySave"), token => Task.Run(() => toolkit.SetSessionPolicyAsync(fresh, policy, token), token));
+            return true;
+        };
+        return ExplorerDialog.Show(owner, dialog);
     }
 
     private sealed record PasswordChange(string Current, string New);
@@ -161,7 +205,11 @@ internal static partial class VaultDialogs
         var layout = ExplorerDialog.Check(general, T("RememberLayout"), store.RememberWindowLayout);
         var compress = ExplorerDialog.Check(general, T("DefaultCompression"), store.DefaultCompressContent);
         var external = ExplorerDialog.Check(general, T("PreferExternalKeys"), store.DefaultPreferExternalKey);
-        var autoLock = dialog.TextField(T("AutoLockMinutes"), store.AutoLockMinutes.ToString(Culture), panel: general);
+        var workerChoices = new[] { T("FileWorkersAutomatic") }.Concat(
+            Enumerable.Range(1, VaultExecutionOptions.MaximumFileWorkers).Select(workers => workers.ToString(Culture)));
+        var fileWorkers = dialog.Choice(T("FileWorkers"), workerChoices, store.FileWorkerCount ?? 0, general);
+        fileWorkers.ToolTip = T("FileWorkersHint");
+        general.Children.Add(ExplorerDialog.Note(T("FileWorkersHint")));
 
         var removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var recentList = Table(T("HistoryVaults"), 230, (T("Vault"), nameof(RecentDisplay.Label), 3),
@@ -288,8 +336,6 @@ internal static partial class VaultDialogs
 
         dialog.AcceptAsync = () =>
         {
-            if (!int.TryParse(autoLock.Text, NumberStyles.Integer, Culture, out int minutes) || minutes < 0 || minutes > 1440)
-                throw new ArgumentException(T("AutoLockInvalid"));
             try { store.SaveWpfLanguage(languages[language.SelectedIndex].Tag); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -299,7 +345,7 @@ internal static partial class VaultDialogs
             store.RememberWindowLayout = layout.IsChecked == true;
             store.DefaultCompressContent = compress.IsChecked == true;
             store.DefaultPreferExternalKey = external.IsChecked == true;
-            store.AutoLockMinutes = minutes;
+            store.FileWorkerCount = fileWorkers.SelectedIndex > 0 ? fileWorkers.SelectedIndex : null;
             store.SaveIconSettings(folder, generic, customIcons);
             foreach (string path in removed) store.RemoveRecentVault(path);
             return Task.FromResult(true);

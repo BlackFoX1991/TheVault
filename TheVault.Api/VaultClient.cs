@@ -115,6 +115,9 @@ public sealed class VaultClient : IVaultClient
         return _service.ReadFileBytesAsync(BuildCli("cat", ("vpath", vpath)), cancellationToken);
     }
 
+    public Task<byte[]> ReadFileBytesAsync(string vpath, CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
+        _service.ReadFileBytesAsync(BuildCli("cat", ("vpath", vpath)), cancellationToken, maxDegreeOfParallelism);
+
     public IReadOnlyList<VaultUserView> GetUsers()
     {
         return _service.GetUsersView(BuildCli("users"));
@@ -228,6 +231,9 @@ public sealed class VaultClient : IVaultClient
         return CopyInternalAsync(from, to, options);
     }
 
+    public async Task CopyManyAsync(IReadOnlyList<VaultCopyRequest> requests, VaultExecutionOptions? options = null) =>
+        await ConsoleCapture.CaptureAsync(() => _service.CopyManyAsync(BuildCli("copy"), requests, options));
+
     public VaultNodeDetails Move(string from, string to, VaultExecutionOptions? options = null)
     {
         string normalizedTarget = VfsPath.Normalize(to);
@@ -271,6 +277,9 @@ public sealed class VaultClient : IVaultClient
     {
         return ConsoleCapture.CaptureAsync(() => _service.VerifyAsync(BuildCli("verify"), cancellationToken));
     }
+
+    public Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
+        ConsoleCapture.CaptureAsync(() => _service.VerifyAsync(BuildCli("verify"), cancellationToken, maxDegreeOfParallelism));
 
     private CommandLine BuildCli(string command, params (string Key, string? Value)[] options)
     {

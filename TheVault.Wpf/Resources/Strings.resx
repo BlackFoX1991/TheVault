@@ -1245,4 +1245,148 @@ will be permanently overwritten.</value>
   <data name="YesOverwrite" xml:space="preserve">
     <value>Overwrite</value>
   </data>
+  <data name="TooltipAppSettings" xml:space="preserve">
+    <value>Change the display language and application preferences.</value>
+  </data>
+  <data name="TooltipBack" xml:space="preserve">
+    <value>Go back to the previous location (Alt+Left).</value>
+  </data>
+  <data name="TooltipClassic" xml:space="preserve">
+    <value>Open the classic TheVault Explorer.</value>
+  </data>
+  <data name="TooltipClearFilter" xml:space="preserve">
+    <value>Clear the filter and show the current folder.</value>
+  </data>
+  <data name="TooltipCopy" xml:space="preserve">
+    <value>Copy the selected items to the clipboard (Ctrl+C).</value>
+  </data>
+  <data name="TooltipCopyTo" xml:space="preserve">
+    <value>Copy the selected item to another vault folder.</value>
+  </data>
+  <data name="TooltipCut" xml:space="preserve">
+    <value>Cut the selected items for moving within the vault (Ctrl+X).</value>
+  </data>
+  <data name="TooltipDelete" xml:space="preserve">
+    <value>Delete the selected items from the vault (Delete).</value>
+  </data>
+  <data name="TooltipDetails" xml:space="preserve">
+    <value>Show items with size, date, and access rights.</value>
+  </data>
+  <data name="TooltipEditText" xml:space="preserve">
+    <value>Open the selected file in the built-in text editor.</value>
+  </data>
+  <data name="TooltipExport" xml:space="preserve">
+    <value>Decrypt and save the selected files outside the vault.</value>
+  </data>
+  <data name="TooltipFilter" xml:space="preserve">
+    <value>Filter this folder by name as you type. Press Enter to search subfolders too.</value>
+  </data>
+  <data name="TooltipForward" xml:space="preserve">
+    <value>Go forward to the next location in history (Alt+Right).</value>
+  </data>
+  <data name="TooltipGenerateKey" xml:space="preserve">
+    <value>Generate a new password-protected key for TheVault.</value>
+  </data>
+  <data name="TooltipImportFiles" xml:space="preserve">
+    <value>Choose files to encrypt and import into this folder.</value>
+  </data>
+  <data name="TooltipImportFolder" xml:space="preserve">
+    <value>Encrypt and import a folder and its contents here.</value>
+  </data>
+  <data name="TooltipList" xml:space="preserve">
+    <value>Show items in a compact list.</value>
+  </data>
+  <data name="TooltipLock" xml:space="preserve">
+    <value>Lock the current vault session.</value>
+  </data>
+  <data name="TooltipMoveTo" xml:space="preserve">
+    <value>Move the selected item to another vault folder.</value>
+  </data>
+  <data name="TooltipNewFolder" xml:space="preserve">
+    <value>Create a subfolder in the current folder.</value>
+  </data>
+  <data name="TooltipNewText" xml:space="preserve">
+    <value>Create a text file in the current folder.</value>
+  </data>
+  <data name="TooltipOpenItem" xml:space="preserve">
+    <value>Open the selected file or folder (Enter).</value>
+  </data>
+  <data name="TooltipOpenWith" xml:space="preserve">
+    <value>Choose a Windows app to open the selected file.</value>
+  </data>
+  <data name="TooltipParentFolder" xml:space="preserve">
+    <value>Go to the parent folder (Alt+Up).</value>
+  </data>
+  <data name="TooltipPaste" xml:space="preserve">
+    <value>Paste the copied or cut items into this folder (Ctrl+V).</value>
+  </data>
+  <data name="TooltipPermissions" xml:space="preserve">
+    <value>View or manage access rights for the selected item.</value>
+  </data>
+  <data name="TooltipProperties" xml:space="preserve">
+    <value>View information about the selected item (Alt+Enter).</value>
+  </data>
+  <data name="TooltipProtectKey" xml:space="preserve">
+    <value>Store an existing private key in a password-protected container.</value>
+  </data>
+  <data name="TooltipPublicKey" xml:space="preserve">
+    <value>Export the public key for sharing.</value>
+  </data>
+  <data name="TooltipRecent" xml:space="preserve">
+    <value>Choose a vault from the recently opened list.</value>
+  </data>
+  <data name="TooltipRename" xml:space="preserve">
+    <value>Rename the selected item (F2).</value>
+  </data>
+  <data name="TooltipSearch" xml:space="preserve">
+    <value>Search by name in this folder and its accessible subfolders (Enter).</value>
+  </data>
+  <data name="TooltipTiles" xml:space="preserve">
+    <value>Show items as tiles with larger icons.</value>
+  </data>
+  <data name="TooltipUnlock" xml:space="preserve">
+    <value>Unlock the vault and resume this session.</value>
+  </data>
+  <data name="TooltipUsers" xml:space="preserve">
+    <value>View the users known to this vault.</value>
+  </data>
+  <data name="TooltipVaultSettings" xml:space="preserve">
+    <value>Manage vault passwords and integrity settings.</value>
+  </data>
+  <data name="TooltipVerify" xml:space="preserve">
+    <value>Check the vault journal and file integrity.</value>
+  </data>
+  <data name="FileWorkers" xml:space="preserve">
+    <value>Parallel file workers</value>
+  </data>
+  <data name="FileWorkersAutomatic" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="FileWorkersHint" xml:space="preserve">
+    <value>Limits parallel work during import, export, and copy. Use 1 for the lowest load or increase the limit to use more CPU and memory.</value>
+  </data>
+  <data name="SessionIdleMinutes" xml:space="preserve">
+    <value>Inactivity timeout (minutes)</value>
+  </data>
+  <data name="SessionMaximumMinutes" xml:space="preserve">
+    <value>Maximum session duration (minutes)</value>
+  </data>
+  <data name="SessionPolicyHint" xml:space="preserve">
+    <value>The session locks when either limit is reached. Applying changes locks the current session.</value>
+  </data>
+  <data name="SessionPolicyReadOnly" xml:space="preserve">
+    <value>Only the vault owner can change these limits, and the vault must have a chained journal.</value>
+  </data>
+  <data name="SessionPolicySave" xml:space="preserve">
+    <value>Save session policy</value>
+  </data>
+  <data name="SessionPolicyInvalid" xml:space="preserve">
+    <value>Enter limits from 1 to 1440 minutes. The inactivity timeout must be at most the maximum duration.</value>
+  </data>
+  <data name="SessionEditorDiscard" xml:space="preserve">
+    <value>Locking the session discards unsaved changes in this editor.</value>
+  </data>
+  <data name="SessionIdentityMismatch" xml:space="preserve">
+    <value>The vault or key does not match the locked session.</value>
+  </data>
 </root>

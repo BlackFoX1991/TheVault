@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Windows.Controls.Primitives;
 using Microsoft.Win32;
 
@@ -34,7 +35,7 @@ public partial class MainWindow
         Add("Users", ShowUsersAsync, () => Browsing);
         Add("Verify", () => RunAsync(T("CheckingIntegrity"), options => VerifyCoreAsync(options.CancellationToken, showReport: true)), () => Browsing);
         AddAction("Lock", Lock, () => Browsing);
-        AddAction("Unlock", Unlock, () => _locked && _running is null && !_dialogOpen);
+        Add("Unlock", UnlockAsync, () => IsLocked && _running is null && !_dialogOpen && _sessionDialogs.Count == 0);
         AddAction("GenerateKey", () => VaultDialogs.GenerateKey(this, _toolkit, _session?.Overview.CryptoProfile ?? VaultCryptoProfile.Rsa));
         AddAction("ProtectKey", () => VaultDialogs.ProtectKey(this, _toolkit));
         AddAction("PublicKey", () => VaultDialogs.ExportPublicKey(this, _toolkit, _session?.SessionInfo.KeyPath));
@@ -95,8 +96,16 @@ public partial class MainWindow
 
     private async Task ExecuteCommandAsync(Func<Task> execute)
     {
+        long epoch = _sessionEpoch;
+        CheckIdle();
+        if (epoch != _sessionEpoch)
+            return;
         try { await execute(); }
-        catch (Exception ex) { ExplorerDialog.Message(this, "TheVault", ExplorerDialog.DescribeError(ex), error: true); }
+        catch (Exception ex)
+        {
+            if (epoch == _sessionEpoch)
+                ExplorerDialog.Message(this, "TheVault", ExplorerDialog.DescribeError(ex), error: true);
+        }
     }
 
     private async Task NewVaultAsync()
@@ -147,7 +156,14 @@ public partial class MainWindow
 
     private async Task VaultSettingsAsync()
     {
-        var result = VaultDialogs.VaultSettings(this, _session!);
+        var result = VaultDialogs.VaultSettings(this, _session!, _sessionPolicy!);
+        if (!HasSession || CheckIdle())
+            return;
+        if (result.PolicyChanged)
+        {
+            Lock();
+            return;
+        }
         if (result.UpdatedConnection is { } connection)
         {
             async Task Reopen(VaultExecutionOptions options)
@@ -166,7 +182,21 @@ public partial class MainWindow
         CancelSizes();
         ClearFileTiming();
         _session = null;
+        _sessionPolicy = null;
+        _deadline = null;
+        _clipboard = null;
+        _dragged = null;
         _directory = null;
+        _rootNode = null;
+        _selectedFolder = null;
+        _history.Clear();
+        _historyIndex = -1;
+        _filterText = "";
+        _searchTerm = null;
+        _directoryStats = null;
+        _operationStatus = "";
+        Changed(nameof(FilterText));
+        Changed(nameof(OperationStatus));
         _integrity = IntegrityState.Unchecked;
         _directories.Clear();
         RenderEntries([]);
@@ -193,7 +223,8 @@ public partial class MainWindow
     {
         try
         {
-            var report = await Task.Run(() => Client.VerifyAsync(token), token);
+            int? workers = UiStateStore.Instance.FileWorkerCount;
+            var report = await Task.Run(() => Client.VerifyAsync(token, workers), token);
             _integrity = report.Any(line => line.StartsWith("Content check partial:", StringComparison.Ordinal))
                 ? IntegrityState.Partial : IntegrityState.Verified;
             if (showReport)
@@ -213,25 +244,12 @@ public partial class MainWindow
         VaultDialogs.Users(this, users);
     });
 
-    private void Lock()
+    private async Task UnlockAsync()
     {
-        _locked = true;
-        CancelSizes();
-        ClearFileTiming();
-        Breadcrumbs.Clear();
-        InfoRows.Clear();
-        _filterText = "";
-        Changed(nameof(FilterText));
-        NotifyState();
-    }
-
-    private void Unlock()
-    {
-        if (!VaultDialogs.Unlock(this, _toolkit, _session!))
+        if (_lockedVault is not { } locked || VaultDialogs.Unlock(this, _toolkit, locked) is not { } session)
             return;
-        _locked = false;
-        DisplayDirectory(_directory!);
-        _externalDocuments.Resume();
+
+        await RunAsync(T("OpeningVault"), options => OpenSessionAsync(session, options), allowLocked: true);
     }
 
     private async Task NavigateFromHistoryAsync(int index) =>
@@ -285,7 +303,8 @@ public partial class MainWindow
 
     private async Task NewTextAsync()
     {
-        if (VaultDialogs.EditText(this, VaultPathUtility.Combine(_currentPath, T("NewTextFilename")), [], create: true, writable: true) is not { } edit)
+        using var edit = VaultDialogs.EditText(this, VaultPathUtility.Combine(_currentPath, T("NewTextFilename")), [], create: true, writable: true);
+        if (edit is null || !HasSession || CheckIdle())
             return;
         VaultDirectoryView? destination = null;
         string parent = VaultPathUtility.GetParent(edit.Path);
@@ -304,14 +323,25 @@ public partial class MainWindow
         ExplorerEntry entry = SingleSelected()!;
         byte[]? content = null;
         await RunAsync(T("DecryptingTextFile"), async options =>
-            content = await Task.Run(() => Client.ReadFileBytesAsync(entry.Path, options.CancellationToken), options.CancellationToken),
+            content = await Task.Run(() => Client.ReadFileBytesAsync(entry.Path, options.CancellationToken, options.MaxDegreeOfParallelism),
+                options.CancellationToken),
             fileOperation: FileOperationKind.Decrypt);
         if (content is null)
             return;
 
-        if (VaultDialogs.EditText(this, entry.Path, content, create: false, writable: entry.Source.CanWrite) is { } edit)
-            await MutateAsync(T("EncryptingTextFile"), options => Client.WriteBytesAsync(edit.Path, edit.Content, options),
-                FileOperationKind.Encrypt);
+        try
+        {
+            if (!HasSession || CheckIdle())
+                return;
+            using var edit = VaultDialogs.EditText(this, entry.Path, content, create: false, writable: entry.Source.CanWrite);
+            if (edit is not null && HasSession && !CheckIdle())
+                await MutateAsync(T("EncryptingTextFile"), options => Client.WriteBytesAsync(edit.Path, edit.Content, options),
+                    FileOperationKind.Encrypt);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(content);
+        }
     }
 
     private async Task ChooseFilesAsync(string destination)
@@ -330,8 +360,10 @@ public partial class MainWindow
 
     private bool ShowWpfFileDialog(CommonDialog dialog)
     {
+        if (CheckIdle()) return false;
+        long epoch = _sessionEpoch;
         _dialogOpen = true;
-        try { return dialog.ShowDialog(this) == true; }
+        try { return dialog.ShowDialog(this) == true && epoch == _sessionEpoch && !CheckIdle(); }
         finally { FinishDialog(); }
     }
 
@@ -386,7 +418,7 @@ public partial class MainWindow
         ExplorerEntry entry = SingleSelected()!;
         if (VaultDialogs.Destination(this, mode, entry.Path) is not { } target)
             return;
-        await MutateAsync(T("RefreshingVault"), options => mode == PathOperationMode.Copy
+        await MutateAsync(T(mode == PathOperationMode.Copy ? "CopyingItems" : "RefreshingVault"), options => mode == PathOperationMode.Copy
             ? Client.CopyAsync(entry.Path, target, options)
             : Client.MoveAsync(entry.Path, target, options));
     }
@@ -447,15 +479,19 @@ public partial class MainWindow
 
         await MutateAsync(clipboard.Move ? T("MovingItems") : T("CopyingItems"), async options =>
         {
+            if (!clipboard.Move)
+            {
+                await Client.CopyManyAsync(clipboard.Items.Select(entry =>
+                    new VaultCopyRequest(entry.Path, VaultPathUtility.Combine(target, entry.Source.Name))).ToArray(), options);
+                return;
+            }
+
             foreach (ExplorerEntry entry in clipboard.Items)
             {
                 string path = VaultPathUtility.Combine(target, entry.Source.Name);
-                if (clipboard.Move)
-                    await Client.MoveAsync(entry.Path, path, options);
-                else
-                    await Client.CopyAsync(entry.Path, path, options);
+                await Client.MoveAsync(entry.Path, path, options);
             }
-            if (clipboard.Move && ReferenceEquals(_clipboard, clipboard))
+            if (ReferenceEquals(_clipboard, clipboard))
                 _clipboard = null;
         });
     }
@@ -475,11 +511,12 @@ public partial class MainWindow
             }
             catch
             {
-                try { await ReloadAsync(CancellationToken.None); }
+                try { if (HasSession && !CheckIdle()) await ReloadAsync(CancellationToken.None); }
                 catch { _directories.Clear(); }
                 throw;
             }
-            await ReloadAsync(CancellationToken.None);
+            if (HasSession && !CheckIdle())
+                await ReloadAsync(CancellationToken.None);
         }, fileOperation: fileOperation);
     }
 
@@ -573,17 +610,18 @@ public partial class MainWindow
             fileOperation: FileOperationKind.Decrypt);
     }
 
-    internal bool CanReviewExternalEdits => Ready;
-    internal bool IsCurrentSession(VaultSessionContext origin) => HasSession && ReferenceEquals(_session, origin);
+    internal bool CanReviewExternalEdits => Browsing;
+    internal bool IsCurrentSession(string vaultId, string actorId) => !CheckIdle() && _session is { } session
+        && session.Overview.VaultId == vaultId && session.SessionInfo.ActorId == actorId;
 
-    internal async Task<bool> ReimportExternalAsync(VaultSessionContext origin, ExplorerEntry entry, string localPath)
+    internal async Task<bool> ReimportExternalAsync(string vaultId, string actorId, ExplorerEntry entry, string localPath)
     {
-        if (!IsCurrentSession(origin) || !Ready)
+        if (!IsCurrentSession(vaultId, actorId) || !Ready)
             return false;
         bool saved = false;
         await MutateAsync(T("EncryptingEdits"), async options =>
         {
-            await origin.Client.WriteFromFileAsync(entry.Path, localPath, options);
+            await Client.WriteFromFileAsync(entry.Path, localPath, options);
             saved = true;
         }, FileOperationKind.Encrypt);
         return saved;

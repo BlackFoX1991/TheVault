@@ -78,6 +78,25 @@ internal sealed class UiStateStore
         set { lock (_sync) { _state.DefaultCompressContent = value; PersistState(); } }
     }
 
+    public int? FileWorkerCount
+    {
+        get
+        {
+            lock (_sync)
+                return _state.FileWorkerCount is int workers ? Math.Clamp(workers, 1, VaultExecutionOptions.MaximumFileWorkers) : null;
+        }
+        set
+        {
+            lock (_sync)
+            {
+                if (_state.FileWorkerCount == value)
+                    return;
+                _state.FileWorkerCount = value;
+                PersistState();
+            }
+        }
+    }
+
     public bool DefaultPreferExternalKey
     {
         get { lock (_sync) { return _state.DefaultPreferExternalKey; } }

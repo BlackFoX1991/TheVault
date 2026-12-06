@@ -29,6 +29,11 @@ for future launches. German (Germany) and Russian (Russia) are also available.
 - The status bar shows elapsed time while files are encrypted or decrypted, and reports how long
   the last file operation took. Imports and exports with measurable byte progress also show a
   remaining-time estimate once enough progress has been made.
+- **File → Settings… → General → Parallel file workers** controls the load during import, export,
+  copy, and file integrity checks. **Automatic** uses up to four workers based on the available logical processors. Choose
+  **1** to process files and chunks serially or choose **2–8** to raise the limit. The setting applies
+  to the next operation and is shared with the classic Explorer. Multiple files can run side by side,
+  and a large file can use multiple workers for its 4 MiB chunks.
 - Use the breadcrumb or **Alt+Left**, **Alt+Right**, and **Alt+Up** to navigate. Drop files or
   folders from Windows into the listing to import them. Drag entries within the vault to copy
   them. Hold **Shift** to move entries when your permissions allow it.
@@ -40,6 +45,12 @@ Explorer** opens the original interface.
 **Vault → Vault settings** offers password changes and integrity tools. Repairing the
 integrity manifest and resetting the rollback anchor are separate actions with their own
 confirmation prompts.
+
+**Vault → Vault settings → Security** shows the idle and maximum duration for the WPF session.
+The defaults are five minutes idle and fifteen minutes total. The vault owner can change both
+limits for a vault with a chained journal by authenticating again. Applying the change locks the
+current session. Windows session lock and suspend also lock the vault. When the built-in editor
+closes on a lock, unsaved edits are discarded and TheVault clears the plaintext buffers it owns.
 
 ---
 
