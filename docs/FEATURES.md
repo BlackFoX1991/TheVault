@@ -3,7 +3,7 @@
 A complete, categorized list of what TheVault does.
 
 ## Architecture
-- Three-layer .NET 10 solution: `TheVault` (core engine + CLI), `TheVault.Api` (programmatic client/toolkit facade), `TheVault.WinForms` (desktop GUI)
+- Three-layer .NET 10 solution with `TheVault` (core engine and CLI), `TheVault.Api` (client and toolkit), and `TheVault.Wpf` (Windows desktop application)
 - Clean separation: the GUI talks only through `IVaultClient` / `IVaultToolkit`, never directly to the engine
 - Stateless service core - each operation opens, verifies, acts, and disposes
 
@@ -63,20 +63,20 @@ A complete, categorized list of what TheVault does.
 - Interactive REPL shell (`repl`/`shell`) with cd/ls/tree/cat/import/export/write/grant, scripting via `--script`
 - Hidden password entry; scriptable via explicit options
 
-## GUI (WinForms desktop)
+## GUI (WPF desktop)
 - Explorer-style window with folder tree + file list, breadcrumb, drag-and-drop import/export/move
 - Create-new-vault dialog (all options) and open-existing-vault dialog, both launched from the main window (no startup wizard)
-- Recent-vaults list, vault settings, app-wide settings (auto-lock, verify-on-open, defaults)
+- Recent-vaults list, vault settings, and app-wide settings for language, icons, verify-on-open, and defaults
 - Auto-lock with password re-entry; session info panel
-- Progress dialog with status, current item, elapsed/remaining time, cancellation
+- Progress indicators with elapsed and estimated remaining time, plus cancellation for supported operations
 - Node properties & permissions management, user list, key-tool dialogs
 - Per-operation progress for long imports/exports
 
-## Built-in text editor (Notepad-style)
-- Edits text files in-vault without exporting; no tabs, just the essentials
+## Built-in text editor
+- Edits text files directly in the vault, with one multi-tab editor per vault session
 - Detects and preserves the original encoding (BOM-based UTF-8/16/32, UTF-8 heuristic, ANSI/system code page) and original line endings (CRLF/LF/CR)
-- Status bar shows the detected encoding in detail
-- Click the status bar to manually change encoding from a menu of common encodings plus the full installed code-page catalogue
+- Tools offers encoding, line endings, indentation, and syntax highlighting
+- Save All and conflict checks protect concurrent vault edits
 - Binary files detected and shown read-only to prevent corruption
 
 ## Quality / build

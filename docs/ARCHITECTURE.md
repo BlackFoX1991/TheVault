@@ -10,7 +10,7 @@ at developers and security reviewers.
 |---|---|---|
 | `TheVault` | `net10.0` | Core engine + CLI. Contains all cryptography, storage, and the VFS. |
 | `TheVault.Api` | `net10.0` | Thin client/toolkit facade (`IVaultClient`, `IVaultToolkit`) over the engine. |
-| `TheVault.WinForms` | `net10.0-windows` | Desktop GUI. Talks only through `TheVault.Api`. |
+| `TheVault.Wpf` | `net10.0-windows` | Windows desktop application. Uses `TheVault.Api` for vault operations. |
 | `TheVault.Tests` | `net10.0` | xUnit test suite. |
 
 Inside `TheVault`:

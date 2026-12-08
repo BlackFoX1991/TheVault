@@ -375,9 +375,11 @@ internal sealed class ExplorerDialog : Window
     {
         dialog.Owner = owner;
         var dpi = VisualTreeHelper.GetDpi(owner);
-        var workArea = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(owner).EnsureHandle()).WorkingArea;
-        dialog.Width = Math.Min(dialog.Width, workArea.Width / dpi.DpiScaleX);
-        dialog._autoSizeHeightLimit = workArea.Height / dpi.DpiScaleY * .92;
+        var monitor = WindowMonitor.GetBounds(new WindowInteropHelper(owner).EnsureHandle());
+        double workWidth = monitor is { } display ? display.WorkArea.Width / dpi.DpiScaleX : SystemParameters.WorkArea.Width;
+        double workHeight = monitor is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY : SystemParameters.WorkArea.Height;
+        dialog.Width = Math.Min(dialog.Width, workWidth);
+        dialog._autoSizeHeightLimit = workHeight * .92;
         for (Window? window = owner; window is not null; window = window.Owner)
         {
             if (window is MainWindow explorer)

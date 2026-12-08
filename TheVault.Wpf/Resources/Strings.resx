@@ -727,9 +727,6 @@ Public key
   <data name="Open" xml:space="preserve">
     <value>Open</value>
   </data>
-  <data name="OpenClassic" xml:space="preserve">
-    <value>Open classic Explorer</value>
-  </data>
   <data name="OpenFolder" xml:space="preserve">
     <value>Open folder</value>
   </data>
@@ -1251,9 +1248,6 @@ will be permanently overwritten.</value>
   <data name="TooltipBack" xml:space="preserve">
     <value>Go back to the previous location (Alt+Left).</value>
   </data>
-  <data name="TooltipClassic" xml:space="preserve">
-    <value>Open the classic TheVault Explorer.</value>
-  </data>
   <data name="TooltipClearFilter" xml:space="preserve">
     <value>Clear the filter and show the current folder.</value>
   </data>
@@ -1589,5 +1583,8 @@ will be permanently overwritten.</value>
   </data>
   <data name="EditorSettingsTitle" xml:space="preserve">
     <value>Editor settings</value>
+  </data>
+  <data name="AboutTheVault" xml:space="preserve">
+    <value>About TheVault</value>
   </data>
 </root>

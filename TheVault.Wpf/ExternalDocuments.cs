@@ -2,8 +2,8 @@ using System.Diagnostics;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Windows.Interop;
 using System.Windows.Threading;
-using Forms = System.Windows.Forms;
 
 namespace TheVault.Wpf;
 
@@ -22,7 +22,7 @@ internal sealed class ExternalDocuments : IDisposable
         _timer.Tick += async (_, _) => await ReviewPendingAsync();
     }
 
-    public async Task OpenAsync(VaultSessionContext origin, ExplorerEntry entry, Forms.IWin32Window owner, bool usePicker,
+    public async Task OpenAsync(VaultSessionContext origin, ExplorerEntry entry, bool usePicker,
         VaultExecutionOptions options, Action onDecrypted)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"TheVault.Wpf-{Guid.NewGuid():N}");
@@ -52,7 +52,7 @@ internal sealed class ExternalDocuments : IDisposable
             _documents.Add(document);
             if (usePicker)
             {
-                if (!NativeOpenWith.Show(owner, path))
+                if (!NativeOpenWith.Show(new WindowInteropHelper(_window).EnsureHandle(), path))
                     Remove(document, wipe: true);
             }
             else

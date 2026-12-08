@@ -29,8 +29,8 @@ public partial class MainWindow
         Add("Recent", OpenRecentAsync);
         AddAction("Exit", Close, () => _running is null);
         AddAction("Cancel", () => _running?.Cancel(), () => CanCancel);
-        AddAction("Classic", OpenClassic);
         AddAction("AppSettings", AppSettings);
+        AddAction("About", () => VaultDialogs.About(this), () => !_closed && _running is null && !_dialogOpen);
         Add("VaultSettings", VaultSettingsAsync, () => Browsing);
         Add("Users", ShowUsersAsync, () => Browsing);
         Add("Verify", () => RunAsync(T("CheckingIntegrity"), options => VerifyCoreAsync(options.CancellationToken, showReport: true)), () => Browsing);
@@ -124,20 +124,6 @@ public partial class MainWindow
     {
         if (VaultDialogs.ChooseRecent(this, _session?.Overview.VaultPath) is { } entry)
             await OpenVaultAsync(entry);
-    }
-
-    private void OpenClassic()
-    {
-        using MainForm classic = new(_toolkit);
-        _dialogOpen = true;
-        try { classic.ShowDialog(DialogOwner); }
-        finally { FinishDialog(); }
-        if (_session is not null)
-        {
-            _directories.Clear();
-            _integrity = IntegrityState.Unchecked;
-            NotifyState();
-        }
     }
 
     private void AppSettings()
@@ -565,7 +551,7 @@ public partial class MainWindow
     {
         VaultSessionContext origin = _session!;
         await RunAsync(T("DecryptingToOpen"), options =>
-            _externalDocuments.OpenAsync(origin, entry, DialogOwner, usePicker, options, () => FinishFileTiming(FileOperationResult.Completed)),
+            _externalDocuments.OpenAsync(origin, entry, usePicker, options, () => FinishFileTiming(FileOperationResult.Completed)),
             fileOperation: FileOperationKind.Decrypt);
     }
 

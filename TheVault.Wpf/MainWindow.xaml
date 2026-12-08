@@ -87,6 +87,8 @@
                     <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" SmallImageSource="{StaticResource FolderAddIcon}" ToolTip="{local:Tr NewVaultShortcut}"/>
                     <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" SmallImageSource="{StaticResource FolderOpenIcon}" ToolTip="{local:Tr OpenVaultShortcut}"/>
                     <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" SmallImageSource="{StaticResource RefreshIcon}" ToolTip="{local:Tr RefreshShortcut}"/>
+                    <r:RibbonButton x:Name="AboutButton" Label="{local:Tr AboutTheVault}" Command="{Binding Commands[About]}"
+                                    SmallImageSource="{StaticResource InfoIcon}" ToolTip="{local:Tr AboutTheVault}" AutomationProperties.Name="{local:Tr AboutTheVault}"/>
                 </r:RibbonQuickAccessToolBar>
             </r:Ribbon.QuickAccessToolBar>
             <r:RibbonTab Header="{local:Tr File}" KeyTip="{local:Tr FileKeyTip}">
@@ -101,8 +103,6 @@
                 <r:RibbonGroup Header="{local:Tr Application}">
                     <r:RibbonButton Label="{local:Tr SettingsAction}" Command="{Binding Commands[AppSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"
                                     ToolTip="{local:Tr TooltipAppSettings}"/>
-                    <r:RibbonButton Label="{local:Tr OpenClassic}" Command="{Binding Commands[Classic]}" LargeImageSource="{StaticResource ExternalIcon}" SmallImageSource="{StaticResource ExternalIcon}"
-                                    ToolTip="{local:Tr TooltipClassic}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr Home}">

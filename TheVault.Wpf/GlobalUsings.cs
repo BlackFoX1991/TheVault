@@ -10,5 +10,4 @@ global using System.Windows.Input;
 global using System.Windows.Media;
 global using TheVault.Api;
 global using TheVault.Models;
-global using TheVault.WinForms;
 global using static TheVault.Wpf.UiLanguage;

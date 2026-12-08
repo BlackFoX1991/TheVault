@@ -6,7 +6,6 @@ using System.Runtime.CompilerServices;
 using System.Windows.Data;
 using System.Windows.Interop;
 using System.Windows.Threading;
-using Forms = System.Windows.Forms;
 
 namespace TheVault.Wpf;
 
@@ -64,12 +63,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         SetBinding(LanguageProperty, new Binding(nameof(UiLanguage.Language)) { Source = UiLanguage.Instance });
         DataContext = this;
         LoadIcons();
-        SetLayout(UiStateStore.Instance.EntryListViewMode switch
-        {
-            Forms.View.Tile or Forms.View.LargeIcon => LayoutMode.Tiles,
-            Forms.View.List or Forms.View.SmallIcon => LayoutMode.List,
-            _ => LayoutMode.Details
-        }, persist: false);
+        SetLayout(UiStateStore.Instance.EntryListViewMode, persist: false);
         PreviewMouseMove += RecordInput;
         PreviewKeyDown += RecordInput;
         PreviewMouseDown += RecordInput;
@@ -179,8 +173,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private ImageSource IconResource(string name) => (ImageSource)FindResource(name + "Icon");
     private Brush ResourceBrush(string name) => (Brush)FindResource(name);
-    private Forms.IWin32Window DialogOwner => new Win32Owner(new WindowInteropHelper(this).EnsureHandle());
-    private sealed record Win32Owner(IntPtr Handle) : Forms.IWin32Window;
 
     private void NotifyState()
     {
@@ -658,7 +650,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             foreach (ExplorerEntry entry in selected)
                 ActiveSelection.Add(entry);
             if (persist)
-                UiStateStore.Instance.EntryListViewMode = layout switch { LayoutMode.Tiles => Forms.View.Tile, LayoutMode.List => Forms.View.List, _ => Forms.View.Details };
+                UiStateStore.Instance.EntryListViewMode = layout;
         }
         finally
         {
@@ -712,7 +704,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         Width = Math.Min(bounds.Width, desktop.Width);
         Height = Math.Min(bounds.Height, desktop.Height);
-        if (layout.WindowState == Forms.FormWindowState.Maximized)
+        if (layout.WindowState == WindowState.Maximized)
             WindowState = WindowState.Maximized;
     }
 
@@ -729,7 +721,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 UiStateStore.Instance.SaveWpfWindowLayout(new WindowLayoutSettings
                 {
                     Left = (int)bounds.Left, Top = (int)bounds.Top, Width = (int)bounds.Width, Height = (int)bounds.Height,
-                    WindowState = WindowState == WindowState.Maximized ? Forms.FormWindowState.Maximized : Forms.FormWindowState.Normal
+                    WindowState = WindowState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal
                 });
         }
         base.OnClosing(e);
@@ -748,5 +740,4 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
 
     private enum IntegrityState { Unchecked, Verified, Partial, Failed }
-    private enum LayoutMode { Details, List, Tiles }
 }

@@ -727,9 +727,6 @@
   <data name="Open" xml:space="preserve">
     <value>Öffnen</value>
   </data>
-  <data name="OpenClassic" xml:space="preserve">
-    <value>Klassischen Explorer öffnen</value>
-  </data>
   <data name="OpenFolder" xml:space="preserve">
     <value>Ordner öffnen</value>
   </data>
@@ -1251,9 +1248,6 @@ werden dauerhaft überschrieben.</value>
   <data name="TooltipBack" xml:space="preserve">
     <value>Zum vorherigen Ort zurückkehren (Alt+Pfeil links).</value>
   </data>
-  <data name="TooltipClassic" xml:space="preserve">
-    <value>Den klassischen TheVault-Explorer öffnen.</value>
-  </data>
   <data name="TooltipClearFilter" xml:space="preserve">
     <value>Filter zurücksetzen und den aktuellen Ordner anzeigen.</value>
   </data>
@@ -1589,5 +1583,8 @@ werden dauerhaft überschrieben.</value>
   </data>
   <data name="EditorSettingsTitle" xml:space="preserve">
     <value>Editor-Einstellungen</value>
+  </data>
+  <data name="AboutTheVault" xml:space="preserve">
+    <value>Über TheVault</value>
   </data>
 </root>
