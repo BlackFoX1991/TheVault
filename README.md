@@ -1,3 +1,5 @@
+![thevault_logo](https://github.com/BlackFoX1991/TheVault/blob/9fb619832b036036aba257e9d4ae703014cd2a1e/Assets/TheVault_Logo.png)
+
 # TheVault
 
 **TheVault** is an end-to-end encrypted, virtual file system with a built-in audit trail,
