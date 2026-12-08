@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
-using System.Windows.Forms;
 
 namespace TheVault.Wpf;
 
@@ -19,15 +18,13 @@ internal static class MaximizedWindowBounds
 
     private static IntPtr ApplyWorkArea(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (message != WmGetMinMaxInfo)
+        if (message != WmGetMinMaxInfo || WindowMonitor.GetBounds(hwnd) is not { } screen)
             return IntPtr.Zero;
 
-        Screen screen = Screen.FromHandle(hwnd);
-        var monitor = screen.Bounds;
-        var work = screen.WorkingArea;
+        var (monitor, work) = screen;
         var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
-        info.MaxPosition = new NativePoint(work.Left - monitor.Left, work.Top - monitor.Top);
-        info.MaxSize = new NativePoint(work.Width, work.Height);
+        info.MaxPosition = new NativePoint((int)(work.Left - monitor.Left), (int)(work.Top - monitor.Top));
+        info.MaxSize = new NativePoint((int)work.Width, (int)work.Height);
         Marshal.StructureToPtr(info, lParam, false);
 
         // Let WPF continue to apply the window's normal resize limits.

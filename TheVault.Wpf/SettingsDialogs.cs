@@ -330,8 +330,7 @@ internal static partial class VaultDialogs
         {
             string? filename = ExplorerDialog.PickFile(dialog, T("SelectIcon"), T("ImageFilter"), "");
             if (filename is null) return null;
-            using var image = FileIconCatalog.LoadFromFile(filename);
-            return FileIconCatalog.Encode(image);
+            return FileIconCatalog.EncodeFile(filename);
         }
 
         dialog.AcceptAsync = () =>

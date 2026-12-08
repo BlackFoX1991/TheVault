@@ -121,7 +121,6 @@ The solution contains:
 - `TheVault` - the core engine and CLI (`net10.0`)
 - `TheVault.Api` - the programmatic client/toolkit (`net10.0`)
 - `TheVault.Wpf` - the Windows desktop GUI (`net10.0-windows`)
-- `TheVault.WinForms` - classic Explorer and shared desktop settings and workflows (`net10.0-windows`)
 - `TheVault.Tests` - the xUnit test suite
 
 ---

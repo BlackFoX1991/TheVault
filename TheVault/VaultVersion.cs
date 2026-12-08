@@ -9,10 +9,10 @@ namespace TheVault;
 /// </summary>
 public static class VaultVersion
 {
-    /// <summary>The plain version number, e.g. <c>0.7.0</c> (without any build-metadata suffix).</summary>
+    /// <summary>The plain version number without a build-metadata suffix.</summary>
     public static string Number { get; } = Resolve();
 
-    /// <summary>The version prefixed for display, e.g. <c>v0.7.0</c>.</summary>
+    /// <summary>The version prefixed with <c>v</c> for display.</summary>
     public static string Display => "v" + Number;
 
     private static string Resolve()

@@ -727,9 +727,6 @@
   <data name="Open" xml:space="preserve">
     <value>Открыть</value>
   </data>
-  <data name="OpenClassic" xml:space="preserve">
-    <value>Открыть классический проводник</value>
-  </data>
   <data name="OpenFolder" xml:space="preserve">
     <value>Открыть папку</value>
   </data>
@@ -1251,9 +1248,6 @@
   <data name="TooltipBack" xml:space="preserve">
     <value>Вернуться к предыдущему расположению (Alt+←).</value>
   </data>
-  <data name="TooltipClassic" xml:space="preserve">
-    <value>Открыть классический проводник TheVault.</value>
-  </data>
   <data name="TooltipClearFilter" xml:space="preserve">
     <value>Сбросить фильтр и показать содержимое текущей папки.</value>
   </data>
@@ -1589,5 +1583,8 @@
   </data>
   <data name="EditorSettingsTitle" xml:space="preserve">
     <value>Настройки редактора</value>
+  </data>
+  <data name="AboutTheVault" xml:space="preserve">
+    <value>О TheVault</value>
   </data>
 </root>

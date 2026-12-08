@@ -1,8 +1,0 @@
-{
-  "profiles": {
-    "TheVault.GUI": {
-      "commandName": "Project",
-      "commandLineArgs": "--no-wizard"
-    }
-  }
-}

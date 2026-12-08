@@ -3,18 +3,15 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <ApplicationIcon>../TheVault.WinForms/the_vault_multisize.ico</ApplicationIcon>
+    <ApplicationIcon>Assets/the_vault_multisize.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- The WPF executable declares DPI awareness before WPF or WinForms loads. -->
-    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets/TheVault-Logo.png" />
     <None Update="AvalonEdit-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
     <ProjectReference Include="../TheVault.Api/TheVault.Api.csproj" />
-    <ProjectReference Include="../TheVault.WinForms/TheVault.GUI.csproj" />
   </ItemGroup>
 </Project>

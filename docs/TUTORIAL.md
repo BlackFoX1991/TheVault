@@ -173,7 +173,7 @@ vfs:owner:/root/docs> exit
 Everything above is available with dialogs and drag-and-drop in the desktop app:
 
 ```powershell
-TheVault.GUI
+TheVault.Wpf
 ```
 
 Continue with the **[GUI guide](GUI.md)**.
