@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using TheVault.Cli;
+using TheVault.Models;
 using TheVault.Services;
 using Xunit;
 
@@ -25,6 +27,40 @@ public sealed class VaultLifecycleTests
         string read = await vault.ReadTextAsync("/root/hello.txt");
 
         Assert.Equal("Hallo Welt", read);
+    }
+
+    [Fact]
+    public async Task EditorSave_RejectsConflictingWritesAndDoesNotRecreateDeletedFile()
+    {
+        using TestVault vault = await TestVault.CreateInitializedAsync();
+        const string path = "/root/editor.txt";
+        CommandLine cli = vault.Cli("write", ("vpath", path));
+        VaultService service = new();
+        await service.WriteEditedFileBytesAsync(cli, "original"u8.ToArray(), expectedSha256: null);
+        var samePath = await Assert.ThrowsAsync<VaultFileConflictException>(() =>
+            service.WriteEditedFileBytesAsync(cli, "duplicate"u8.ToArray(), expectedSha256: null));
+        Assert.True(samePath.Creating);
+
+        byte[] fingerprint = SHA256.HashData("original"u8);
+        async Task<bool> TryEdit(byte[] bytes)
+        {
+            try
+            {
+                await service.WriteEditedFileBytesAsync(cli, bytes, fingerprint);
+                return true;
+            }
+            catch (VaultFileConflictException) { return false; }
+        }
+
+        bool[] saved = await Task.WhenAll(TryEdit("first"u8.ToArray()), TryEdit("second"u8.ToArray()));
+        Assert.Single(saved, value => value);
+        Assert.Equal(saved[0] ? "first" : "second", await vault.ReadTextAsync(path));
+
+        await vault.RunAsync("delete", ("vpath", path));
+        var removed = await Assert.ThrowsAsync<VaultFileConflictException>(() =>
+            service.WriteEditedFileBytesAsync(cli, "recreated"u8.ToArray(), fingerprint));
+        Assert.False(removed.Creating);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReadFileBytesAsync(vault.Cli("cat", ("vpath", path))));
     }
 
     [Fact]

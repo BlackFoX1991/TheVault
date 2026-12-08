@@ -193,7 +193,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
 
     internal async Task RunAsync(string status, Func<VaultExecutionOptions, Task> work, bool allowCancel = true,
-        Action? onError = null, FileOperationKind fileOperation = FileOperationKind.None, bool allowLocked = false)
+        Action? onError = null, FileOperationKind fileOperation = FileOperationKind.None, bool allowLocked = false, Window? errorOwner = null)
     {
         if (_running is not null || _closed || (CheckIdle() && !allowLocked))
             return;
@@ -249,7 +249,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if (timed) FinishFileTiming(FileOperationResult.Failed);
             onError?.Invoke();
             UpdateProgress(timed && _fileTiming?.Result == FileOperationResult.Failed ? "" : T("OperationFailed"), null);
-            ExplorerDialog.Message(this, status, ExplorerDialog.DescribeError(ex), error: true);
+            ExplorerDialog.Message(errorOwner is { IsVisible: true } ? errorOwner : this, status, ExplorerDialog.DescribeError(ex), error: true);
         }
         finally
         {
@@ -361,6 +361,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (epoch != _sessionEpoch)
             return;
 
+        if (_editorWindow?.ConfirmCloseWindow() == false || epoch != _sessionEpoch)
+            return;
+        CloseTextEditor();
         CancelSizes();
         ClearFileTiming();
         _session = session;
@@ -717,6 +720,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_running is not null)
             e.Cancel = true;
+        if (!e.Cancel && _editorWindow?.ConfirmCloseWindow() == false)
+            e.Cancel = true;
         if (!e.Cancel && UiStateStore.Instance.RememberWindowLayout)
         {
             Rect bounds = RestoreBounds;
@@ -733,6 +738,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        CloseTextEditor();
         StopSessionMonitoring();
         _idleTimer.Stop();
         _fileTimer.Stop();

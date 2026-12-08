@@ -1,0 +1,81 @@
+<UserControl x:Class="TheVault.Wpf.TextEditor" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:TheVault.Wpf"
+             xmlns:avalon="http://icsharpcode.net/sharpdevelop/avalonedit"
+             xmlns:editing="clr-namespace:ICSharpCode.AvalonEdit.Editing;assembly=ICSharpCode.AvalonEdit">
+    <UserControl.Resources>
+        <Style x:Key="EditorBar" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource HeaderBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+        </Style>
+        <Style x:Key="EditorToolButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Padding" Value="0"/>
+        </Style>
+        <Style x:Key="EditorSearchButton" TargetType="Button" BasedOn="{StaticResource DialogSecondaryButton}">
+            <Setter Property="Background" Value="{StaticResource PanelBrush}"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+        </Style>
+        <Style TargetType="editing:LineNumberMargin">
+            <Setter Property="Margin" Value="6,0,8,0"/>
+        </Style>
+    </UserControl.Resources>
+    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="{StaticResource PanelBrush}">
+            <DockPanel>
+                <Border x:Name="SearchBar" DockPanel.Dock="Top" Style="{StaticResource EditorBar}" BorderThickness="0,0,0,1"
+                        Padding="7" Visibility="Collapsed">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource EditorToolButton}" Content="×" FontSize="20"
+                                    AutomationProperties.Name="{local:Tr Close}" ToolTip="{local:Tr Close}" Click="CloseSearch_Click"/>
+                            <Label DockPanel.Dock="Left" Content="{local:Tr EditorFind}" Target="{Binding ElementName=Query}"
+                                   VerticalAlignment="Center" Padding="0" Margin="0,0,7,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource EditorSearchButton}" Content="{local:Tr EditorNext}"
+                                    Click="FindNext_Click"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource EditorSearchButton}" Content="{local:Tr EditorPrevious}"
+                                    Click="FindPrevious_Click"/>
+                            <TextBox x:Name="Query" Style="{StaticResource DialogTextBox}" IsUndoEnabled="False"
+                                     AutomationProperties.Name="{local:Tr EditorFind}" PreviewKeyDown="Query_PreviewKeyDown"/>
+                        </DockPanel>
+                        <DockPanel x:Name="ReplaceBar" Margin="0,6,34,0" Visibility="Collapsed">
+                            <Label DockPanel.Dock="Left" Content="{local:Tr EditorReplaceWith}" Target="{Binding ElementName=Replacement}"
+                                   VerticalAlignment="Center" Padding="0" Margin="0,0,7,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource EditorSearchButton}" Content="{local:Tr EditorReplaceAll}"
+                                    Click="ReplaceAll_Click"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource EditorSearchButton}" Content="{local:Tr EditorReplace}"
+                                    Click="Replace_Click"/>
+                            <TextBox x:Name="Replacement" Style="{StaticResource DialogTextBox}" IsUndoEnabled="False"
+                                     AutomationProperties.Name="{local:Tr EditorReplaceWith}"/>
+                        </DockPanel>
+                        <TextBlock x:Name="SearchFeedback" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                                   TextWrapping="Wrap" Visibility="Collapsed" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="GoToBar" DockPanel.Dock="Top" Style="{StaticResource EditorBar}" BorderThickness="0,0,0,1"
+                        Padding="7" Visibility="Collapsed">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource EditorToolButton}" Content="×" FontSize="20"
+                                    AutomationProperties.Name="{local:Tr Close}" ToolTip="{local:Tr Close}" Click="CloseSearch_Click"/>
+                            <Label DockPanel.Dock="Left" Content="{local:Tr EditorGoTo}" Target="{Binding ElementName=LineInput}"
+                                   VerticalAlignment="Center" Padding="0" Margin="0,0,7,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource EditorSearchButton}" Content="{local:Tr EditorGo}"
+                                    Click="GoTo_Click"/>
+                            <TextBox x:Name="LineInput" Style="{StaticResource DialogTextBox}" IsUndoEnabled="False"
+                                     AutomationProperties.Name="{local:Tr EditorGoTo}" PreviewKeyDown="LineInput_PreviewKeyDown"/>
+                        </DockPanel>
+                        <TextBlock x:Name="LineFeedback" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                                   TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </Border>
+                <avalon:TextEditor x:Name="Document" FontFamily="Consolas" Foreground="{StaticResource TextBrush}"
+                                   Background="{StaticResource PanelBrush}" LineNumbersForeground="{StaticResource MutedBrush}"
+                                   ShowLineNumbers="True" Margin="4,6,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                   AutomationProperties.Name="{local:Tr FileContent}"/>
+            </DockPanel>
+    </Border>
+</UserControl>

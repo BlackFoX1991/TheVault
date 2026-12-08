@@ -37,6 +37,9 @@ public interface IVaultClient
     Task<VaultNodeDetails> WriteTextAsync(string vpath, string text, VaultExecutionOptions? options = null);
     VaultNodeDetails WriteBytes(string vpath, byte[] content, VaultExecutionOptions? options = null);
     Task<VaultNodeDetails> WriteBytesAsync(string vpath, byte[] content, VaultExecutionOptions? options = null);
+    /// <summary>Writes an edited file only if its current bytes match the supplied SHA-256, or creates a new file if the hash is null.</summary>
+    Task WriteEditedBytesAsync(string vpath, byte[] content, byte[]? expectedSha256, VaultExecutionOptions? options = null) =>
+        throw new NotSupportedException();
     VaultNodeDetails WriteFromFile(string vpath, string sourcePath, VaultExecutionOptions? options = null);
     Task<VaultNodeDetails> WriteFromFileAsync(string vpath, string sourcePath, VaultExecutionOptions? options = null);
     FileExportResult ExportFile(string vpath, string outputPath, VaultExecutionOptions? options = null);

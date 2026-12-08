@@ -328,6 +328,9 @@ internal sealed class ExplorerDialog : Window
             if (cause is AuthenticationTagMismatchException ||
                 cause.Message.StartsWith("Vault metadata integrity check failed", StringComparison.Ordinal))
                 return T("AuthenticationFailed");
+        if (ex is VaultFileConflictException conflict)
+            return T(conflict.Creating ? "FileAlreadyExists" : "EditorFileChanged", conflict.VaultPath);
+
         string? summary = ex switch
         {
             UnauthorizedAccessException => T("AccessDenied"),

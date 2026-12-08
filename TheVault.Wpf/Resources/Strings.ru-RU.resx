@@ -1389,4 +1389,205 @@
   <data name="SessionIdentityMismatch" xml:space="preserve">
     <value>Хранилище или ключ не соответствует заблокированному сеансу.</value>
   </data>
+  <data name="EditorMenu" xml:space="preserve">
+    <value>Меню текстового редактора</value>
+  </data>
+  <data name="EditorFileMenu" xml:space="preserve">
+    <value>_Файл</value>
+  </data>
+  <data name="EditorEditMenu" xml:space="preserve">
+    <value>_Правка</value>
+  </data>
+  <data name="EditorViewMenu" xml:space="preserve">
+    <value>_Вид</value>
+  </data>
+  <data name="EditorSearchMenu" xml:space="preserve">
+    <value>_Поиск</value>
+  </data>
+  <data name="EditorUndo" xml:space="preserve">
+    <value>Отменить</value>
+  </data>
+  <data name="EditorRedo" xml:space="preserve">
+    <value>Повторить</value>
+  </data>
+  <data name="EditorSelectAll" xml:space="preserve">
+    <value>Выделить всё</value>
+  </data>
+  <data name="EditorLineNumbers" xml:space="preserve">
+    <value>Номера строк</value>
+  </data>
+  <data name="EditorWordWrap" xml:space="preserve">
+    <value>Перенос строк</value>
+  </data>
+  <data name="EditorFontSize" xml:space="preserve">
+    <value>Размер шрифта</value>
+  </data>
+  <data name="EditorFontSizeValue" xml:space="preserve">
+    <value>{0} пкс</value>
+  </data>
+  <data name="EditorZoom" xml:space="preserve">
+    <value>Масштаб</value>
+  </data>
+  <data name="EditorZoomIn" xml:space="preserve">
+    <value>Увеличить</value>
+  </data>
+  <data name="EditorZoomOut" xml:space="preserve">
+    <value>Уменьшить</value>
+  </data>
+  <data name="EditorZoomReset" xml:space="preserve">
+    <value>Сбросить масштаб</value>
+  </data>
+  <data name="EditorZoomLevel" xml:space="preserve">
+    <value>Уровень масштаба</value>
+  </data>
+  <data name="EditorFind" xml:space="preserve">
+    <value>Найти</value>
+  </data>
+  <data name="EditorNext" xml:space="preserve">
+    <value>Далее</value>
+  </data>
+  <data name="EditorPrevious" xml:space="preserve">
+    <value>Назад</value>
+  </data>
+  <data name="EditorReplace" xml:space="preserve">
+    <value>Заменить</value>
+  </data>
+  <data name="EditorReplaceWith" xml:space="preserve">
+    <value>Заменить на</value>
+  </data>
+  <data name="EditorReplaceAll" xml:space="preserve">
+    <value>Заменить всё</value>
+  </data>
+  <data name="EditorGoTo" xml:space="preserve">
+    <value>Перейти к строке</value>
+  </data>
+  <data name="EditorGo" xml:space="preserve">
+    <value>Перейти</value>
+  </data>
+  <data name="EditorLineRange" xml:space="preserve">
+    <value>Строки 1–{0:N0}</value>
+  </data>
+  <data name="EditorInvalidLine" xml:space="preserve">
+    <value>Введите номер строки от 1 до {0:N0}.</value>
+  </data>
+  <data name="EditorPosition" xml:space="preserve">
+    <value>Строка {0:N0}, столбец {1:N0}  ·  Символов {2:N0}</value>
+  </data>
+  <data name="EditorControlKey" xml:space="preserve">
+    <value>Ctrl</value>
+  </data>
+  <data name="EditorDeleteKey" xml:space="preserve">
+    <value>Del</value>
+  </data>
+  <data name="EditorNoMatch" xml:space="preserve">
+    <value>Совпадений нет.</value>
+  </data>
+  <data name="EditorReplaced" xml:space="preserve">
+    <value>Заменено: {0:N0}</value>
+  </data>
+  <data name="EditorWindowTitle" xml:space="preserve">
+    <value>TheVault – Текстовый редактор</value>
+  </data>
+  <data name="EditorVaultCaption" xml:space="preserve">
+    <value>Хранилище: {0} · Сеанс активен</value>
+  </data>
+  <data name="EditorSessionActive" xml:space="preserve">
+    <value>Сеанс хранилища активен</value>
+  </data>
+  <data name="EditorOneOpen" xml:space="preserve">
+    <value>Открыт 1 файл</value>
+  </data>
+  <data name="EditorOpenCount" xml:space="preserve">
+    <value>Открыто файлов: {0:N0}</value>
+  </data>
+  <data name="EditorTabs" xml:space="preserve">
+    <value>Открытые файлы</value>
+  </data>
+  <data name="EditorNew" xml:space="preserve">
+    <value>_Создать</value>
+  </data>
+  <data name="EditorSaveAll" xml:space="preserve">
+    <value>Сохранить всё</value>
+  </data>
+  <data name="EditorSaveNew" xml:space="preserve">
+    <value>Сохранить новый файл</value>
+  </data>
+  <data name="EditorShiftKey" xml:space="preserve">
+    <value>Shift</value>
+  </data>
+  <data name="EditorCloseTab" xml:space="preserve">
+    <value>Закрыть вкладку</value>
+  </data>
+  <data name="EditorCloseOthers" xml:space="preserve">
+    <value>Закрыть остальные</value>
+  </data>
+  <data name="EditorCloseAll" xml:space="preserve">
+    <value>Закрыть все</value>
+  </data>
+  <data name="EditorCopyPath" xml:space="preserve">
+    <value>Копировать путь</value>
+  </data>
+  <data name="EditorUnsaved" xml:space="preserve">
+    <value>Несохранённые изменения</value>
+  </data>
+  <data name="EditorDiscard" xml:space="preserve">
+    <value>Отбросить</value>
+  </data>
+  <data name="EditorDiscardOne" xml:space="preserve">
+    <value>Отбросить несохранённые изменения в файле «{0}»?</value>
+  </data>
+  <data name="EditorDiscardMany" xml:space="preserve">
+    <value>Отбросить несохранённые изменения в файлах ({0:N0})?</value>
+  </data>
+  <data name="EditorPathInOtherTab" xml:space="preserve">
+    <value>Файл «{0}» уже открыт в другой вкладке.</value>
+  </data>
+  <data name="EditorFileChanged" xml:space="preserve">
+    <value>Файл «{0}» изменён или удалён после открытия. Ваши правки остаются в редакторе.</value>
+  </data>
+  <data name="EditorToolsMenu" xml:space="preserve">
+    <value>_Инструменты</value>
+  </data>
+  <data name="EditorAllEncodings" xml:space="preserve">
+    <value>Все кодировки</value>
+  </data>
+  <data name="EditorEncodingCannotSave" xml:space="preserve">
+    <value>Некоторые символы нельзя сохранить в кодировке {0}. Выберите другую кодировку.</value>
+  </data>
+  <data name="EditorTabWidth" xml:space="preserve">
+    <value>Ширина табуляции</value>
+  </data>
+  <data name="EditorIndentation" xml:space="preserve">
+    <value>Отступы</value>
+  </data>
+  <data name="EditorIndentTabs" xml:space="preserve">
+    <value>Табуляция</value>
+  </data>
+  <data name="EditorIndentSpaces" xml:space="preserve">
+    <value>Пробелы</value>
+  </data>
+  <data name="EditorShowWhitespace" xml:space="preserve">
+    <value>Показывать пробелы</value>
+  </data>
+  <data name="EditorSyntax" xml:space="preserve">
+    <value>Подсветка синтаксиса</value>
+  </data>
+  <data name="EditorSyntaxAuto" xml:space="preserve">
+    <value>По расширению файла</value>
+  </data>
+  <data name="EditorSyntaxPlain" xml:space="preserve">
+    <value>Обычный текст</value>
+  </data>
+  <data name="EditorMaximize" xml:space="preserve">
+    <value>Развернуть</value>
+  </data>
+  <data name="EditorRestore" xml:space="preserve">
+    <value>Восстановить</value>
+  </data>
+  <data name="EditorSettings" xml:space="preserve">
+    <value>Настройки …</value>
+  </data>
+  <data name="EditorSettingsTitle" xml:space="preserve">
+    <value>Настройки редактора</value>
+  </data>
 </root>
