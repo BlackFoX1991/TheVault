@@ -378,6 +378,13 @@ public sealed class VaultClient : IVaultClient
         return await GetNodeDetailsAsync(normalizedPath, GetCancellationToken(options));
     }
 
+    public async Task WriteEditedBytesAsync(string vpath, byte[] content, byte[]? expectedSha256, VaultExecutionOptions? options = null)
+    {
+        string normalized = VfsPath.Normalize(vpath);
+        await ConsoleCapture.CaptureAsync(() => _service.WriteEditedFileBytesAsync(BuildCli("write", ("vpath", normalized)),
+            content, expectedSha256, options));
+    }
+
     private async Task<VaultNodeDetails> WriteFromFileInternalAsync(string vpath, string sourcePath, VaultExecutionOptions? options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);

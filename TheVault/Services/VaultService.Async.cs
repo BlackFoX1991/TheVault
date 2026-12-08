@@ -324,7 +324,14 @@ public sealed partial class VaultService
         DeleteUnreferencedObjects(vaultContext.VaultPath, vaultContext.Index, orphanCandidates);
     }
 
-    public async Task WriteFileBytesAsync(CommandLine cli, byte[] content, VaultExecutionOptions? options = null)
+    public Task WriteFileBytesAsync(CommandLine cli, byte[] content, VaultExecutionOptions? options = null) =>
+        WriteFileBytesAsync(cli, content, options, verifyEditorVersion: false, expectedSha256: null);
+
+    public Task WriteEditedFileBytesAsync(CommandLine cli, byte[] content, byte[]? expectedSha256, VaultExecutionOptions? options = null) =>
+        WriteFileBytesAsync(cli, content, options, verifyEditorVersion: true, expectedSha256);
+
+    private async Task WriteFileBytesAsync(CommandLine cli, byte[] content, VaultExecutionOptions? options,
+        bool verifyEditorVersion, byte[]? expectedSha256)
     {
         ArgumentNullException.ThrowIfNull(content);
 
@@ -332,11 +339,43 @@ public sealed partial class VaultService
         await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Need("vpath"));
+        if (verifyEditorVersion)
+            await VerifyEditorVersionAsync(vaultContext, path, expectedSha256, cancellationToken, options?.MaxDegreeOfParallelism);
         HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
         OperationProgressTracker tracker = new(options, 2, "steps");
         tracker.Report("Preparing file write", path);
         await WriteFileBytesInternalAsync(vaultContext, path, content, cancellationToken, tracker, orphanCandidates, options?.MaxDegreeOfParallelism);
         DeleteUnreferencedObjects(vaultContext.VaultPath, vaultContext.Index, orphanCandidates);
+    }
+
+    private static async Task VerifyEditorVersionAsync(VaultContext vaultContext, string path, byte[]? expectedSha256,
+        CancellationToken cancellationToken, int? maxWorkers)
+    {
+        bool exists = vaultContext.Index.Nodes.TryGetValue(path, out VfsNode? node);
+        if (expectedSha256 is null)
+        {
+            string parent = VfsPath.ParentOf(path);
+            EnsureDirectory(vaultContext.Index, parent);
+            EnsureRight(vaultContext, parent, "create");
+            if (exists)
+                throw new VaultFileConflictException(path, creating: true);
+            return;
+        }
+
+        if (node?.Type != "file")
+            throw new VaultFileConflictException(path, creating: false);
+        EnsureRight(vaultContext, path, "write");
+        byte[] current = await ReadVirtualFileAsync(vaultContext, path, cancellationToken, maxWorkers);
+        try
+        {
+            Span<byte> digest = stackalloc byte[32];
+            SHA256.HashData(current, digest);
+            bool matches = CryptographicOperations.FixedTimeEquals(digest, expectedSha256);
+            CryptographicOperations.ZeroMemory(digest);
+            if (!matches)
+                throw new VaultFileConflictException(path, creating: false);
+        }
+        finally { CryptographicOperations.ZeroMemory(current); }
     }
 
     public Task<byte[]> ReadFileBytesAsync(CommandLine cli, CancellationToken cancellationToken = default) =>

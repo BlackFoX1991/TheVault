@@ -264,4 +264,60 @@
             </GeometryDrawing>
         </DrawingImage.Drawing>
     </DrawingImage>
+    <DrawingImage x:Key="SaveIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M4,3 H17 L21,7 V21 H3 V3 Z M7,3 V10 H17 V3 M7,21 V14 H17 V21">
+                <GeometryDrawing.Pen><Pen Brush="#345B89" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="UndoIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M9,4 L3,10 L9,16 M3,10 H15 A5,5 0 0 1 15,20 H11">
+                <GeometryDrawing.Pen><Pen Brush="#345B89" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="RedoIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M15,4 L21,10 L15,16 M21,10 H9 A5,5 0 0 0 9,20 H13">
+                <GeometryDrawing.Pen><Pen Brush="#345B89" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="ReplaceIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M5,7 H19 L15,3 M19,7 L15,11 M19,17 H5 L9,13 M5,17 L9,21">
+                <GeometryDrawing.Pen><Pen Brush="#345B89" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="WordWrapIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M3,5 H21 M3,10 H17 A4,4 0 0 1 17,18 H10 M13,15 L10,18 L13,21 M3,15 H6 M3,20 H6">
+                <GeometryDrawing.Pen><Pen Brush="#345B89" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="GoToLineIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M4,5 H13 M4,12 H20 M4,19 H13 M16,8 L20,12 L16,16">
+                <GeometryDrawing.Pen><Pen Brush="#345B89" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="ZoomInIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M15.5,15.5 L21,21 M18,10.5 A7.5,7.5 0 1 1 3,10.5 A7.5,7.5 0 0 1 18,10.5 M7,10.5 H14 M10.5,7 V14">
+                <GeometryDrawing.Pen><Pen Brush="#345B89" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="ZoomOutIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M15.5,15.5 L21,21 M18,10.5 A7.5,7.5 0 1 1 3,10.5 A7.5,7.5 0 0 1 18,10.5 M7,10.5 H14">
+                <GeometryDrawing.Pen><Pen Brush="#345B89" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
 </ResourceDictionary>

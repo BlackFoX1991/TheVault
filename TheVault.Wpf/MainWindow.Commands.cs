@@ -179,6 +179,7 @@ public partial class MainWindow
 
     private void CloseSession()
     {
+        CloseTextEditor();
         CancelSizes();
         ClearFileTiming();
         _session = null;
@@ -299,49 +300,6 @@ public partial class MainWindow
         if (VaultDialogs.NewFolder(this) is not { } name) return;
         string path = VaultPathUtility.Combine(destination, name);
         await MutateAsync(T("CreatingFolder"), options => Client.CreateDirectoryAsync(path, options));
-    }
-
-    private async Task NewTextAsync()
-    {
-        using var edit = VaultDialogs.EditText(this, VaultPathUtility.Combine(_currentPath, T("NewTextFilename")), [], create: true, writable: true);
-        if (edit is null || !HasSession || CheckIdle())
-            return;
-        VaultDirectoryView? destination = null;
-        string parent = VaultPathUtility.GetParent(edit.Path);
-        await RunAsync(T("CheckingDestination"), async options =>
-            destination = await Task.Run(() => Client.BrowseDirectoryAsync(parent, options.CancellationToken), options.CancellationToken));
-        if (destination is null) return;
-        if (destination.Entries.Any(entry => entry.Path == edit.Path) &&
-            !ExplorerDialog.Message(this, T("OverwriteFile"), T("FileAlreadyExists", edit.Path), T("YesOverwrite"), warning: true))
-            return;
-        await MutateAsync(T("EncryptingTextFile"), options => Client.WriteBytesAsync(edit.Path, edit.Content, options),
-            FileOperationKind.Encrypt);
-    }
-
-    private async Task EditTextAsync()
-    {
-        ExplorerEntry entry = SingleSelected()!;
-        byte[]? content = null;
-        await RunAsync(T("DecryptingTextFile"), async options =>
-            content = await Task.Run(() => Client.ReadFileBytesAsync(entry.Path, options.CancellationToken, options.MaxDegreeOfParallelism),
-                options.CancellationToken),
-            fileOperation: FileOperationKind.Decrypt);
-        if (content is null)
-            return;
-
-        try
-        {
-            if (!HasSession || CheckIdle())
-                return;
-            using var edit = VaultDialogs.EditText(this, entry.Path, content, create: false, writable: entry.Source.CanWrite);
-            if (edit is not null && HasSession && !CheckIdle())
-                await MutateAsync(T("EncryptingTextFile"), options => Client.WriteBytesAsync(edit.Path, edit.Content, options),
-                    FileOperationKind.Encrypt);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(content);
-        }
     }
 
     private async Task ChooseFilesAsync(string destination)
@@ -496,7 +454,8 @@ public partial class MainWindow
         });
     }
 
-    internal async Task MutateAsync(string status, Func<VaultExecutionOptions, Task> work, FileOperationKind fileOperation = FileOperationKind.None)
+    internal async Task MutateAsync(string status, Func<VaultExecutionOptions, Task> work,
+        FileOperationKind fileOperation = FileOperationKind.None, Window? errorOwner = null)
     {
         _integrity = IntegrityState.Unchecked;
         await RunAsync(status, async options =>
@@ -517,7 +476,7 @@ public partial class MainWindow
             }
             if (HasSession && !CheckIdle())
                 await ReloadAsync(CancellationToken.None);
-        }, fileOperation: fileOperation);
+        }, fileOperation: fileOperation, errorOwner: errorOwner);
     }
 
     private void OpenDoubleClick(object sender, MouseButtonEventArgs e)

@@ -1,8 +1,5 @@
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Windows.Automation;
 using System.Windows.Data;
-using TheVault.Text;
 using TheVault.Vfs;
 
 namespace TheVault.Wpf;
@@ -53,115 +50,6 @@ internal static partial class VaultDialogs
             return Task.FromResult(true);
         };
         return ExplorerDialog.Show(owner, dialog) ? target : null;
-    }
-
-    internal sealed record TextEdit(string Path, byte[] Content) : IDisposable
-    {
-        public void Dispose() => CryptographicOperations.ZeroMemory(Content);
-    }
-
-    internal static TextEdit? EditText(Window owner, string path, byte[] content, bool create, bool writable)
-    {
-        EncodingDetectionResult detection = TextEncodingService.Detect(content);
-        bool editable = writable && detection.IsText;
-        var dialog = new ExplorerDialog(create ? T("NewText") : editable ? T("EditText") : T("ViewFile"),
-            "File", editable ? T("Save") : T("Close"), width: 820, cancel: editable ? T("Cancel") : null);
-        var file = dialog.TextField(T("VaultPath"), path, readOnly: !create);
-        if (!detection.IsText)
-        {
-            CryptographicOperations.ZeroMemory(content);
-            dialog.Body.Children.Add(ExplorerDialog.Note(T("BinaryFile")));
-            ExplorerDialog.Show(owner, dialog);
-            return null;
-        }
-
-        string initialText;
-        try { initialText = detection.Encoding.Decode(content); }
-        finally { CryptographicOperations.ZeroMemory(content); }
-        string initialNewline = TextEncodingService.DetectNewline(initialText);
-        TextEncodingOption[] encodings = TextEncodingService.CommonOptions.Concat(TextEncodingService.AllOptions)
-            .DistinctBy(encoding => encoding.Id, StringComparer.OrdinalIgnoreCase).ToArray();
-        int initialEncoding = Array.FindIndex(encodings, encoding => encoding.Id == detection.Encoding.Id);
-        if (initialEncoding < 0)
-        {
-            encodings = [detection.Encoding, .. encodings];
-            initialEncoding = 0;
-        }
-        var options = new Grid { Margin = new Thickness(0, 0, 0, 3) };
-        options.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
-        options.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        var encodingPanel = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
-        var breakPanel = new StackPanel();
-        Grid.SetColumn(breakPanel, 1);
-        options.Children.Add(encodingPanel);
-        options.Children.Add(breakPanel);
-        dialog.Body.Children.Add(options);
-        var encodingChoice = dialog.Choice(T("TextEncoding"), encodings.Select(encoding => encoding.Id == "utf-8-bom"
-            ? T("Utf8WithBom") : encoding.DisplayName), initialEncoding, encodingPanel);
-        string[] newlines = ["\r\n", "\n", "\r"];
-        int initialBreak = Math.Max(0, Array.IndexOf(newlines, initialNewline));
-        var lineChoice = dialog.Choice(T("LineEndings"), ["CRLF · Windows", "LF · Unix", "CR"], initialBreak, breakPanel);
-        options.IsEnabled = editable;
-        var editor = new TextBox
-        {
-            FontFamily = new FontFamily("Consolas"), MinHeight = 210, Height = 290, Text = initialText,
-            AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, IsReadOnly = !editable,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            IsUndoEnabled = false, SpellCheck = { IsEnabled = false }
-        };
-        editor.SetResourceReference(FrameworkElement.StyleProperty, "DialogTextBox");
-        ExplorerDialog.AddField(dialog.Body, T("FileContent"), editor);
-        if (editable)
-            dialog.Body.Children.Add(ExplorerDialog.Note(T("SessionEditorDiscard")));
-        TextEdit? result = null;
-        byte[] originalDigest = SHA256.HashData(MemoryMarshal.AsBytes(editor.Text.AsSpan()));
-        dialog.Closed += (_, _) => editor.Clear();
-        dialog.AcceptAsync = () =>
-        {
-            if (editable)
-            {
-                string destination = create ? ValidateVaultPath(file.Text) : path;
-                string text = editor.Text;
-                Span<byte> digest = stackalloc byte[32];
-                SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan()), digest);
-                bool unchanged = !create && encodingChoice.SelectedIndex == initialEncoding && lineChoice.SelectedIndex == initialBreak
-                    && CryptographicOperations.FixedTimeEquals(digest, originalDigest);
-                CryptographicOperations.ZeroMemory(digest);
-                if (!unchanged)
-                {
-                    byte[] bytes = encodings[encodingChoice.SelectedIndex].Encode(
-                        TextEncodingService.NormalizeNewlines(text, newlines[lineChoice.SelectedIndex]));
-                    result = new TextEdit(destination, bytes);
-                }
-            }
-            return Task.FromResult(true);
-        };
-        if (editable)
-        {
-            dialog.PreviewKeyDown += async (_, e) =>
-            {
-                if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control) return;
-                e.Handled = true;
-                await dialog.SubmitAsync();
-            };
-        }
-        try
-        {
-            if (ExplorerDialog.Show(owner, dialog))
-            {
-                TextEdit? accepted = result;
-                result = null;
-                return accepted;
-            }
-            return null;
-        }
-        finally
-        {
-            editor.Clear();
-            dialog.AcceptAsync = null;
-            result?.Dispose();
-            CryptographicOperations.ZeroMemory(originalDigest);
-        }
     }
 
     internal static void Users(Window owner, IReadOnlyList<VaultUserView> users)
@@ -302,7 +190,7 @@ internal static partial class VaultDialogs
         return text.Trim();
     }
 
-    private static string ValidateVaultPath(string text)
+    internal static string ValidateVaultPath(string text)
     {
         if (!WindowsNameValidator.TryValidateRelativePath(text, out _))
             throw new ArgumentException(T("InvalidVaultPath"));

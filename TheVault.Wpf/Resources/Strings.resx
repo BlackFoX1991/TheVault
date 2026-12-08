@@ -1389,4 +1389,205 @@ will be permanently overwritten.</value>
   <data name="SessionIdentityMismatch" xml:space="preserve">
     <value>The vault or key does not match the locked session.</value>
   </data>
+  <data name="EditorMenu" xml:space="preserve">
+    <value>Text editor menu</value>
+  </data>
+  <data name="EditorFileMenu" xml:space="preserve">
+    <value>_File</value>
+  </data>
+  <data name="EditorEditMenu" xml:space="preserve">
+    <value>_Edit</value>
+  </data>
+  <data name="EditorViewMenu" xml:space="preserve">
+    <value>_View</value>
+  </data>
+  <data name="EditorSearchMenu" xml:space="preserve">
+    <value>_Search</value>
+  </data>
+  <data name="EditorUndo" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="EditorRedo" xml:space="preserve">
+    <value>Redo</value>
+  </data>
+  <data name="EditorSelectAll" xml:space="preserve">
+    <value>Select all</value>
+  </data>
+  <data name="EditorLineNumbers" xml:space="preserve">
+    <value>Line numbers</value>
+  </data>
+  <data name="EditorWordWrap" xml:space="preserve">
+    <value>Word wrap</value>
+  </data>
+  <data name="EditorFontSize" xml:space="preserve">
+    <value>Font size</value>
+  </data>
+  <data name="EditorFontSizeValue" xml:space="preserve">
+    <value>{0} px</value>
+  </data>
+  <data name="EditorZoom" xml:space="preserve">
+    <value>Zoom</value>
+  </data>
+  <data name="EditorZoomIn" xml:space="preserve">
+    <value>Zoom in</value>
+  </data>
+  <data name="EditorZoomOut" xml:space="preserve">
+    <value>Zoom out</value>
+  </data>
+  <data name="EditorZoomReset" xml:space="preserve">
+    <value>Reset zoom</value>
+  </data>
+  <data name="EditorZoomLevel" xml:space="preserve">
+    <value>Zoom level</value>
+  </data>
+  <data name="EditorFind" xml:space="preserve">
+    <value>Find</value>
+  </data>
+  <data name="EditorNext" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <data name="EditorPrevious" xml:space="preserve">
+    <value>Previous</value>
+  </data>
+  <data name="EditorReplace" xml:space="preserve">
+    <value>Replace</value>
+  </data>
+  <data name="EditorReplaceWith" xml:space="preserve">
+    <value>Replace with</value>
+  </data>
+  <data name="EditorReplaceAll" xml:space="preserve">
+    <value>Replace all</value>
+  </data>
+  <data name="EditorGoTo" xml:space="preserve">
+    <value>Go to line</value>
+  </data>
+  <data name="EditorGo" xml:space="preserve">
+    <value>Go</value>
+  </data>
+  <data name="EditorLineRange" xml:space="preserve">
+    <value>Lines 1–{0:N0}</value>
+  </data>
+  <data name="EditorInvalidLine" xml:space="preserve">
+    <value>Enter a line number from 1 to {0:N0}.</value>
+  </data>
+  <data name="EditorPosition" xml:space="preserve">
+    <value>Line {0:N0}, column {1:N0}  ·  Characters {2:N0}</value>
+  </data>
+  <data name="EditorControlKey" xml:space="preserve">
+    <value>Ctrl</value>
+  </data>
+  <data name="EditorDeleteKey" xml:space="preserve">
+    <value>Del</value>
+  </data>
+  <data name="EditorNoMatch" xml:space="preserve">
+    <value>No matches found.</value>
+  </data>
+  <data name="EditorReplaced" xml:space="preserve">
+    <value>Replacements: {0:N0}</value>
+  </data>
+  <data name="EditorWindowTitle" xml:space="preserve">
+    <value>TheVault – Text Editor</value>
+  </data>
+  <data name="EditorVaultCaption" xml:space="preserve">
+    <value>Vault: {0} · Session active</value>
+  </data>
+  <data name="EditorSessionActive" xml:space="preserve">
+    <value>Vault session active</value>
+  </data>
+  <data name="EditorOneOpen" xml:space="preserve">
+    <value>1 file open</value>
+  </data>
+  <data name="EditorOpenCount" xml:space="preserve">
+    <value>{0:N0} files open</value>
+  </data>
+  <data name="EditorTabs" xml:space="preserve">
+    <value>Open files</value>
+  </data>
+  <data name="EditorNew" xml:space="preserve">
+    <value>_New</value>
+  </data>
+  <data name="EditorSaveAll" xml:space="preserve">
+    <value>Save all</value>
+  </data>
+  <data name="EditorSaveNew" xml:space="preserve">
+    <value>Save new text file</value>
+  </data>
+  <data name="EditorShiftKey" xml:space="preserve">
+    <value>Shift</value>
+  </data>
+  <data name="EditorCloseTab" xml:space="preserve">
+    <value>Close tab</value>
+  </data>
+  <data name="EditorCloseOthers" xml:space="preserve">
+    <value>Close other tabs</value>
+  </data>
+  <data name="EditorCloseAll" xml:space="preserve">
+    <value>Close all tabs</value>
+  </data>
+  <data name="EditorCopyPath" xml:space="preserve">
+    <value>Copy vault path</value>
+  </data>
+  <data name="EditorUnsaved" xml:space="preserve">
+    <value>Unsaved changes</value>
+  </data>
+  <data name="EditorDiscard" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="EditorDiscardOne" xml:space="preserve">
+    <value>Discard unsaved changes in “{0}”?</value>
+  </data>
+  <data name="EditorDiscardMany" xml:space="preserve">
+    <value>Discard unsaved changes in {0:N0} files?</value>
+  </data>
+  <data name="EditorPathInOtherTab" xml:space="preserve">
+    <value>“{0}” is already open in another tab.</value>
+  </data>
+  <data name="EditorFileChanged" xml:space="preserve">
+    <value>“{0}” changed or was removed since it was opened. Your changes remain in the editor.</value>
+  </data>
+  <data name="EditorToolsMenu" xml:space="preserve">
+    <value>_Tools</value>
+  </data>
+  <data name="EditorAllEncodings" xml:space="preserve">
+    <value>All encodings</value>
+  </data>
+  <data name="EditorEncodingCannotSave" xml:space="preserve">
+    <value>Some characters cannot be saved using {0}. Choose a different encoding.</value>
+  </data>
+  <data name="EditorTabWidth" xml:space="preserve">
+    <value>Tab width</value>
+  </data>
+  <data name="EditorIndentation" xml:space="preserve">
+    <value>Indentation</value>
+  </data>
+  <data name="EditorIndentTabs" xml:space="preserve">
+    <value>Tabs</value>
+  </data>
+  <data name="EditorIndentSpaces" xml:space="preserve">
+    <value>Spaces</value>
+  </data>
+  <data name="EditorShowWhitespace" xml:space="preserve">
+    <value>Show whitespace</value>
+  </data>
+  <data name="EditorSyntax" xml:space="preserve">
+    <value>Syntax highlighting</value>
+  </data>
+  <data name="EditorSyntaxAuto" xml:space="preserve">
+    <value>By file extension</value>
+  </data>
+  <data name="EditorSyntaxPlain" xml:space="preserve">
+    <value>Plain text</value>
+  </data>
+  <data name="EditorMaximize" xml:space="preserve">
+    <value>Maximize</value>
+  </data>
+  <data name="EditorRestore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="EditorSettings" xml:space="preserve">
+    <value>Settings …</value>
+  </data>
+  <data name="EditorSettingsTitle" xml:space="preserve">
+    <value>Editor settings</value>
+  </data>
 </root>
