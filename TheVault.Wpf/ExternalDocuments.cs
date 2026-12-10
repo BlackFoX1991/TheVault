@@ -38,10 +38,14 @@ internal sealed class ExternalDocuments : IDisposable
         try
         {
             using WindowsIdentity user = WindowsIdentity.GetCurrent();
+            SecurityIdentifier sid = user.User ?? throw new InvalidOperationException(T("WindowsAccountUnavailable"));
             var security = new DirectorySecurity();
+            // Explicit owner: an elevated process would otherwise give the folder to the Administrators
+            // group, and the leftover scan (which only reports folders the user owns) would miss it.
+            security.SetOwner(sid);
             security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
             security.AddAccessRule(new FileSystemAccessRule(
-                user.User ?? throw new InvalidOperationException(T("WindowsAccountUnavailable")),
+                sid,
                 FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
                 PropagationFlags.None, AccessControlType.Allow));
             new DirectoryInfo(directory).Create(security);
