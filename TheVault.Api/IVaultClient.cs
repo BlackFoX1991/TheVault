@@ -59,6 +59,11 @@ public interface IVaultClient
     VaultNodeDetails Grant(string vpath, string userPublicKeyPath, string rights = "read", string? name = null);
     Task<VaultNodeDetails> GrantAsync(string vpath, string userPublicKeyPath, string rights = "read", string? name = null, CancellationToken cancellationToken = default);
 
+    /// <summary>Revokes a user's grant on <paramref name="vpath"/>. <paramref name="user"/> is a key id, a
+    /// unique user name, or a public key file. Requires the admin right; the owner cannot be revoked.</summary>
+    VaultNodeDetails Revoke(string vpath, string user);
+    Task<VaultNodeDetails> RevokeAsync(string vpath, string user, CancellationToken cancellationToken = default);
+
     /// <summary>Verifies the vault's journal hash chain and freshness manifest. Returns the status
     /// messages on success; throws when an integrity check fails.</summary>
     IReadOnlyList<string> Verify();

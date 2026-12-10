@@ -8,7 +8,7 @@ public sealed partial class VaultService
     /// change them, and re-commits them with a valid MAC and freshness manifest. Nothing here is
     /// reachable from the CLI or API; tests use it to prove what the format catches on its own.
     /// </summary>
-    internal static async Task MutateStateAsInsiderAsync(string vaultPath, string vaultPassword, Action<VaultMetadata, VaultIndex> mutate)
+    internal static async Task MutateStateAsInsiderAsync(string vaultPath, string vaultPassword, Action<VaultMetadata, VaultIndex> mutate, bool commit = true)
     {
         vaultPath = FullPath(vaultPath);
         await using IAsyncDisposable access = await AcquireVaultWriteAsync(vaultPath, CancellationToken.None);
@@ -19,6 +19,11 @@ public sealed partial class VaultService
             VerifyMetadataMac(metadata, vaultKey);
             VaultIndex index = await LoadIndexAsync(vaultPath, metadata, vaultKey, CancellationToken.None);
             mutate(metadata, index);
+            if (!commit)
+            {
+                return;
+            }
+
             await SaveIndexAsync(vaultPath, metadata, index, vaultKey, IsStateManifestEnabled(metadata), CancellationToken.None);
             await SaveMetadataAsync(vaultPath, metadata, vaultKey, CancellationToken.None);
         }

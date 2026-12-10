@@ -147,6 +147,11 @@ public sealed partial class VaultService
         GrantAsync(cli).GetAwaiter().GetResult();
     }
 
+    public void Revoke(CommandLine cli)
+    {
+        RevokeAsync(cli).GetAwaiter().GetResult();
+    }
+
     public void Users(CommandLine cli)
     {
         UsersAsync(cli).GetAwaiter().GetResult();
@@ -270,46 +275,158 @@ public sealed partial class VaultService
         return ctx.Identity.UnwrapFileKey(value);
     }
 
+    /// <summary>
+    /// Slots for a newly created file: the creator and the owner directly, then everyone with read/write
+    /// through the folder ACLs above <paramref name="vpath"/> as inherited (which also replaces the
+    /// creator's or owner's slot when they are part of that chain, as before origins existed).
+    /// </summary>
     private static Dictionary<string, KeySlot> BuildInitialFileKeySlots(VaultContext ctx, string vpath, byte[] fileKey)
     {
         Dictionary<string, KeySlot> dictionary = new Dictionary<string, KeySlot>(StringComparer.OrdinalIgnoreCase);
-        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.ActorId, ResolvePublicPem(ctx, ctx.ActorId), AllRights, fileKey);
-        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.Metadata.OwnerId, ctx.Metadata.OwnerPublicPem, AllRights, fileKey);
+        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.ActorId, ResolvePublicPem(ctx, ctx.ActorId), AllRights, fileKey, KeySlotOrigin.Direct);
+        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.Metadata.OwnerId, ResolvePublicPem(ctx, ctx.Metadata.OwnerId), AllRights, fileKey, KeySlotOrigin.Direct);
         foreach (KeyValuePair<string, List<string>> item in CollectInheritedDirectoryRights(ctx.Index, vpath))
         {
             string publicPem = ResolvePublicPem(ctx, item.Key);
-            UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, item.Key, publicPem, item.Value, fileKey);
+            UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, item.Key, publicPem, item.Value, fileKey, KeySlotOrigin.Inherited);
         }
         return dictionary;
     }
 
-    private static void PropagateDirectoryGrantToDescendantFiles(VaultContext ctx, string directoryPath, string userId, string publicPem)
+    private static bool IsOwner(VaultContext ctx, string userId) =>
+        userId.Equals(ctx.Metadata.OwnerId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gives every slot written before origins existed an origin, judged against the CURRENT folder ACLs
+    /// (call this before changing ACLs or moving): a user who has read/write through the folders above
+    /// the file is treated as inherited, anyone else as a direct grant.
+    /// </summary>
+    private static void ResolveLegacySlotOrigins(VaultContext ctx, IEnumerable<VfsNode> files)
     {
-        foreach (VfsNode item in EnumerateSubtree(ctx.Index, directoryPath).Where((VfsNode n) => n.Type == "file").ToList())
+        foreach (VfsNode file in files)
         {
-            List<string> inheritedDirectoryRightsForUser = GetInheritedDirectoryRightsForUser(ctx.Index, item.Path, userId);
-            if (RequiresFileKey(inheritedDirectoryRightsForUser))
+            foreach ((string userId, KeySlot slot) in file.KeySlots)
             {
-                byte[] fileKeyForActor;
-                try
+                if (slot.Origin is null)
                 {
-                    fileKeyForActor = GetFileKeyForActor(ctx, item);
+                    slot.Origin = RequiresFileKey(GetInheritedDirectoryRightsForUser(ctx.Index, file.Path, userId))
+                        ? KeySlotOrigin.Inherited
+                        : KeySlotOrigin.Direct;
                 }
-                catch (UnauthorizedAccessException innerException)
-                {
-                    throw new InvalidOperationException("Cannot propagate a directory grant to descendant file '" + item.Path + "' because the current key cannot decrypt that file key.", innerException);
-                }
-                try
-                {
-                    UpsertFileKeySlot(ctx.Metadata.CryptoProfile, item.KeySlots, userId, publicPem, inheritedDirectoryRightsForUser, fileKeyForActor);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(fileKeyForActor);
-                }
-                item.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
             }
         }
+    }
+
+    /// <summary>
+    /// Brings a file's inherited slots in line with the folder ACLs above its current path: inherited
+    /// slots of users who no longer inherit read/write are removed, rights of the rest are updated, and
+    /// (when <paramref name="addMissing"/>) users who newly inherit access receive a slot. Direct slots and
+    /// the owner's slot are never touched. Adding a slot needs the file key, i.e. a slot of the acting
+    /// user; without one the whole operation is refused. Legacy slots must be resolved first
+    /// (<see cref="ResolveLegacySlotOrigins"/>).
+    /// </summary>
+    private static void RecomputeInheritedSlots(VaultContext ctx, VfsNode file, bool addMissing, string? addOnlyUser = null)
+    {
+        Dictionary<string, List<string>> desired = CollectInheritedDirectoryRights(ctx.Index, file.Path);
+        bool changed = false;
+        foreach ((string userId, KeySlot slot) in file.KeySlots.ToList())
+        {
+            if (IsOwner(ctx, userId) || slot.Origin != KeySlotOrigin.Inherited)
+            {
+                continue;
+            }
+
+            if (desired.TryGetValue(userId, out List<string>? rights))
+            {
+                if (!slot.Rights.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(rights))
+                {
+                    slot.Rights = rights;
+                    changed = true;
+                }
+            }
+            else
+            {
+                file.KeySlots.Remove(userId);
+                changed = true;
+            }
+        }
+
+        if (addMissing)
+        {
+            byte[]? fileKey = null;
+            try
+            {
+                foreach ((string userId, List<string> rights) in desired)
+                {
+                    if (file.KeySlots.ContainsKey(userId)
+                        || (addOnlyUser is not null && !userId.Equals(addOnlyUser, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    if (fileKey is null)
+                    {
+                        if (!file.KeySlots.ContainsKey(ctx.ActorId))
+                        {
+                            throw new UnauthorizedAccessException(
+                                $"'{file.Path}' would have to be shared with users of its new location, but your key cannot decrypt it. " +
+                                "Ask someone with read access to the file to do this.");
+                        }
+
+                        fileKey = GetFileKeyForActor(ctx, file);
+                    }
+
+                    UpsertFileKeySlot(ctx.Metadata.CryptoProfile, file.KeySlots, userId, ResolvePublicPem(ctx, userId), rights, fileKey, KeySlotOrigin.Inherited);
+                    changed = true;
+                }
+            }
+            finally
+            {
+                if (fileKey is not null)
+                {
+                    CryptographicOperations.ZeroMemory(fileKey);
+                }
+            }
+        }
+
+        if (changed)
+        {
+            file.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        }
+    }
+
+    /// <summary>Recomputes the inherited slots of every file at or below <paramref name="path"/>.</summary>
+    private static void RecomputeInheritedSlotsInSubtree(VaultContext ctx, string path, bool addMissing, string? addOnlyUser = null)
+    {
+        foreach (VfsNode file in EnumerateSubtree(ctx.Index, path).Where(n => n.Type == "file").ToList())
+        {
+            RecomputeInheritedSlots(ctx, file, addMissing, addOnlyUser);
+        }
+    }
+
+    /// <summary>
+    /// Re-encrypts nothing but replaces the file key: wraps <paramref name="newFileKey"/> for every current
+    /// slot holder (keeping rights and origin). Used on every content write, so a user whose slot was
+    /// removed cannot decrypt later versions even with a copy of the old wrapped key.
+    /// </summary>
+    private static Dictionary<string, KeySlot> RewrapSlotsWithNewKey(VaultContext ctx, VfsNode file, byte[] newFileKey)
+    {
+        Dictionary<string, KeySlot> slots = new(StringComparer.OrdinalIgnoreCase);
+        foreach ((string userId, KeySlot slot) in file.KeySlots)
+        {
+            using VaultIdentity recipient = VaultIdentity.ImportPublicKey(ResolvePublicPem(ctx, userId));
+            EnsureProfile(recipient, ctx.Metadata.CryptoProfile);
+            KeySlot fresh = recipient.WrapFileKey(newFileKey, NormalizeRights(slot.Rights));
+            fresh.Origin = slot.Origin;
+            slots[userId] = fresh;
+        }
+
+        if (!slots.ContainsKey(ctx.Metadata.OwnerId))
+        {
+            UpsertFileKeySlot(ctx.Metadata.CryptoProfile, slots, ctx.Metadata.OwnerId, ResolvePublicPem(ctx, ctx.Metadata.OwnerId), AllRights, newFileKey, KeySlotOrigin.Direct);
+        }
+
+        return slots;
     }
 
     private static Dictionary<string, List<string>> CollectInheritedDirectoryRights(VaultIndex index, string path)
@@ -387,16 +504,6 @@ public sealed partial class VaultService
     private static Dictionary<string, List<string>> CloneAcl(IReadOnlyDictionary<string, List<string>> source)
     {
         return source.ToDictionary<KeyValuePair<string, List<string>>, string, List<string>>((KeyValuePair<string, List<string>> pair) => pair.Key, (KeyValuePair<string, List<string>> pair) => new List<string>(pair.Value), StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static Dictionary<string, KeySlot> CloneKeySlots(IReadOnlyDictionary<string, KeySlot> source)
-    {
-        return source.ToDictionary<KeyValuePair<string, KeySlot>, string, KeySlot>((KeyValuePair<string, KeySlot> pair) => pair.Key, (KeyValuePair<string, KeySlot> pair) => new KeySlot
-        {
-            Algorithm = pair.Value.Algorithm,
-            WrappedKeyBase64 = pair.Value.WrappedKeyBase64,
-            Rights = pair.Value.Rights.ToList()
-        }, StringComparer.OrdinalIgnoreCase);
     }
 
     private static void EnsureDestinationAvailable(VaultContext ctx, string destinationPath)
@@ -620,12 +727,20 @@ public sealed partial class VaultService
     {
         if (node.Type == "file")
         {
+            // Only grants made on the file itself; inherited slots are listed via the folder ACLs.
             return (from pair in node.KeySlots.OrderBy<KeyValuePair<string, KeySlot>, string>((KeyValuePair<string, KeySlot> pair) => ResolveUserName(index, metadata, pair.Key), StringComparer.OrdinalIgnoreCase)
+                    where IsDirectSlot(index, node, pair.Key, pair.Value)
                     select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value.Rights), "Direct")).ToList();
         }
         return (from pair in node.Acl.OrderBy<KeyValuePair<string, List<string>>, string>((KeyValuePair<string, List<string>> pair) => ResolveUserName(index, metadata, pair.Key), StringComparer.OrdinalIgnoreCase)
                 select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value), "Direct")).ToList();
     }
+
+    /// <summary>Whether a slot is a direct grant; legacy slots are judged like <see cref="ResolveLegacySlotOrigins"/>.</summary>
+    private static bool IsDirectSlot(VaultIndex index, VfsNode file, string userId, KeySlot slot) =>
+        slot.Origin is null
+            ? !RequiresFileKey(GetInheritedDirectoryRightsForUser(index, file.Path, userId))
+            : slot.Origin == KeySlotOrigin.Direct;
 
     private static List<VaultPermissionView> BuildInheritedPermissionViews(VaultIndex index, VaultMetadata metadata, string path)
     {
@@ -650,14 +765,16 @@ public sealed partial class VaultService
                 select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value), "Inherited")).ToList();
     }
 
-    private static void UpsertFileKeySlot(VaultCryptoProfile profile, Dictionary<string, KeySlot> keySlots, string userId, string publicPem, IEnumerable<string> rights, byte[] fileKey)
+    private static void UpsertFileKeySlot(VaultCryptoProfile profile, Dictionary<string, KeySlot> keySlots, string userId, string publicPem, IEnumerable<string> rights, byte[] fileKey, string origin)
     {
         List<string> normalizedRights = NormalizeRights(rights);
         if (RequiresFileKey(normalizedRights))
         {
             using VaultIdentity recipient = VaultIdentity.ImportPublicKey(publicPem);
             EnsureProfile(recipient, profile);
-            keySlots[userId] = recipient.WrapFileKey(fileKey, normalizedRights);
+            KeySlot slot = recipient.WrapFileKey(fileKey, normalizedRights);
+            slot.Origin = origin;
+            keySlots[userId] = slot;
         }
     }
 

@@ -58,12 +58,19 @@ internal sealed class TestVault : IDisposable
         return CommandLine.From(command, map);
     }
 
-    public async Task<List<string>> RunAsync(string command, params (string Key, string Value)[] options)
+    public Task<List<string>> RunAsync(string command, params (string Key, string Value)[] options) =>
+        ExecuteAsync(Cli(command, options));
+
+    /// <summary>Runs a command as <paramref name="user"/> (vault password + that user's key).</summary>
+    public Task<List<string>> RunAsAsync(UserKey user, string command, params (string Key, string Value)[] options) =>
+        ExecuteAsync(CliAs(user, command, options));
+
+    private static async Task<List<string>> ExecuteAsync(CommandLine cli)
     {
+        string command = cli.Command!;
         List<string> output = new();
         using (VaultOutput.Redirect(output.Add))
         {
-            CommandLine cli = Cli(command, options);
             VaultService service = new();
             switch (command)
             {
@@ -96,6 +103,9 @@ internal sealed class TestVault : IDisposable
                     break;
                 case "grant":
                     await service.GrantAsync(cli);
+                    break;
+                case "revoke":
+                    await service.RevokeAsync(cli);
                     break;
                 case "ls":
                     await service.ListAsync(cli);

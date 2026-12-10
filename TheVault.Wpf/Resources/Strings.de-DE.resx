@@ -1008,6 +1008,26 @@ werden dauerhaft überschrieben.</value>
   <data name="ResetRollbackWarning" xml:space="preserve">
     <value>Der aktuelle Stand wird als neue Referenz gespeichert. Setze den Anker nur zurück, wenn du bewusst eine ältere Sicherung wiederhergestellt hast.</value>
   </data>
+  <data name="Revoke" xml:space="preserve">
+    <value>Entziehen</value>
+  </data>
+  <data name="RevokeAccess" xml:space="preserve">
+    <value>Zugriff entziehen</value>
+  </data>
+  <data name="RevokeAccessAction" xml:space="preserve">
+    <value>Zugriff entziehen …</value>
+  </data>
+  <data name="RevokeAccessConfirm" xml:space="preserve">
+    <value>Die direkte Berechtigung von {0} auf {1} entfernen?
+
+Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschriebene Versionen erhalten einen neuen Schlüssel, den {0} nicht mehr bekommt.</value>
+  </data>
+  <data name="RevokeSelectDirect" xml:space="preserve">
+    <value>Wähle eine direkte Berechtigung aus. Geerbter Zugriff wird auf dem Ordner entzogen, von dem er stammt.</value>
+  </data>
+  <data name="RevokingPermissions" xml:space="preserve">
+    <value>Zugriff wird entzogen …</value>
+  </data>
   <data name="Rights" xml:space="preserve">
     <value>Rechte</value>
   </data>
