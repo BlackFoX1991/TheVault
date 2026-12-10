@@ -96,22 +96,21 @@ public sealed class FileVerificationTests
         byte[] content = Encoding.UTF8.GetBytes("Legacy JSON fixture");
         await vault.WriteTextAsync(filePath, Encoding.UTF8.GetString(content));
 
-        string metadataJson = await File.ReadAllTextAsync(Path.Combine(vault.VaultPath, "vault.json"));
-        VaultMetadata metadata = JsonSerializer.Deserialize<VaultMetadata>(metadataJson, JsonOptions.Pretty)!;
-        byte[] vaultKey = CryptoService.DeriveKey(TestVault.Password, metadata.Kdf);
-        byte[] segmentKey = CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + metadata.VaultId);
-        VaultNodeStore nodes = new(vault.VaultPath, segmentKey, metadata.VaultId);
-        VfsNode node = nodes[filePath];
+        // Point the node at a legacy JSON object, committed like a pre-v0.5 vault would have it.
+        KeySlot? ownerSlot = null;
+        await VaultService.MutateStateAsInsiderAsync(vault.VaultPath, TestVault.Password,
+            (_, index) => ownerSlot = Assert.Single(index.Nodes[filePath].KeySlots).Value, commit: false);
         using RSA rsa = CryptoService.LoadPrivateKey(vault.KeyPath, TestVault.Password);
-        KeySlot ownerSlot = Assert.Single(node.KeySlots).Value;
-        byte[] fileKey = CryptoService.UnwrapKeyWithPrivateKey(ownerSlot.WrappedKeyBase64, rsa);
+        byte[] fileKey = CryptoService.UnwrapKeyWithPrivateKey(ownerSlot!.WrappedKeyBase64, rsa);
         EncryptedPacket packet = VaultCompressionService.CreateEncryptedFilePacket(filePath, fileKey, content);
         string legacyObject = Path.Combine(vault.VaultPath, "objects", legacyName);
         await File.WriteAllTextAsync(legacyObject, JsonSerializer.Serialize(packet, JsonOptions.Pretty));
-        node.ObjectName = legacyName;
-        node.ObjectBindingId = null;
-        await nodes.SaveDirtyAsync(CancellationToken.None);
-        await vault.RunAsync("verify", ("repair", "true"));
+        await VaultService.MutateStateAsInsiderAsync(vault.VaultPath, TestVault.Password, (_, index) =>
+        {
+            VfsNode node = index.Nodes[filePath];
+            node.ObjectName = legacyName;
+            node.ObjectBindingId = null;
+        });
 
         Assert.Contains(await vault.RunAsync("verify"), line => line.Contains("1 file(s) authenticated", StringComparison.Ordinal));
         packet.TagBase64 = Convert.ToBase64String(new byte[16]);

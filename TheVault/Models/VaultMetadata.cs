@@ -8,8 +8,23 @@ public sealed class VaultMetadata
     internal const int RsaGcmSivVersion = 5;
     internal const int PostQuantumGcmSivVersion = 6;
 
+    /// <summary>Layout 2 (shadow paging, RSA): state files are never overwritten; this metadata is the
+    /// single commit point. Older readers reject it on purpose.</summary>
+    internal const int RsaShadowVersion = 7;
+
+    /// <summary>Layout 2 (shadow paging) of a Post-Quantum vault.</summary>
+    internal const int PostQuantumShadowVersion = 8;
+
+    internal const int MaxSupportedVersion = PostQuantumShadowVersion;
+
     internal static VaultCryptoProfile GetCryptoProfile(int version) =>
-        version is LegacyPostQuantumVersion or PostQuantumGcmSivVersion ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa;
+        version is LegacyPostQuantumVersion or PostQuantumGcmSivVersion or PostQuantumShadowVersion ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa;
+
+    internal static bool IsShadowLayoutVersion(int version) => version >= RsaShadowVersion;
+
+    /// <summary>Whether the vault uses layout 2 (shadow paging).</summary>
+    [JsonIgnore]
+    internal bool IsShadowLayout => IsShadowLayoutVersion(Version);
 
     // --- Bootstrap (plaintext): needed before the vault key can be derived, or to find the vault ---
 
@@ -94,4 +109,14 @@ public sealed class VaultMetadata
     /// </summary>
     [JsonIgnore]
     public long? NodeCount { get; set; }
+
+    /// <summary>Layout 2: the journal file (relative, '/' separated). A password rotation writes the
+    /// journal to a new file, so it can change. <c>null</c> means the default <c>journal/journal.log</c>.</summary>
+    [JsonIgnore]
+    public string? JournalFile { get; set; }
+
+    /// <summary>Layout 2: committed length of the journal in bytes. Bytes beyond it belong to an
+    /// operation that never committed. <c>null</c> in layout 1.</summary>
+    [JsonIgnore]
+    public long? JournalLength { get; set; }
 }

@@ -22,7 +22,7 @@ Inside `TheVault`:
 - `Services/VaultJournalStore` - the append-only encrypted audit log.
 - `Services/VaultAnchorStore` - the portable anti-rollback anchor.
 - `Services/VaultAccessCoordinator` - in-process RW lock + cross-process file lock.
-- `Services/VaultRotationRecovery` - crash-safe password rotation.
+- `Services/VaultRotationRecovery` - rolls back a password rotation that v0.8 left interrupted.
 - `Storage/AtomicFile` - atomic, flush-to-disk file writes.
 - `Vfs/VfsPath`, `Vfs/VfsNode` - virtual path normalization and node model.
 - `Text/TextEncodingService` - encoding detection/decoding for the GUI editor.
@@ -33,21 +33,26 @@ A vault is a single folder:
 
 ```
 MyVault/
-+- vault.json                 # MAC-protected metadata (KDF params + encrypted confidential fields)
-+- index.enc                  # authenticated encrypted index (users + node-store seed)
++- vault.json                 # MAC-protected metadata: the single commit point (see Crash safety)
++- index-<tag>.enc            # authenticated encrypted index (users); <tag> comes from its digest
 +- segments/
-|  +- <sha256(dirPath)>.seg   # encrypted listing of one directory's children
+|  +- <sha256(dirPath)>-<tag>.seg  # encrypted listing of one directory's children
 +- objects/
 |  +- <guid>.blob             # encrypted, chunked file content (legacy: <guid>.json)
 +- journal/
-|  +- journal.log             # append-only encrypted JSONL audit log (one AEAD record per line)
+|  +- journal.log             # append-only encrypted JSONL audit log (one AEAD record per line);
+|                             # journal-<guid>.log after a password rotation
 +- keys/
 |  +- owner.key.json          # encrypted private-key container
 |  +- owner.key.pub.pem       # public-key sidecar
 |  +- owner.key.anchors.json  # portable anti-rollback anchor (lives next to the key)
 +- .lock                      # cross-process exclusive lock file (transient)
-+- .rotatebak/                # transient snapshot during a password rotation
 ```
+
+This is layout 2 (metadata version 7 for RSA, 8 for Post-quantum). Vaults written by v0.8 and
+earlier use layout 1: `index.enc`, `segments/<sha256(dirPath)>.seg` and files that are overwritten in
+place. TheVault reads layout 1 as it is and moves a vault to layout 2 on its first write (see
+*Crash safety*). Older TheVault versions refuse layout-2 vaults.
 
 Nothing on disk reveals file names, sizes, contents, or the tree structure in the clear.
 
@@ -88,10 +93,10 @@ per file: random 32-byte content key --vault crypto profile--> wrapped into a Ke
 - **Asymmetric:** RSA-3072 by default (keygen minimum 2048), OAEP-SHA256 for key wrapping, PSS for
   journal signatures. The Post-quantum profile uses ML-KEM-768 for key encapsulation with HKDF-SHA256
   and AES-256-GCM-SIV for file-key wrapping. ML-DSA-65 signs the journal.
-- GCM-SIV vaults use format version 5 for RSA and 6 for Post-quantum. The crypto profile stays
-  the same as in the original vault. The reader also supports GCM vaults in versions 1 to 4.
-  Writing updates the format to 5 or 6 and may leave older objects and journal entries alongside
-  GCM-SIV records. Use a current TheVault version to open the updated vault.
+- Current vaults use metadata version 7 for RSA and 8 for Post-quantum (GCM-SIV, layout 2).
+  Versions 5 and 6 are GCM-SIV vaults in layout 1; the reader also supports GCM vaults in versions
+  1 to 4. Writing updates the format to 7 or 8 and may leave older objects and journal entries
+  alongside GCM-SIV records. The crypto profile stays the same as in the original vault.
 - Post-quantum sharing requires Post-quantum keys. Each key container holds two encrypted
   private seeds and exports both public keys in a PEM bundle covered by a single fingerprint.
   The profile uses native .NET cryptography when both algorithms are available and Bouncy Castle on other systems, including Windows 10.
@@ -101,10 +106,15 @@ per file: random 32-byte content key --vault crypto profile--> wrapped into a Ke
 The VFS metadata (directories, files, ACLs, key slots) is **not** one monolithic blob:
 
 - Each directory's direct children live in their own encrypted segment file,
-  `segments/<sha256(dirPath)>.seg`. A node lives in exactly one segment - the one keyed by its
-  parent path.
-- Point operations load only the segment(s) they touch; only changed segments are rewritten.
-- An encrypted `index.enc` holds the user table and seeds the node store.
+  `segments/<sha256(dirPath)>-<tag>.seg`. A node lives in exactly one segment - the one keyed by its
+  parent path. Segments are found only through the freshness manifest (directory hash -> digest);
+  the `<tag>` in the name is derived from that digest, and files the manifest does not name are
+  never read.
+- Point operations load only the segment(s) they touch. On save, a loaded segment is re-serialized
+  and compared with what is on disk; only segments whose content changed are written, each under a
+  new name. A directory without children has no segment at all.
+- An encrypted index file holds the user table and seeds the node store; it is rewritten only when
+  the user table changes.
 - The total node count is maintained incrementally (baseline + delta) in the metadata, so summary
   screens never have to load and decrypt every segment.
 
@@ -129,8 +139,12 @@ File bytes are stored in `objects/<guid>.blob`, independent of the node metadata
 
 ## The audit journal
 
-- `journal/journal.log` is append-only JSONL with one encrypted record per line. Appending is
-  O(1); a torn trailing line from a crash is tolerated.
+- The journal (`journal/journal.log`, or the file the metadata names) is append-only JSONL with one
+  encrypted record per line. The metadata records its committed length in bytes: bytes past it
+  belong to an operation that never committed, are ignored when reading, and are cut off before the
+  next append; a file shorter than the committed length was truncated and is an error.
+- Before appending, only the last committed record is read and checked against the chain anchor
+  (constant cost, however long the journal is). `verify` checks the whole chain.
 - The actor signs each entry with RSA-PSS or ML-DSA-65, according to the vault profile.
 - Entries are **hash-chained**: each carries a dense sequence number and the hash of its predecessor;
   the chain head (count + hash) is anchored in the MAC-protected metadata. This makes silent
@@ -157,17 +171,34 @@ Three complementary layers, all opt-in-by-presence so older vaults keep loading:
 
 ## Crash safety
 
-- **Atomic writes:** every critical file is written to a unique temp file, flushed to the physical
-  medium (`FileStream.Flush(flushToDisk: true)`), then atomically renamed over the target - so a
-  crash or power loss never leaves a half-written index/metadata.
-- **Write ordering:** on a mutation the engine writes the encrypted index and segments first, then
-  appends the journal entries, then writes the metadata (freshness manifest + journal anchor) last.
-  A crash before the final metadata write surfaces on the next open as a freshness-manifest mismatch,
-  resolvable with `verify --repair`.
-- **Password rotation** rewrites several files (metadata, index, every segment, journal)
-  non-atomically. It snapshots exactly those files into `.rotatebak/` with a marker first; on success
-  the snapshot is discarded, and on failure (or on the next open after a crash) it is rolled back so
-  the vault still opens with the old password.
+- **Atomic writes:** every file is written to a unique temp file, flushed to the physical medium
+  (`FileStream.Flush(flushToDisk: true)`), then atomically renamed into place - so a crash or power
+  loss never leaves a half-written file.
+- **Shadow paging (layout 2):** state files are never overwritten. A mutation commits in this order:
+  1. check the journal head against its anchor and sign the new entries (nothing written yet);
+  2. write the changed index (if the user table changed) under a new name;
+  3. write the changed segments under new names;
+  4. append the journal entries (flushed to disk);
+  5. **write `vault.json`** naming the new files, the journal's committed length and the chain
+     anchor - the single commit point;
+  6. delete the files the new metadata no longer names, plus temp files of interrupted writes;
+  7. advance the anti-rollback anchor next to the key.
+
+  A crash before step 5 leaves the previous state fully valid: the new files are unreferenced and the
+  journal bytes past the committed length are ignored. A crash after step 5 leaves the new state. No
+  crash can produce a manifest mismatch, so in layout 2 a mismatch is always reported as tampering or
+  a damaged medium. The next commit collects whatever an interrupted one left behind.
+- **`verify --repair`:** in layout 2 it loads and checks the committed state (a mismatch stays an
+  error; nothing is re-blessed), then deletes unreferenced state files, temp files and file objects
+  that no node references (for example the object of an import that crashed before its commit). For
+  a layout-1 vault it keeps the old behavior: it re-blesses the on-disk state after a crash.
+- **Moving to layout 2** happens on the first write of a layout-1 vault: every segment and the index
+  are written under the new naming and the journal is copied into a new file, then the metadata
+  commits all of it at once. A crash during the move leaves the layout-1 vault untouched.
+- **Password rotation** writes the index, every segment and the journal re-encrypted under the new
+  key as new files, then commits the metadata with the new KDF. Until that write the old password
+  works; afterwards the new one does. A rotation that v0.8 left interrupted (`.rotatebak/` with a
+  marker) is still rolled back on the next open.
 
 ## Concurrency
 

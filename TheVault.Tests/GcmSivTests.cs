@@ -55,10 +55,10 @@ public sealed class GcmSivTests
 
         VaultMetadata metadata = JsonSerializer.Deserialize<VaultMetadata>(
             await File.ReadAllTextAsync(Path.Combine(vault.VaultPath, "vault.json")), JsonOptions.Pretty)!;
-        Assert.Equal(VaultMetadata.RsaGcmSivVersion, metadata.Version);
+        Assert.Equal(VaultMetadata.RsaShadowVersion, metadata.Version);
         Assert.Equal(CryptoService.GcmSivAlgorithm, metadata.EncryptedMeta!.Algorithm);
         Assert.Equal(CryptoService.GcmSivAlgorithm,
-            (await ReadPacketAsync(Path.Combine(vault.VaultPath, "index.enc"))).Algorithm);
+            (await ReadPacketAsync(vault.IndexPath)).Algorithm);
 
         foreach (string segment in Directory.GetFiles(Path.Combine(vault.VaultPath, "segments"), "*.seg"))
         {

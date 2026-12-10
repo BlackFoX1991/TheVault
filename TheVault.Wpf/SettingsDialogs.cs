@@ -108,6 +108,11 @@ internal static partial class VaultDialogs
                 if (ConfirmRepair(dialog, ex.Message)) await RepairAsync();
                 return;
             }
+            catch (Exception ex) when (IsDamageError(ex))
+            {
+                ShowDamage(dialog, ex.Message);
+                return;
+            }
             ExplorerDialog.Message(dialog, T("IntegrityCheck"), FormatReport(report));
         });
         dialog.Action(integrity, T("RepairManifestAction"), async () =>
