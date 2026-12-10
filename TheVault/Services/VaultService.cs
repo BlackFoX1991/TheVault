@@ -11,8 +11,14 @@ public sealed partial class VaultService
 
     public void Info(CommandLine cli)
     {
+        InfoAsync(cli).GetAwaiter().GetResult();
+    }
+
+    public async Task InfoAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
         string vaultPath = FullPath(cli.Need("path"));
-        VaultMetadata vaultMetadata = LoadMetadata(vaultPath);
+        await using IAsyncDisposable access = await AcquireVaultReadAsync(vaultPath, cancellationToken);
+        VaultMetadata vaultMetadata = await LoadMetadataAsync(vaultPath, cancellationToken);
         VaultOutput.Write("Format: " + vaultMetadata.Format);
         VaultOutput.Write("Version: " + vaultMetadata.Version);
         VaultOutput.Write("Crypto profile: " + vaultMetadata.CryptoProfile);
@@ -34,10 +40,10 @@ public sealed partial class VaultService
                     VaultOutput.Write("Name: " + vaultMetadata.Name);
                 }
 
-                VaultIndex vaultIndex = LoadIndex(vaultPath, vaultMetadata, vaultKey);
+                VaultIndex vaultIndex = await LoadIndexAsync(vaultPath, vaultMetadata, vaultKey, cancellationToken);
                 VaultOutput.Write("Nodes: " + vaultIndex.Nodes.Count);
                 VaultOutput.Write("Users: " + vaultIndex.Users.Count);
-                VaultOutput.Write("Journal entries: " + CountJournalEntries(vaultPath, vaultKey, vaultMetadata.VaultId));
+                VaultOutput.Write("Journal entries: " + await CountJournalEntriesAsync(vaultPath, vaultKey, vaultMetadata.VaultId, cancellationToken));
             }
             finally
             {
@@ -98,7 +104,13 @@ public sealed partial class VaultService
 
     public void List(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
+        ListAsync(cli).GetAwaiter().GetResult();
+    }
+
+    public async Task ListAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Get("vpath", "/"));
         EnsureDirectory(vaultContext.Index, path);
         EnsureRight(vaultContext, path, "list");
@@ -112,7 +124,13 @@ public sealed partial class VaultService
 
     public void Tree(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
+        TreeAsync(cli).GetAwaiter().GetResult();
+    }
+
+    public async Task TreeAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Get("vpath", "/"));
         EnsureDirectory(vaultContext.Index, path);
         EnsureRight(vaultContext, path, "list");
@@ -131,7 +149,13 @@ public sealed partial class VaultService
 
     public void Users(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
+        UsersAsync(cli).GetAwaiter().GetResult();
+    }
+
+    public async Task UsersAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         foreach (UserEntry item in vaultContext.Index.Users.Values.OrderBy<UserEntry, string>((UserEntry u) => u.Name, StringComparer.OrdinalIgnoreCase))
         {
             VaultOutput.Write(item.Name + "  " + item.Id);
@@ -800,12 +824,12 @@ public sealed partial class VaultService
         return null;
     }
 
-    private static int CountJournalEntries(string vaultPath, byte[] vaultKey, string vaultId)
+    private static async Task<int> CountJournalEntriesAsync(string vaultPath, byte[] vaultKey, string vaultId, CancellationToken cancellationToken)
     {
         byte[] journalKey = CryptoService.DeriveSubKey(vaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
         try
         {
-            return VaultJournalStore.CountAsync(vaultPath, journalKey, vaultId, CancellationToken.None).GetAwaiter().GetResult();
+            return await VaultJournalStore.CountAsync(vaultPath, journalKey, vaultId, cancellationToken);
         }
         finally
         {
@@ -918,31 +942,6 @@ public sealed partial class VaultService
         return (entries.Count, runningHash);
     }
 
-    private VaultContext LoadContext(CommandLine cli)
-    {
-        string vaultPath = FullPath(cli.Need("path"));
-        string text = cli.Need("pass");
-        string path = FullPath(GetKeyPath(cli, vaultPath));
-        string password = cli.Get("key-pass", text) ?? text;
-        VaultMetadata metadata = LoadMetadata(vaultPath);
-        byte[] vaultKey = CryptoService.DeriveKey(text, metadata.Kdf);
-        VaultIdentity? identity = null;
-        try
-        {
-            VerifyMetadataMac(metadata, vaultKey);
-            VaultAnchorStore.VerifyNoRollback(path, vaultKey, metadata);
-            VaultIndex index = LoadIndex(vaultPath, metadata, vaultKey);
-            identity = VaultIdentity.Load(path, password, cli.Flag("allow-unencrypted-key"));
-            return OpenContext(vaultPath, path, metadata, index, identity, vaultKey);
-        }
-        catch
-        {
-            identity?.Dispose();
-            CryptographicOperations.ZeroMemory(vaultKey);
-            throw;
-        }
-    }
-
     private static VaultContext OpenContext(string vaultPath, string keyPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, byte[] vaultKey)
     {
         EnsureProfile(identity, metadata.CryptoProfile);
@@ -963,19 +962,6 @@ public sealed partial class VaultService
         {
             KeyPath = keyPath
         };
-    }
-
-    private static VaultMetadata LoadMetadata(string vaultPath)
-    {
-        VaultRotationRecovery.RecoverIfNeeded(vaultPath);
-        string text = Path.Combine(vaultPath, "vault.json");
-        if (!File.Exists(text))
-        {
-            throw new FileNotFoundException("vault.json not found. Run init first.", text);
-        }
-        VaultMetadata metadata = JsonSerializer.Deserialize<VaultMetadata>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid vault metadata.");
-        ValidateMetadataFormat(metadata);
-        return metadata;
     }
 
     private static void ValidateMetadataFormat(VaultMetadata metadata)
@@ -1125,44 +1111,6 @@ public sealed partial class VaultService
         metadata.JournalCount = dto.JournalCount;
         metadata.JournalHeadHash = dto.JournalHeadHash;
         metadata.NodeCount = dto.NodeCount;
-    }
-
-    private static void SaveMetadata(string vaultPath, VaultMetadata metadata, byte[] vaultKey)
-    {
-        Directory.CreateDirectory(vaultPath);
-        StampMetadataMac(metadata, vaultKey);
-        AtomicFile.WriteAllText(Path.Combine(vaultPath, "vault.json"), JsonSerializer.Serialize(metadata, JsonOptions.Pretty), Encoding.UTF8);
-    }
-
-    private static VaultIndex LoadIndex(string vaultPath, VaultMetadata metadata, byte[] vaultKey)
-    {
-        string text = Path.Combine(vaultPath, metadata.IndexFile);
-        if (!File.Exists(text))
-        {
-            throw new FileNotFoundException("Encrypted index not found.", text);
-        }
-        EncryptedPacket packet = JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted index packet.");
-        VerifyIndexDigest(metadata, packet);
-        byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
-        VaultIndex? obj = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptPacket(vaultKey, packet, bytes), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
-        obj.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata);
-        obj.Users = new Dictionary<string, UserEntry>(obj.Users, StringComparer.OrdinalIgnoreCase);
-        return obj;
-    }
-
-    private static void SaveObject(string vaultPath, string objectName, EncryptedPacket packet)
-    {
-        AtomicFile.WriteAllText(Path.Combine(vaultPath, "objects", objectName), JsonSerializer.Serialize(packet, JsonOptions.Pretty), Encoding.UTF8);
-    }
-
-    private static EncryptedPacket LoadObject(string vaultPath, string objectName)
-    {
-        string text = Path.Combine(vaultPath, "objects", objectName);
-        if (!File.Exists(text))
-        {
-            throw new FileNotFoundException("Encrypted object not found.", text);
-        }
-        return JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted object packet.");
     }
 
     private static string NewObjectName()

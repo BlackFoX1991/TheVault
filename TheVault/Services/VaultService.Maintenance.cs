@@ -19,7 +19,7 @@ public sealed partial class VaultService
         string vaultPassword = cli.Need("pass");
         string? newName = NormalizeOptionalName(cli.Get("name"));
 
-        await using IAsyncDisposable access = await VaultAccessCoordinator.AcquireWriteAsync(vaultPath, cancellationToken);
+        await using IAsyncDisposable access = await AcquireVaultWriteAsync(vaultPath, cancellationToken);
         VaultMetadata metadata = await LoadMetadataAsync(vaultPath, cancellationToken);
         byte[] vaultKey = CryptoService.DeriveKey(vaultPassword, metadata.Kdf);
         try
@@ -52,7 +52,7 @@ public sealed partial class VaultService
         string vaultPassword = cli.Need("pass");
         string keyPath = FullPath(GetKeyPath(cli, vaultPath));
 
-        await using IAsyncDisposable access = await VaultAccessCoordinator.AcquireWriteAsync(vaultPath, cancellationToken);
+        await using IAsyncDisposable access = await AcquireVaultWriteAsync(vaultPath, cancellationToken);
         VaultMetadata metadata = await LoadMetadataAsync(vaultPath, cancellationToken);
         byte[] vaultKey = CryptoService.DeriveKey(vaultPassword, metadata.Kdf);
         try
@@ -113,7 +113,7 @@ public sealed partial class VaultService
             throw new ArgumentException("The new vault password must not be empty.");
         }
 
-        await using IAsyncDisposable access = await VaultAccessCoordinator.AcquireWriteAsync(vaultPath, cancellationToken);
+        await using IAsyncDisposable access = await AcquireVaultWriteAsync(vaultPath, cancellationToken);
         VaultMetadata metadata = await LoadMetadataAsync(vaultPath, cancellationToken);
         string vaultId = metadata.VaultId;
 

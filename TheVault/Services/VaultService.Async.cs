@@ -8,7 +8,7 @@ public sealed partial class VaultService
         string vaultPassword = cli.Need("pass");
         string keyPath = FullPath(GetKeyPath(cli, vaultPath));
         string password = cli.Get("key-pass", vaultPassword) ?? vaultPassword;
-        await using IAsyncDisposable access = await VaultAccessCoordinator.AcquireWriteAsync(vaultPath, cancellationToken);
+        await using IAsyncDisposable access = await AcquireVaultWriteAsync(vaultPath, cancellationToken);
 
         bool vaultExists = File.Exists(Path.Combine(vaultPath, "vault.json"));
         if (vaultExists && !cli.Flag("force"))
@@ -1029,7 +1029,7 @@ public sealed partial class VaultService
     {
         string vaultPath = FullPath(cli.Need("path"));
         string vaultPassword = cli.Need("pass");
-        await using IAsyncDisposable access = await VaultAccessCoordinator.AcquireWriteAsync(vaultPath, cancellationToken);
+        await using IAsyncDisposable access = await AcquireVaultWriteAsync(vaultPath, cancellationToken);
 
         VaultMetadata metadata = await LoadMetadataAsync(vaultPath, cancellationToken);
         byte[] vaultKey = CryptoService.DeriveKey(vaultPassword, metadata.Kdf);
@@ -1116,9 +1116,11 @@ public sealed partial class VaultService
         }
     }
 
+    /// <summary>Reads and format-checks <c>vault.json</c>. Callers must hold the vault lock (acquired via
+    /// <see cref="AcquireVaultReadAsync"/>/<see cref="AcquireVaultWriteAsync"/>, which also completes any
+    /// pending rotation rollback first).</summary>
     private static async Task<VaultMetadata> LoadMetadataAsync(string vaultPath, CancellationToken cancellationToken)
     {
-        VaultRotationRecovery.RecoverIfNeeded(vaultPath);
         string path = Path.Combine(vaultPath, "vault.json");
         if (!File.Exists(path))
         {
@@ -1165,24 +1167,77 @@ public sealed partial class VaultService
     private static async Task SaveIndexAsync(VaultContext ctx, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // Validate the journal chain and sign this operation's entries BEFORE any state is written: a
+        // journal that cannot be extended (tampered/truncated) must leave the on-disk state untouched, so
+        // the vault stays readable instead of ending up with a manifest mismatch.
+        PreparedJournal? journal = await PrepareJournalAsync(ctx, cancellationToken);
         // Once the index is being replaced, finish the journal and metadata commit even if the session locks.
         await SaveIndexAsync(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultKey, IsStateManifestEnabled(ctx.Metadata), CancellationToken.None);
-        await AppendPendingJournalAsync(ctx, CancellationToken.None);
+        await AppendPreparedJournalAsync(ctx, journal, CancellationToken.None);
         await SaveMetadataAsync(ctx.VaultPath, ctx.Metadata, ctx.VaultKey, CancellationToken.None);
         // Advance the portable anti-rollback anchor next to the key to this freshly committed generation.
         VaultAnchorStore.Record(ctx.KeyPath, ctx.VaultKey, ctx.Metadata);
         WarnIfNearNonceBound(ctx.Metadata);
     }
 
+    /// <summary>The signed, sequenced journal batch of one commit, plus the chain head it produces.</summary>
+    private sealed record PreparedJournal(bool Chained, long Count, string? HeadHash);
+
     /// <summary>
-    /// Appends this operation's buffered journal entries to the append-only log. For a chained journal
-    /// the current chain is first validated against its anchor (refusing to extend a tampered log),
-    /// then each entry is sequenced, linked and signed, and the in-memory anchor is advanced. The
-    /// metadata itself is persisted by the caller (<see cref="SaveIndexAsync(VaultContext,CancellationToken)"/>).
+    /// Signs this operation's buffered journal entries. For a chained journal the current chain is first
+    /// validated against its anchor (refusing to extend a tampered or truncated log), then each entry is
+    /// sequenced, linked and signed. Nothing is written here; <see cref="AppendPreparedJournalAsync"/>
+    /// appends the batch once the index and segments are persisted.
     /// </summary>
-    private static async Task AppendPendingJournalAsync(VaultContext ctx, CancellationToken cancellationToken)
+    private static async Task<PreparedJournal?> PrepareJournalAsync(VaultContext ctx, CancellationToken cancellationToken)
     {
         if (ctx.PendingJournal.Count == 0)
+        {
+            return null;
+        }
+
+        if (!IsChainedJournal(ctx.Metadata))
+        {
+            foreach (JournalEntry entry in ctx.PendingJournal)
+            {
+                entry.SignatureBase64 = ctx.Identity.Sign(entry.OperationJson);
+            }
+
+            return new PreparedJournal(Chained: false, 0, null);
+        }
+
+        string vaultId = ctx.Metadata.VaultId;
+        List<JournalEntry> existing;
+        byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
+        try
+        {
+            existing = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, journalKey, vaultId, strict: true, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(journalKey);
+        }
+
+        (long count, string headHash) = ValidateJournalChain(existing, ctx.Metadata);
+        long sequence = count;
+        string prevHash = headHash;
+        foreach (JournalEntry entry in ctx.PendingJournal)
+        {
+            entry.Sequence = sequence;
+            entry.PrevHash = prevHash;
+            entry.SignatureBase64 = ctx.Identity.Sign(BuildJournalSigningPayload(vaultId, entry));
+            prevHash = ComputeJournalEntryHash(vaultId, entry);
+            sequence++;
+        }
+
+        return new PreparedJournal(Chained: true, sequence, prevHash);
+    }
+
+    /// <summary>Appends a batch produced by <see cref="PrepareJournalAsync"/> and advances the in-memory
+    /// chain anchor. The metadata itself is persisted by the caller.</summary>
+    private static async Task AppendPreparedJournalAsync(VaultContext ctx, PreparedJournal? journal, CancellationToken cancellationToken)
+    {
+        if (journal is null)
         {
             return;
         }
@@ -1190,49 +1245,20 @@ public sealed partial class VaultService
         byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(ctx.Metadata.VaultId));
         try
         {
-            if (IsChainedJournal(ctx.Metadata))
-            {
-                await AppendChainedJournalAsync(ctx, journalKey, cancellationToken);
-            }
-            else
-            {
-                foreach (JournalEntry entry in ctx.PendingJournal)
-                {
-                    entry.SignatureBase64 = ctx.Identity.Sign(entry.OperationJson);
-                }
-
-                await VaultJournalStore.AppendAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId, ctx.PendingJournal, cancellationToken);
-            }
+            await VaultJournalStore.AppendAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId, ctx.PendingJournal, cancellationToken);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(journalKey);
         }
 
-        ctx.PendingJournal.Clear();
-    }
-
-    private static async Task AppendChainedJournalAsync(VaultContext ctx, byte[] journalKey, CancellationToken cancellationToken)
-    {
-        string vaultId = ctx.Metadata.VaultId;
-        List<JournalEntry> existing = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, journalKey, vaultId, strict: true, cancellationToken);
-        (long count, string headHash) = ValidateJournalChain(existing, ctx.Metadata);
-
-        long sequence = count;
-        string prevHash = headHash;
-        foreach (JournalEntry entry in ctx.PendingJournal)
+        if (journal.Chained)
         {
-            entry.Sequence = sequence;
-            entry.PrevHash = prevHash;
-            string payload = BuildJournalSigningPayload(vaultId, entry);
-            entry.SignatureBase64 = ctx.Identity.Sign(payload);
-            prevHash = ComputeJournalEntryHash(vaultId, entry);
-            sequence++;
+            ctx.Metadata.JournalCount = journal.Count;
+            ctx.Metadata.JournalHeadHash = journal.HeadHash;
         }
 
-        await VaultJournalStore.AppendAsync(ctx.VaultPath, journalKey, vaultId, ctx.PendingJournal, cancellationToken);
-        ctx.Metadata.JournalCount = sequence;
-        ctx.Metadata.JournalHeadHash = prevHash;
+        ctx.PendingJournal.Clear();
     }
 
     private static async Task SaveIndexAsync(string vaultPath, VaultMetadata metadata, VaultIndex index, byte[] vaultKey, bool updateManifest, CancellationToken cancellationToken)
@@ -1814,12 +1840,45 @@ public sealed partial class VaultService
 
     private static Task<IAsyncDisposable> AcquireReadAccessAsync(CommandLine cli, CancellationToken cancellationToken)
     {
-        return VaultAccessCoordinator.AcquireReadAsync(FullPath(cli.Need("path")), cancellationToken);
+        return AcquireVaultReadAsync(FullPath(cli.Need("path")), cancellationToken);
     }
 
     private static Task<IAsyncDisposable> AcquireWriteAccessAsync(CommandLine cli, CancellationToken cancellationToken)
     {
-        return VaultAccessCoordinator.AcquireWriteAsync(FullPath(cli.Need("path")), cancellationToken);
+        return AcquireVaultWriteAsync(FullPath(cli.Need("path")), cancellationToken);
+    }
+
+    /// <summary>
+    /// Takes the vault's write lock and then rolls back an interrupted password rotation, if any. Recovery
+    /// rewrites state files, so it must only ever run while this process exclusively owns the vault.
+    /// </summary>
+    private static async Task<IAsyncDisposable> AcquireVaultWriteAsync(string vaultPath, CancellationToken cancellationToken)
+    {
+        IAsyncDisposable access = await VaultAccessCoordinator.AcquireWriteAsync(vaultPath, cancellationToken);
+        try
+        {
+            VaultRotationRecovery.RecoverIfNeeded(vaultPath);
+            return access;
+        }
+        catch
+        {
+            await access.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Takes the vault's read lock. A pending rotation rollback is first completed under a short write
+    /// lock, because readers must neither see the half-rotated state nor perform the rollback concurrently.
+    /// </summary>
+    private static async Task<IAsyncDisposable> AcquireVaultReadAsync(string vaultPath, CancellationToken cancellationToken)
+    {
+        if (VaultRotationRecovery.HasPendingRecovery(vaultPath))
+        {
+            await (await AcquireVaultWriteAsync(vaultPath, cancellationToken)).DisposeAsync();
+        }
+
+        return await VaultAccessCoordinator.AcquireReadAsync(vaultPath, cancellationToken);
     }
 
     private static int ResolveMaxDegreeOfParallelism(VaultExecutionOptions? options, int itemCount) =>
