@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
@@ -74,7 +75,92 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _idleTimer.Tick += (_, _) => CheckIdle();
         _idleTimer.Start();
         _fileTimer.Tick += (_, _) => Changed(nameof(FileTimingText));
-        Loaded += (_, _) => RestoreWindowLayout();
+        Loaded += (_, _) =>
+        {
+            RestoreWindowLayout();
+            Dispatcher.BeginInvoke(ReportLeftoverCopies, DispatcherPriority.ApplicationIdle);
+        };
+        VaultWarnings.Raised += OnVaultWarning;
+    }
+
+    /// <summary>Decrypted working copies an earlier run left in %TEMP% (crash, exit with unsaved edits).</summary>
+    private void ReportLeftoverCopies()
+    {
+        IReadOnlyList<string> folders;
+        try { folders = ExternalDocuments.FindLeftoverFolders(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        if (folders.Count == 0 || _closed)
+            return;
+
+        var dialog = new ExplorerDialog(T("LeftoverCopies"), "Info", T("WipeLeftoverCopies"), cancel: T("Later"), destructive: true);
+        IEnumerable<string> files = folders.SelectMany(folder =>
+            Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(file => !file.EndsWith(".inuse", StringComparison.Ordinal)));
+        dialog.Body.Children.Add(new TextBox
+        {
+            Text = T("LeftoverCopiesText", Environment.NewLine, string.Join(Environment.NewLine, files)),
+            IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
+        var actions = new WrapPanel();
+        dialog.Body.Children.Add(actions);
+        dialog.Action(actions, T("OpenFolder"), () =>
+        {
+            foreach (string folder in folders.Take(5))
+                Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { folder }, UseShellExecute = false })?.Dispose();
+            return Task.CompletedTask;
+        });
+        dialog.AcceptAsync = async () =>
+        {
+            await Task.Run(() =>
+            {
+                foreach (string folder in folders)
+                    ExternalDocuments.WipeLeftoverFolder(folder);
+            });
+            return true;
+        };
+        ExplorerDialog.Show(this, dialog, allowLocked: true);
+    }
+
+    // Security warnings raised by the core (ignored anchor, nonce bound, discarded journal tail). They
+    // arrive on worker threads, are queued, and are shown once per session when no operation or dialog
+    // is running, so they never interrupt a write.
+    private readonly Queue<string> _pendingWarnings = new();
+    private readonly HashSet<string> _shownWarnings = new(StringComparer.Ordinal);
+    private bool _showingWarnings;
+
+    private void OnVaultWarning(string message) =>
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_closed || !_shownWarnings.Add(message))
+                return;
+            _pendingWarnings.Enqueue(message);
+            ShowPendingWarnings();
+        });
+
+    /// <summary>Warnings a report dialog already showed are not shown again as a separate message.</summary>
+    internal void AcknowledgeWarnings(IEnumerable<string> warnings)
+    {
+        HashSet<string> seen = new(warnings, StringComparer.Ordinal);
+        if (seen.Count == 0)
+            return;
+        _shownWarnings.UnionWith(seen);
+        string[] remaining = _pendingWarnings.Where(message => !seen.Contains(message)).ToArray();
+        _pendingWarnings.Clear();
+        foreach (string message in remaining)
+            _pendingWarnings.Enqueue(message);
+    }
+
+    private void ShowPendingWarnings()
+    {
+        if (_showingWarnings || _closed || _running is not null || _dialogOpen || IsLocked)
+            return;
+        _showingWarnings = true;
+        try
+        {
+            while (_pendingWarnings.TryDequeue(out string? message))
+                ExplorerDialog.Message(this, T("SecurityWarning"), message, warning: true);
+        }
+        finally { _showingWarnings = false; }
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -248,6 +334,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _running = null;
             NotifyState();
             _externalDocuments.Resume();
+            ShowPendingWarnings();
         }
     }
 
@@ -311,6 +398,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _dialogOpen = false;
         CommandManager.InvalidateRequerySuggested();
         _externalDocuments.Resume();
+        Dispatcher.BeginInvoke(ShowPendingWarnings);
     }
 
     private void UpdateProgress(string text, double? progress)
@@ -324,6 +412,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
 
     private async Task OpenSessionAsync(VaultSessionContext session, VaultExecutionOptions options)
+    {
+        try
+        {
+            await OpenSessionCoreAsync(session, options);
+        }
+        finally
+        {
+            // A session that was not installed (superseded, canceled, failed) releases its cached keys.
+            if (!ReferenceEquals(_session?.Client, session.Client))
+                session.Client.Dispose();
+        }
+    }
+
+    private async Task OpenSessionCoreAsync(VaultSessionContext session, VaultExecutionOptions options)
     {
         CancellationToken token = options.CancellationToken;
         long epoch = _sessionEpoch;
@@ -358,6 +460,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CloseTextEditor();
         CancelSizes();
         ClearFileTiming();
+        if (_session is { } previous && !ReferenceEquals(previous.Client, session.Client))
+            previous.Client.Dispose();
         _session = session;
         _lockedVault = null;
         _sessionPolicy = policy;
@@ -730,6 +834,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        VaultWarnings.Raised -= OnVaultWarning;
         CloseTextEditor();
         StopSessionMonitoring();
         _idleTimer.Stop();

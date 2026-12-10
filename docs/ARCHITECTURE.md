@@ -78,7 +78,17 @@ per file: random 32-byte content key --vault crypto profile--> wrapped into a Ke
 - **Sub-keys** are derived with HKDF-SHA256 from the vault key (cheap), one per purpose, each bound
   to the vault id - so segments, the journal, and metadata MACs use independent keys.
 - **File content keys** are random per file and never derived from the password. They are wrapped
-  for each authorized user's public key (a `KeySlot`). Sharing adds a slot.
+  for each authorized user's public key (a `KeySlot`). Sharing adds a slot; revoking removes it.
+  Every write of a file draws a new key and wraps it for the current slot holders, so a revoked user
+  cannot read later versions. A slot records whether it was granted directly or inherited from a
+  folder ACL; moves recompute the inherited slots for the new location, and copies start with a new
+  key and the slots of their target.
+- **Session cache:** the CLI derives the vault key for every command. An API client
+  (`VaultClient`) and the REPL keep a copy of the vault key, accepted only after the metadata MAC
+  verified it, and the loaded private key, keyed by the KDF parameters and the key file's hash, for
+  the life of the session. Each operation gets its own copy of the key, which it zeroes afterwards;
+  disposing the client zeroes the cache. A password rotated by another process changes the KDF
+  parameters, so the cache misses and derives again.
 
 ## Encryption
 
@@ -227,7 +237,11 @@ So multiple in-process readers run concurrently, writers are serialized, and a s
   consistently from an older point, that is indistinguishable from a legitimate restore (the anchor
   travels with the key by design).
 - A live process holds derived keys in memory; protection assumes the host OS is trusted while the
-  vault is open. (The GUI auto-lock re-prompts and the engine zeroes derived keys after use.)
+  vault is open. (The GUI auto-lock disposes the session, which zeroes the cached vault key and
+  releases the private key; the engine zeroes per-operation keys after use.)
+- Files opened in external applications exist as decrypted copies in a folder of `%TEMP%` that only
+  the current Windows user can access. The GUI wipes unchanged copies on lock and exit; changed ones
+  stay until they are imported or deleted, and leftovers are reported at the next start.
 - The vault password is the root of trust: a weak password is the weakest link - use a strong one
   and a high Argon2 strength for sensitive vaults.
 - Compression-before-encryption can leak information about plaintext via ciphertext length, so it is

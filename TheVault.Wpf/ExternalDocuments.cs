@@ -9,6 +9,12 @@ namespace TheVault.Wpf;
 
 internal sealed class ExternalDocuments : IDisposable
 {
+    private const string FolderPrefix = "TheVault.Wpf-";
+
+    // Held open (delete-on-close) while a copy is tracked, so a scan by another running instance can tell
+    // a live working copy from one left behind by a crash.
+    private const string InUseMarker = ".inuse";
+
     private readonly MainWindow _window;
     private readonly DispatcherTimer _timer;
     private readonly List<OpenDocument> _documents = new();
@@ -25,9 +31,10 @@ internal sealed class ExternalDocuments : IDisposable
     public async Task OpenAsync(VaultSessionContext origin, ExplorerEntry entry, bool usePicker,
         VaultExecutionOptions options, Action onDecrypted)
     {
-        string directory = Path.Combine(Path.GetTempPath(), $"TheVault.Wpf-{Guid.NewGuid():N}");
+        string directory = Path.Combine(Path.GetTempPath(), $"{FolderPrefix}{Guid.NewGuid():N}");
         string path = Path.Combine(directory, MainWindow.SafeFileName(entry.Source.Name));
         OpenDocument? document = null;
+        FileStream? inUse = null;
         try
         {
             using WindowsIdentity user = WindowsIdentity.GetCurrent();
@@ -38,16 +45,19 @@ internal sealed class ExternalDocuments : IDisposable
                 FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
                 PropagationFlags.None, AccessControlType.Allow));
             new DirectoryInfo(directory).Create(security);
+            inUse = new FileStream(Path.Combine(directory, InUseMarker), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
 
             await Task.Run(() => origin.Client.ExportManyAsync([new VaultExportRequest(entry.Path, path)], options), options.CancellationToken);
             onDecrypted();
             byte[] baseline = await Task.Run(() => ReadHash(path), options.CancellationToken);
             if (!_window.IsCurrentSession(origin.Overview.VaultId, origin.SessionInfo.ActorId))
             {
+                inUse.Dispose();
                 DeleteCopy(path);
                 return;
             }
-            document = new OpenDocument(origin.Overview.VaultId, origin.SessionInfo.ActorId, entry, path, baseline);
+            document = new OpenDocument(origin.Overview.VaultId, origin.SessionInfo.ActorId, entry, path, baseline) { InUse = inUse };
+            inUse = null;
             StartWatching(document);
             _documents.Add(document);
             if (usePicker)
@@ -62,11 +72,116 @@ internal sealed class ExternalDocuments : IDisposable
         }
         catch
         {
+            inUse?.Dispose();
             if (document is not null)
                 Remove(document, wipe: true);
             else
                 DeleteCopy(path);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// The session locked: unchanged working copies are wiped now; changed ones stay (with their tracking)
+    /// so the re-import is offered after unlocking. A copy the editor still holds open is left for the
+    /// next lock or exit.
+    /// </summary>
+    public void OnLocked()
+    {
+        foreach (OpenDocument document in _documents.ToArray())
+        {
+            switch (Probe(document))
+            {
+                case CopyState.Unchanged:
+                case CopyState.Missing:
+                    Remove(document, wipe: true);
+                    break;
+                case CopyState.Changed:
+                    document.CheckAfter = DateTime.UtcNow; // offered for re-import once unlocked
+                    break;
+            }
+        }
+    }
+
+    private enum CopyState { Unchanged, Changed, Missing, Unreadable }
+
+    private static CopyState Probe(OpenDocument document)
+    {
+        try
+        {
+            return ReadHash(document.Path).AsSpan().SequenceEqual(document.Baseline) ? CopyState.Unchanged : CopyState.Changed;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return CopyState.Missing;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return CopyState.Unreadable;
+        }
+    }
+
+    /// <summary>
+    /// Working-copy folders in %TEMP% that no running instance tracks: left behind by a crash, by an exit
+    /// with unsaved changes, or by an editor that kept a file open. Only plain folders owned by the current
+    /// Windows user are reported.
+    /// </summary>
+    public static IReadOnlyList<string> FindLeftoverFolders()
+    {
+        List<string> result = new();
+        using WindowsIdentity user = WindowsIdentity.GetCurrent();
+        foreach (string directory in Directory.EnumerateDirectories(Path.GetTempPath(), FolderPrefix + "*"))
+        {
+            try
+            {
+                var info = new DirectoryInfo(directory);
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) != user.User)
+                    continue;
+                if (IsInUse(directory))
+                    continue;
+                result.Add(directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not ours to inspect.
+            }
+        }
+
+        return result;
+    }
+
+    private static bool IsInUse(string directory)
+    {
+        string marker = Path.Combine(directory, InUseMarker);
+        if (!File.Exists(marker))
+            return false;
+        try
+        {
+            // A live instance holds the marker open without sharing; a crashed one's marker is gone (delete on close).
+            using FileStream probe = new FileStream(marker, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Overwrites and deletes every file of a leftover folder, then the folder.</summary>
+    public static void WipeLeftoverFolder(string directory)
+    {
+        if (!Path.GetFileName(directory).StartsWith(FolderPrefix, StringComparison.Ordinal)
+            || File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint))
+            return;
+        foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories))
+            DeleteCopy(file);
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Still in use by an editor: reported again at the next start.
         }
     }
 
@@ -181,6 +296,7 @@ internal sealed class ExternalDocuments : IDisposable
     private void Remove(OpenDocument document, bool wipe)
     {
         document.Watcher?.Dispose();
+        document.InUse?.Dispose();
         _documents.Remove(document);
         if (wipe)
             DeleteCopy(document.Path);
@@ -210,7 +326,8 @@ internal sealed class ExternalDocuments : IDisposable
                 }
                 File.Delete(path);
             }
-            Directory.Delete(directory);
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                Directory.Delete(directory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -218,17 +335,20 @@ internal sealed class ExternalDocuments : IDisposable
         }
     }
 
+    /// <summary>Exit: unchanged copies are wiped; changed ones are kept (reported at the next start) so
+    /// edits that were not re-imported yet are not lost.</summary>
     public void Dispose()
     {
         _disposed = true;
         _timer.Stop();
         foreach (OpenDocument document in _documents.ToArray())
-            Remove(document, wipe: true);
+            Remove(document, wipe: Probe(document) is CopyState.Unchanged or CopyState.Missing);
     }
 
     private sealed record OpenDocument(string VaultId, string ActorId, ExplorerEntry Entry, string Path, byte[] Baseline)
     {
         public FileSystemWatcher? Watcher { get; set; }
+        public FileStream? InUse { get; set; }
         public DateTime? CheckAfter { get; set; }
     }
 }

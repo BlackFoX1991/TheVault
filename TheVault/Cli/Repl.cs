@@ -1,12 +1,13 @@
 namespace TheVault.Cli;
 
-public sealed class Repl
+public sealed class Repl : IDisposable
 {
     private sealed record ParsedInput(List<string> Positionals, Dictionary<string, string> Options);
 
     private readonly CommandLine _baseCli;
 
-    private readonly VaultService _service = new VaultService();
+    // One REPL session derives the vault key and decrypts the private key once.
+    private readonly VaultService _service = new VaultService(cacheCredentials: true);
 
     private readonly string? _scriptPath;
 
@@ -18,6 +19,11 @@ public sealed class Repl
     {
         _baseCli = baseCli;
         _scriptPath = baseCli.Get("script");
+    }
+
+    public void Dispose()
+    {
+        _service.Dispose();
     }
 
     public void Run()

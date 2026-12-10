@@ -1617,4 +1617,28 @@
   <data name="VaultDamagedText" xml:space="preserve">
     <value>Файлы хранилища не соответствуют его манифесту целостности. Прерванная операция не может этого вызвать: папка хранилища была изменена вне TheVault или носитель данных повреждён. Восстановите папку хранилища из резервной копии.</value>
   </data>
+  <data name="SecurityWarning" xml:space="preserve">
+    <value>Предупреждение безопасности</value>
+  </data>
+  <data name="LeftoverCopies" xml:space="preserve">
+    <value>Найдены незащищённые рабочие копии</value>
+  </data>
+  <data name="LeftoverCopiesText" xml:space="preserve">
+    <value>Предыдущий сеанс оставил расшифрованные рабочие копии во временной папке. Они не зашифрованы; их может прочитать любой, у кого есть доступ к этой учётной записи Windows.{0}{0}{1}</value>
+  </data>
+  <data name="WipeLeftoverCopies" xml:space="preserve">
+    <value>Надёжно удалить</value>
+  </data>
+  <data name="Later" xml:space="preserve">
+    <value>Позже</value>
+  </data>
+  <data name="ReportCleaned" xml:space="preserve">
+    <value>Состояние хранилища сверено с манифестом целостности (поколение {0}). Ничего не пришлось признавать действительным.</value>
+  </data>
+  <data name="ReportRemoved" xml:space="preserve">
+    <value>Удалены остатки прерванных операций: файлов состояния — {0}, неиспользуемых файловых объектов — {1}.</value>
+  </data>
+  <data name="ReportWarningLine" xml:space="preserve">
+    <value>Предупреждение: {0}</value>
+  </data>
 </root>

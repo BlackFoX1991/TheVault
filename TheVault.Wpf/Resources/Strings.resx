@@ -1617,4 +1617,28 @@ Anything {0} could read so far may already have been copied. Versions written fr
   <data name="VaultDamagedText" xml:space="preserve">
     <value>The vault's files do not match its integrity manifest. An interrupted operation cannot cause this; the vault folder was changed outside TheVault or the storage medium is damaged. Restore the vault folder from a backup.</value>
   </data>
+  <data name="SecurityWarning" xml:space="preserve">
+    <value>Security warning</value>
+  </data>
+  <data name="LeftoverCopies" xml:space="preserve">
+    <value>Unprotected working copies found</value>
+  </data>
+  <data name="LeftoverCopiesText" xml:space="preserve">
+    <value>An earlier session left decrypted working copies in the temporary folder. They are not encrypted; anyone with access to this Windows account can read them.{0}{0}{1}</value>
+  </data>
+  <data name="WipeLeftoverCopies" xml:space="preserve">
+    <value>Delete securely</value>
+  </data>
+  <data name="Later" xml:space="preserve">
+    <value>Later</value>
+  </data>
+  <data name="ReportCleaned" xml:space="preserve">
+    <value>Vault state verified against the integrity manifest (generation {0}). Nothing had to be accepted as valid.</value>
+  </data>
+  <data name="ReportRemoved" xml:space="preserve">
+    <value>Removed leftovers of interrupted operations: {0} state file(s), {1} unreferenced file object(s).</value>
+  </data>
+  <data name="ReportWarningLine" xml:space="preserve">
+    <value>Warning: {0}</value>
+  </data>
 </root>

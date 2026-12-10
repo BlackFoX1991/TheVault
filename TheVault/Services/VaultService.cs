@@ -1,7 +1,30 @@
 namespace TheVault.Services;
 
-public sealed partial class VaultService
+public sealed partial class VaultService : IDisposable
 {
+    // Optional per-session cache of the vault key and the decrypted private key (see VaultCredentialCache).
+    private readonly VaultCredentialCache? _credentials;
+
+    public VaultService()
+    {
+    }
+
+    /// <summary>
+    /// With <paramref name="cacheCredentials"/>, the vault key and the decrypted private key are derived
+    /// once and reused by later calls of this instance until it is disposed (an API client or a REPL
+    /// session). Without it, every call derives them anew.
+    /// </summary>
+    public VaultService(bool cacheCredentials)
+    {
+        _credentials = cacheCredentials ? new VaultCredentialCache() : null;
+    }
+
+    /// <summary>Zeroes the cached vault key and releases the cached private key.</summary>
+    public void Dispose()
+    {
+        _credentials?.Dispose();
+    }
+
     private static readonly string[] AllRights = new string[7] { "read", "write", "create", "delete", "list", "admin", "owner" };
 
     public void Init(CommandLine cli)
@@ -57,9 +80,10 @@ public sealed partial class VaultService
         MakeDirectoryAsync(cli, options).GetAwaiter().GetResult();
     }
 
-    public void ImportFile(CommandLine cli, VaultExecutionOptions? options = null)
+    /// <summary>Imports 'src' into 'vpath'; returns the vault path it was imported to.</summary>
+    public string ImportFile(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        ImportFileAsync(cli, options).GetAwaiter().GetResult();
+        return ImportFileAsync(cli, options).GetAwaiter().GetResult();
     }
 
     public void WriteFile(CommandLine cli, VaultExecutionOptions? options = null)
@@ -612,8 +636,8 @@ public sealed partial class VaultService
     {
         if (metadata.Generation >= NonceBoundWarnThreshold && metadata.Generation % NonceBoundWarnThreshold == 0)
         {
-            VaultOutput.Write(
-                $"WARNING: this vault has reached {metadata.Generation} state generations. AES-GCM random nonces stay safe up to ~2^32 encryptions per key; " +
+            VaultOutput.Warn(
+                $"This vault has reached {metadata.Generation} state generations. AES-GCM random nonces stay safe up to ~2^32 encryptions per key; " +
                 "rotate the vault password (re-keys all state) or start a fresh vault well before that bound.");
         }
     }
@@ -1104,7 +1128,8 @@ public sealed partial class VaultService
         return (entries.Count, runningHash);
     }
 
-    private static VaultContext OpenContext(string vaultPath, string keyPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, byte[] vaultKey)
+    private static VaultContext OpenContext(string vaultPath, string keyPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, byte[] vaultKey,
+        Action? releaseIdentity = null)
     {
         EnsureProfile(identity, metadata.CryptoProfile);
         string publicKey = identity.ExportPublicKey();
@@ -1120,7 +1145,7 @@ public sealed partial class VaultService
         }
 
         VaultAnchorStore.Record(keyPath, vaultKey, metadata);
-        return new VaultContext(vaultPath, metadata, index, identity, actorId, vaultKey)
+        return new VaultContext(vaultPath, metadata, index, identity, actorId, vaultKey, releaseIdentity)
         {
             KeyPath = keyPath
         };
