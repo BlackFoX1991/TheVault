@@ -95,13 +95,15 @@ public sealed partial class VaultService
     }
 
     /// <summary>
-    /// Rotates the vault password. The vault key is derived directly from the password, so this
-    /// re-encrypts everything that lives under it - the encrypted index, every node segment and the
-    /// journal records - using a fresh KDF salt, then rebuilds the freshness manifest and re-stamps
-    /// the metadata MAC under the new key. File payloads (objects) are wrapped with per-file keys, not
-    /// the vault key, so they are left untouched. The private key and its password are unaffected.
-    /// <para>WARNING: this rewrites multiple files; an interrupt mid-rotation can leave the vault in a
-    /// mixed-key state that opens under neither password. It holds the write lock for the duration.</para>
+    /// Rotates the vault password. The vault key is derived directly from the password, so everything that
+    /// lives under it - the encrypted index, every node segment and the journal records - is re-encrypted
+    /// under a key from a fresh KDF salt, and the metadata MAC is re-stamped. File payloads (objects) are
+    /// wrapped with per-file keys, not the vault key, so they are left untouched. The private key and its
+    /// password are unaffected.
+    /// <para>Atomic (shadow paging): the re-encrypted index, segments and journal are written as NEW files;
+    /// the old ones stay valid until the metadata with the new KDF - the single commit point - replaces
+    /// vault.json. A crash before that leaves the old password working, a crash after it the new one.
+    /// A layout-1 vault moves to layout 2 in the same step.</para>
     /// </summary>
     public async Task ChangeVaultPasswordAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
@@ -119,90 +121,68 @@ public sealed partial class VaultService
 
         byte[] oldKey = CryptoService.DeriveKey(oldPassword, metadata.Kdf);
         byte[]? newKey = null;
+        byte[]? newSegmentKey = null;
         try
         {
             VerifyMetadataMac(metadata, oldKey);
-            // Only after decryption do the confidential fields (incl. the manifest) become readable.
-            bool manifest = IsStateManifestEnabled(metadata);
 
-            KdfInfo newKdf = CryptoService.NewKdf();
-            newKey = CryptoService.DeriveKey(newPassword, newKdf);
-
-            // Snapshot the files this rewrite touches so an interrupt rolls back to the old password.
-            VaultRotationRecovery.Backup(vaultPath);
-            try
-            {
-            Dictionary<string, string> digests = new(StringComparer.Ordinal);
-
-            // 1) Encrypted index.
-            string indexPath = Path.Combine(vaultPath, metadata.IndexFile);
-            byte[] indexAad = Encoding.UTF8.GetBytes("TheVault.Index:" + vaultId);
-            EncryptedPacket indexPacket = await ReadJsonFileAsync<EncryptedPacket>(indexPath, cancellationToken)
-                ?? throw new InvalidDataException("Invalid encrypted index packet.");
-            EncryptedPacket newIndexPacket = ReEncrypt(oldKey, newKey, indexPacket, indexAad);
-            await WriteJsonFileAsync(indexPath, newIndexPacket, cancellationToken);
-            digests["index"] = CryptoService.PacketDigest(newIndexPacket);
-
-            // 2) Node segments.
-            byte[] oldSegKey = CryptoService.DeriveSubKey(oldKey, "TheVault.SegmentKey:v1:" + vaultId);
-            byte[] newSegKey = CryptoService.DeriveSubKey(newKey, "TheVault.SegmentKey:v1:" + vaultId);
-            try
-            {
-                string segmentsDirectory = Path.Combine(vaultPath, "segments");
-                if (Directory.Exists(segmentsDirectory))
-                {
-                    foreach (string file in Directory.EnumerateFiles(segmentsDirectory, "*.seg"))
-                    {
-                        string hash = Path.GetFileNameWithoutExtension(file);
-                        byte[] segAad = Encoding.UTF8.GetBytes("TheVault.Segment:" + vaultId + ":" + hash);
-                        EncryptedPacket segPacket = JsonSerializer.Deserialize<EncryptedPacket>(
-                            await File.ReadAllTextAsync(file, Encoding.UTF8, cancellationToken), JsonOptions.Compact)
-                            ?? throw new InvalidDataException("Invalid node segment packet: " + file);
-                        EncryptedPacket newSegPacket = ReEncrypt(oldSegKey, newSegKey, segPacket, segAad);
-                        await AtomicFile.WriteAllTextAsync(file, JsonSerializer.Serialize(newSegPacket, JsonOptions.Compact), Encoding.UTF8, cancellationToken);
-                        digests[hash] = CryptoService.PacketDigest(newSegPacket);
-                    }
-                }
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(oldSegKey);
-                CryptographicOperations.ZeroMemory(newSegKey);
-            }
-
-            // 3) Journal records (signatures and hash-chain preserved).
+            // Load and check the complete state under the old key before anything is written.
+            VaultIndex index = await LoadIndexAsync(vaultPath, metadata, oldKey, cancellationToken);
+            List<JournalEntry> journal;
             byte[] oldJournalKey = CryptoService.DeriveSubKey(oldKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
-            byte[] newJournalKey = CryptoService.DeriveSubKey(newKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
             try
             {
-                await VaultJournalStore.RewriteAsync(vaultPath, oldJournalKey, newJournalKey, vaultId, cancellationToken);
+                journal = await VaultJournalStore.ReadAllAsync(vaultPath, GetJournalLocation(metadata), oldJournalKey, vaultId, strict: true, cancellationToken);
             }
             finally
             {
                 CryptographicOperations.ZeroMemory(oldJournalKey);
+            }
+
+            if (IsChainedJournal(metadata))
+            {
+                // Adopts complete records a layout-1 crash left past the anchor, as the next write would.
+                (long count, string head) = ValidateJournalChain(journal, metadata);
+                metadata.JournalCount = count;
+                metadata.JournalHeadHash = head;
+            }
+
+            KdfInfo newKdf = CryptoService.NewKdf();
+            newKey = CryptoService.DeriveKey(newPassword, newKdf);
+            newSegmentKey = DeriveSegmentKey(newKey, vaultId);
+            index.Nodes = index.Nodes.CreateRekeyedCopy(newSegmentKey);
+            index.PersistedHash = null;
+            if (!metadata.IsShadowLayout)
+            {
+                SetShadowLayout(metadata);
+            }
+
+            // 1) + 2) Index and every segment under the new key, as new files.
+            await WriteStateAsync(vaultPath, metadata, index, newKey, cancellationToken);
+
+            // 3) The journal records (signatures and hash chain preserved) into a new journal file.
+            byte[] newJournalKey = CryptoService.DeriveSubKey(newKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
+            try
+            {
+                (metadata.JournalFile, long journalLength) = await VaultJournalStore.WriteNewFileAsync(vaultPath, newJournalKey, vaultId, journal, cancellationToken);
+                metadata.JournalLength = journalLength;
+            }
+            finally
+            {
                 CryptographicOperations.ZeroMemory(newJournalKey);
             }
 
-            // 4) Metadata: new KDF, refreshed manifest, MAC re-stamped under the new key.
-            metadata.Kdf = newKdf;
-            if (manifest)
-            {
-                metadata.StateDigests = digests;
-                metadata.Generation++;
-            }
+            CommitStep("journal");
 
-            await SaveMetadataAsync(vaultPath, metadata, newKey, cancellationToken);
-            VaultRotationRecovery.Commit(vaultPath);
+            // 4) Commit: metadata with the new KDF, manifest and journal file, MAC'd under the new key.
+            metadata.Kdf = newKdf;
+            await SaveMetadataAsync(vaultPath, metadata, newKey, CancellationToken.None);
+            CommitStep("metadata");
+            CollectStateGarbage(vaultPath, metadata);
+            CommitStep("gc");
             // Re-stamp the anchor under the new key (its MAC is keyed by the vault key, which just changed).
             VaultAnchorStore.Record(FullPath(GetKeyPath(cli, vaultPath)), newKey, metadata);
             VaultOutput.Write("Vault password changed. Re-encrypted index, segments and journal under the new key.");
-            }
-            catch
-            {
-                // Roll the half-rewritten files back so the vault still opens with the old password.
-                VaultRotationRecovery.Restore(vaultPath);
-                throw;
-            }
         }
         finally
         {
@@ -211,19 +191,11 @@ public sealed partial class VaultService
             {
                 CryptographicOperations.ZeroMemory(newKey);
             }
-        }
-    }
 
-    private static EncryptedPacket ReEncrypt(byte[] oldKey, byte[] newKey, EncryptedPacket packet, byte[] aad)
-    {
-        byte[] plaintext = CryptoService.DecryptPacket(oldKey, packet, aad);
-        try
-        {
-            return CryptoService.EncryptPacket(newKey, plaintext, aad);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(plaintext);
+            if (newSegmentKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(newSegmentKey);
+            }
         }
     }
 }

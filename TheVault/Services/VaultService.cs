@@ -43,7 +43,7 @@ public sealed partial class VaultService
                 VaultIndex vaultIndex = await LoadIndexAsync(vaultPath, vaultMetadata, vaultKey, cancellationToken);
                 VaultOutput.Write("Nodes: " + vaultIndex.Nodes.Count);
                 VaultOutput.Write("Users: " + vaultIndex.Users.Count);
-                VaultOutput.Write("Journal entries: " + await CountJournalEntriesAsync(vaultPath, vaultKey, vaultMetadata.VaultId, cancellationToken));
+                VaultOutput.Write("Journal entries: " + await CountJournalEntriesAsync(vaultPath, vaultKey, vaultMetadata, cancellationToken));
             }
             finally
             {
@@ -572,8 +572,26 @@ public sealed partial class VaultService
 
     private static VaultNodeStore CreateNodeStore(string vaultPath, byte[] vaultKey, VaultMetadata metadata)
     {
-        byte[] segmentKey = CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + metadata.VaultId);
-        return new VaultNodeStore(vaultPath, segmentKey, metadata.VaultId, metadata.StateDigests, IsStateManifestEnabled(metadata), metadata.NodeCount);
+        byte[] segmentKey = DeriveSegmentKey(vaultKey, metadata.VaultId);
+        return new VaultNodeStore(vaultPath, segmentKey, metadata.VaultId, metadata.StateDigests, IsStateManifestEnabled(metadata), metadata.NodeCount, metadata.IsShadowLayout);
+    }
+
+    private static byte[] DeriveSegmentKey(byte[] vaultKey, string vaultId)
+    {
+        return CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + vaultId);
+    }
+
+    /// <summary>Switches the metadata to layout 2, keeping the crypto profile.</summary>
+    private static void SetShadowLayout(VaultMetadata metadata)
+    {
+        metadata.Version = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum
+            ? VaultMetadata.PostQuantumShadowVersion
+            : VaultMetadata.RsaShadowVersion;
+    }
+
+    private static VaultJournalStore.Location GetJournalLocation(VaultMetadata metadata)
+    {
+        return new VaultJournalStore.Location(metadata.JournalFile ?? VaultJournalStore.DefaultJournalFile, metadata.JournalLength);
     }
 
     // --- Freshness manifest (#2: rollback detection) ----------------------------------------
@@ -600,24 +618,6 @@ public sealed partial class VaultService
         }
     }
 
-    /// <summary>Merges the result of a state write into the MAC-protected freshness manifest: records
-    /// the new index/segment digests, drops deleted segments, and advances the generation counter.</summary>
-    private static void ApplyStateManifest(VaultMetadata metadata, string indexDigest, VaultNodeStore.SegmentSaveResult segments)
-    {
-        metadata.StateDigests["index"] = indexDigest;
-        foreach (KeyValuePair<string, string> written in segments.Written)
-        {
-            metadata.StateDigests[written.Key] = written.Value;
-        }
-
-        foreach (string removed in segments.Removed)
-        {
-            metadata.StateDigests.Remove(removed);
-        }
-
-        metadata.Generation++;
-    }
-
     private static void VerifyIndexDigest(VaultMetadata metadata, EncryptedPacket indexPacket)
     {
         if (!IsStateManifestEnabled(metadata))
@@ -625,11 +625,12 @@ public sealed partial class VaultService
             return;
         }
 
-        if (!metadata.StateDigests.TryGetValue("index", out string? expected)
+        if (!metadata.StateDigests.TryGetValue(VaultNodeStore.IndexManifestKey, out string? expected)
             || !string.Equals(expected, CryptoService.PacketDigest(indexPacket), StringComparison.Ordinal))
         {
-            throw new InvalidDataException(
-                "Encrypted index does not match the freshness manifest (rolled back or tampered). Run 'verify --repair' if this followed a crash.");
+            throw new InvalidDataException(metadata.IsShadowLayout
+                ? VaultNodeStore.ShadowStateDamaged("Encrypted index does not match the state manifest")
+                : "Encrypted index does not match the freshness manifest (rolled back or tampered). Run 'verify --repair' if this followed a crash.");
         }
     }
 
@@ -978,12 +979,19 @@ public sealed partial class VaultService
         return null;
     }
 
-    private static async Task<int> CountJournalEntriesAsync(string vaultPath, byte[] vaultKey, string vaultId, CancellationToken cancellationToken)
+    /// <summary>A chained journal's count is anchored in the metadata (no read); only legacy unchained
+    /// journals are counted record by record.</summary>
+    private static async Task<int> CountJournalEntriesAsync(string vaultPath, byte[] vaultKey, VaultMetadata metadata, CancellationToken cancellationToken)
     {
-        byte[] journalKey = CryptoService.DeriveSubKey(vaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
+        if (metadata.JournalCount is long anchored)
+        {
+            return checked((int)anchored);
+        }
+
+        byte[] journalKey = CryptoService.DeriveSubKey(vaultKey, VaultJournalStore.GetJournalKeyInfo(metadata.VaultId));
         try
         {
-            return await VaultJournalStore.CountAsync(vaultPath, journalKey, vaultId, cancellationToken);
+            return await VaultJournalStore.CountAsync(vaultPath, GetJournalLocation(metadata), journalKey, metadata.VaultId, cancellationToken);
         }
         finally
         {
@@ -1125,11 +1133,32 @@ public sealed partial class VaultService
             throw new InvalidDataException("Unsupported vault format.");
         }
 
-        if (metadata.Version is < 1 or > VaultMetadata.PostQuantumGcmSivVersion)
+        if (metadata.Version is < 1 or > VaultMetadata.MaxSupportedVersion)
         {
             throw new InvalidDataException($"Unsupported vault version: {metadata.Version}");
         }
+
+        if (!IsValidIndexFileName(metadata.IndexFile))
+        {
+            throw new InvalidDataException("Invalid index file name in the vault metadata.");
+        }
     }
+
+    /// <summary>The layout-1 name or a layout-2 <c>index-&lt;tag&gt;.enc</c>; never a path.</summary>
+    private static bool IsValidIndexFileName(string? name)
+    {
+        if (name == LegacyIndexFileName)
+        {
+            return true;
+        }
+
+        return name is { Length: 6 + 32 + 4 }
+            && name.StartsWith("index-", StringComparison.Ordinal)
+            && name.EndsWith(".enc", StringComparison.Ordinal)
+            && name.AsSpan(6, 32).ToString().All(char.IsAsciiHexDigitLower);
+    }
+
+    private const string LegacyIndexFileName = "index.enc";
 
     private static byte[] DeriveMetadataMacKey(byte[] vaultKey, string vaultId)
     {
@@ -1139,9 +1168,10 @@ public sealed partial class VaultService
     /// <summary>Computes and stamps the metadata integrity MAC. Must run on every metadata write.</summary>
     private static void StampMetadataMac(VaultMetadata metadata, byte[] vaultKey)
     {
-        metadata.Version = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum
-            ? VaultMetadata.PostQuantumGcmSivVersion
-            : VaultMetadata.RsaGcmSivVersion;
+        bool postQuantum = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum;
+        metadata.Version = metadata.IsShadowLayout
+            ? (postQuantum ? VaultMetadata.PostQuantumShadowVersion : VaultMetadata.RsaShadowVersion)
+            : (postQuantum ? VaultMetadata.PostQuantumGcmSivVersion : VaultMetadata.RsaGcmSivVersion);
         // Pack the confidential fields into the encrypted blob before they are authenticated by the MAC.
         EncryptConfidentialMetadata(metadata, vaultKey);
         metadata.MetadataMacBase64 = null;
@@ -1206,6 +1236,8 @@ public sealed partial class VaultService
         public long? JournalCount { get; set; }
         public string? JournalHeadHash { get; set; }
         public long? NodeCount { get; set; }
+        public string? JournalFile { get; set; }
+        public long? JournalLength { get; set; }
     }
 
     private static byte[] MetadataAad(string vaultId)
@@ -1226,7 +1258,9 @@ public sealed partial class VaultService
             StateDigests = metadata.StateDigests,
             JournalCount = metadata.JournalCount,
             JournalHeadHash = metadata.JournalHeadHash,
-            NodeCount = metadata.NodeCount
+            NodeCount = metadata.NodeCount,
+            JournalFile = metadata.JournalFile,
+            JournalLength = metadata.JournalLength
         };
 
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(dto, JsonOptions.Compact);
@@ -1269,6 +1303,8 @@ public sealed partial class VaultService
         metadata.JournalCount = dto.JournalCount;
         metadata.JournalHeadHash = dto.JournalHeadHash;
         metadata.NodeCount = dto.NodeCount;
+        metadata.JournalFile = dto.JournalFile;
+        metadata.JournalLength = dto.JournalLength;
     }
 
     private static string NewObjectName()

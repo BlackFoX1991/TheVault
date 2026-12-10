@@ -1,5 +1,6 @@
 using TheVault.Cli;
 using TheVault.Services;
+using Xunit;
 
 namespace TheVault.Tests;
 
@@ -24,6 +25,58 @@ internal sealed class TestVault : IDisposable
 
     public string KeyPath => Path.Combine(VaultPath, "keys", "owner.key.json");
 
+    /// <summary>The vault password (and, by default, the owner key password).</summary>
+    public string VaultPassword { get; private init; } = Password;
+
+    /// <summary>Password of the v0.8 fixture vault (see Fixtures/v0.8/README.md).</summary>
+    public const string FixturePassword = "fixture vault password";
+
+    /// <summary>
+    /// Copies the vault fixture <paramref name="name"/> (a folder under Fixtures/ with <c>vault/</c> and
+    /// <c>users/</c>) into a throwaway folder and returns a helper for it.
+    /// </summary>
+    public static TestVault CreateFromFixture(string name, string vaultPassword = FixturePassword)
+    {
+        string source = Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
+        string root = Path.Combine(Path.GetTempPath(), "thevault-tests", Guid.NewGuid().ToString("N"));
+        CopyDirectory(source, root);
+        return new TestVault(root) { VaultPassword = vaultPassword };
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string file in Directory.GetFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+        }
+
+        foreach (string directory in Directory.GetDirectories(source))
+        {
+            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+        }
+    }
+
+    /// <summary>The second user of the v0.8 fixture.</summary>
+    public UserKey FixtureBob => new("bob", Path.Combine(Root, "users", "bob.key.json"), Path.Combine(Root, "users", "bob.key.pub.pem"), "bob key password");
+
+    /// <summary>The plaintext (bootstrap) part of vault.json: version, index file name, KDF.</summary>
+    public TheVault.Models.VaultMetadata ReadMetadata()
+    {
+        return System.Text.Json.JsonSerializer.Deserialize<TheVault.Models.VaultMetadata>(
+            File.ReadAllText(Path.Combine(VaultPath, "vault.json")), TheVault.Serialization.JsonOptions.Pretty)!;
+    }
+
+    /// <summary>Full path of the index file the committed metadata names.</summary>
+    public string IndexPath => Path.Combine(VaultPath, ReadMetadata().IndexFile);
+
+    /// <summary>The segment file of <paramref name="dirPath"/> (layout 2: exactly one file per directory hash).</summary>
+    public string SegmentPathOf(string dirPath)
+    {
+        string hash = VaultNodeStore.HashDir(dirPath);
+        return Assert.Single(Directory.GetFiles(Path.Combine(VaultPath, "segments"), hash + "-*.seg"));
+    }
+
     public static TestVault CreateEmpty()
     {
         string root = Path.Combine(Path.GetTempPath(), "thevault-tests", Guid.NewGuid().ToString("N"));
@@ -44,7 +97,7 @@ internal sealed class TestVault : IDisposable
         Dictionary<string, string> map = new(StringComparer.OrdinalIgnoreCase)
         {
             ["path"] = VaultPath,
-            ["pass"] = Password,
+            ["pass"] = VaultPassword,
             // Weak KDF so test vaults derive keys quickly; persisted in metadata and reused on open.
             ["argon-memory"] = "8",
             ["argon-iterations"] = "1",

@@ -43,6 +43,28 @@ internal static class VaultObjectStorageService
         return Guid.NewGuid().ToString("N");
     }
 
+    /// <summary>Whether <paramref name="fileName"/> has the shape of an object file this service creates
+    /// (a GUID in "N" format plus the binary or legacy JSON extension). Garbage collection deletes nothing
+    /// else from the objects folder.</summary>
+    public static bool IsObjectFileName(string fileName)
+    {
+        string stem;
+        if (fileName.EndsWith(BinaryObjectExtension, StringComparison.Ordinal))
+        {
+            stem = fileName[..^BinaryObjectExtension.Length];
+        }
+        else if (fileName.EndsWith(".json", StringComparison.Ordinal))
+        {
+            stem = fileName[..^".json".Length];
+        }
+        else
+        {
+            return false;
+        }
+
+        return stem.Length == 32 && stem.All(char.IsAsciiHexDigitLower);
+    }
+
     public static bool IsLegacyObjectName(string objectName)
     {
         return objectName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);

@@ -1,11 +1,15 @@
 namespace TheVault.Services;
 
 /// <summary>
-/// Crash-safety for the vault-password rotation, which rewrites several files (metadata, index, every
-/// segment, journal) non-atomically. Before the rewrite we snapshot exactly those files into a
-/// <c>.rotatebak</c> folder inside the vault and drop a marker; on success the snapshot is discarded,
-/// on failure (or on the next open after a crash) the snapshot is rolled back so the vault opens with
-/// the old password again. Everything lives inside the vault folder, so portability is preserved.
+/// Legacy (layout 1): since v0.9 a password rotation commits atomically through the metadata and never
+/// creates a snapshot. This class remains so that a rotation which v0.8 left interrupted is still rolled
+/// back on the next open.
+///
+/// <para>v0.8 rotated the vault password by rewriting several files (metadata, index, every segment,
+/// journal) non-atomically. Before the rewrite it snapshotted exactly those files into a
+/// <c>.rotatebak</c> folder inside the vault and dropped a marker; on success the snapshot was
+/// discarded, on failure (or on the next open after a crash) it is rolled back so the vault opens with
+/// the old password again.</para>
 ///
 /// <para>The marker is the single source of truth: it is written (durably) only after every snapshot
 /// file is durable, and it is deleted first when the snapshot is discarded or consumed. A crash at any

@@ -2,11 +2,17 @@ namespace TheVault.Services;
 
 /// <summary>
 /// Segmented, lazily-loaded node index. Each directory's direct children are stored in their own
-/// encrypted segment file (<c>segments/&lt;hash(dirPath)&gt;.seg</c>); a node lives in exactly one
-/// segment - the one keyed by its <see cref="VfsNode.ParentPath"/>. Operations that touch a single
-/// path or directory load only the relevant segment(s) instead of the whole index, and only changed
-/// segments are written back. The public surface intentionally mirrors the slice of
-/// <see cref="Dictionary{TKey,TValue}"/> the service used before, so call sites are unchanged.
+/// encrypted segment file; a node lives in exactly one segment - the one keyed by its
+/// <see cref="VfsNode.ParentPath"/>. Operations that touch a single path or directory load only the
+/// relevant segment(s) instead of the whole index, and only changed segments are written back. The
+/// public surface intentionally mirrors the slice of <see cref="Dictionary{TKey,TValue}"/> the service
+/// used before, so call sites are unchanged.
+///
+/// <para><b>Layout 1</b> (legacy, read-only here): <c>segments/&lt;hash(dirPath)&gt;.seg</c>, overwritten
+/// in place. <b>Layout 2</b> (shadow paging): <c>segments/&lt;hash&gt;-&lt;digest tag&gt;.seg</c>. A changed
+/// segment is written under a NEW name and the old file stays untouched until the metadata - the single
+/// commit point - names the new one. Segments are found only through the MAC-protected manifest
+/// (hash -&gt; packet digest), so files that are not listed are never read.</para>
 /// </summary>
 public sealed class VaultNodeStore
 {
@@ -14,15 +20,25 @@ public sealed class VaultNodeStore
     private readonly byte[] _segmentKey;
     private readonly string _vaultId;
 
-    // Expected per-segment content digests from the MAC-protected freshness manifest. When
-    // verification is enabled, a loaded segment whose digest is absent or does not match is rejected
-    // as a rollback/resurrection of an old segment file.
-    private readonly IReadOnlyDictionary<string, string> _expectedDigests;
-    private readonly bool _verifyDigests;
+    // Layout 2: names come from the manifest; writes always go to new files.
+    private bool _shadow;
+
+    // Whether a loaded segment must match its manifest digest (always in layout 2; in layout 1 only once
+    // the vault carries a manifest).
+    private bool _verifyDigests;
+
+    // Segment hash -> packet digest. Starts as the manifest of the loaded metadata (without "index") and
+    // follows every segment this store writes or drops.
+    private readonly Dictionary<string, string> _digests;
 
     // dirPath -> (childPath -> node) for segments that have been loaded into memory.
     private readonly Dictionary<string, Dictionary<string, VfsNode>> _cache = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _loadedHashes = new(StringComparer.Ordinal);
+
+    // dirPath -> SHA-256 of the segment plaintext as it is on disk. A loaded segment whose serialization
+    // still hashes to this value is unchanged and is not written again.
+    private readonly Dictionary<string, byte[]> _persistedHashes = new(StringComparer.Ordinal);
     private bool _allLoaded;
 
     // Persisted total node count from the metadata (null for legacy vaults), plus the net number of
@@ -32,15 +48,34 @@ public sealed class VaultNodeStore
     private readonly long? _baselineCount;
     private long _countDelta;
 
-    public VaultNodeStore(string vaultPath, byte[] segmentKey, string vaultId, IReadOnlyDictionary<string, string>? expectedDigests = null, bool verifyDigests = false, long? baselineCount = null)
+    public VaultNodeStore(string vaultPath, byte[] segmentKey, string vaultId, IReadOnlyDictionary<string, string>? expectedDigests = null,
+        bool verifyDigests = false, long? baselineCount = null, bool shadowLayout = false)
     {
         _vaultPath = vaultPath;
         _segmentKey = segmentKey;
         _vaultId = vaultId;
-        _expectedDigests = expectedDigests ?? new Dictionary<string, string>(StringComparer.Ordinal);
-        _verifyDigests = verifyDigests;
+        _digests = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (expectedDigests is not null)
+        {
+            foreach (KeyValuePair<string, string> entry in expectedDigests)
+            {
+                if (entry.Key != IndexManifestKey)
+                {
+                    _digests[entry.Key] = entry.Value;
+                }
+            }
+        }
+
+        _shadow = shadowLayout;
+        _verifyDigests = verifyDigests || shadowLayout;
         _baselineCount = baselineCount;
     }
+
+    /// <summary>The manifest key of the encrypted index; every other key is a segment hash.</summary>
+    internal const string IndexManifestKey = "index";
+
+    /// <summary>Current segment digests (segment hash -> packet digest), including this store's writes.</summary>
+    internal IReadOnlyDictionary<string, string> SegmentDigests => _digests;
 
     // --- Dictionary-compatible point operations ---------------------------------------------
 
@@ -84,7 +119,8 @@ public sealed class VaultNodeStore
 
         if (node.Type == "dir" && !string.Equals(path, parent, StringComparison.Ordinal))
         {
-            // Load the directory's own child-listing segment so that, now emptied, it is deleted on save.
+            // Load the directory's own child-listing segment so that, now emptied, it drops out of the
+            // manifest on save.
             GetSegment(path);
         }
 
@@ -156,32 +192,71 @@ public sealed class VaultNodeStore
         return All().Select(n => n.Path);
     }
 
+    // --- Layout changes ---------------------------------------------------------------------
+
+    /// <summary>
+    /// Moves a layout-1 store to the shadow layout: every segment is loaded (and checked) under the old
+    /// naming, then forgotten as "persisted", so the next save writes all of them under new names and
+    /// <see cref="SegmentDigests"/> describes only the new files.
+    /// </summary>
+    internal void PrepareShadowRewrite()
+    {
+        EnsureAllLoaded();
+        _shadow = true;
+        _verifyDigests = true;
+        _digests.Clear();
+        _persistedHashes.Clear();
+    }
+
+    /// <summary>
+    /// A copy of the complete node set bound to another segment key (password rotation). Nothing of the
+    /// copy is persisted yet, so its first save writes every segment under the new key and new names.
+    /// </summary>
+    internal VaultNodeStore CreateRekeyedCopy(byte[] newSegmentKey)
+    {
+        EnsureAllLoaded();
+        VaultNodeStore copy = new VaultNodeStore(_vaultPath, newSegmentKey, _vaultId, null, verifyDigests: true, GetMaintainedCount(), shadowLayout: true);
+        foreach (KeyValuePair<string, Dictionary<string, VfsNode>> segment in _cache)
+        {
+            copy._cache[segment.Key] = segment.Value;
+            copy._loaded.Add(segment.Key);
+            copy._loadedHashes.Add(HashDir(segment.Key));
+        }
+
+        copy._allLoaded = true;
+        return copy;
+    }
+
     // --- Persistence ------------------------------------------------------------------------
 
     /// <summary>
-    /// Writes back every loaded segment. Nodes are frequently mutated in place after being fetched
-    /// (e.g. ACL/KeySlot/ObjectName updates), which a per-field dirty flag would miss; persisting all
-    /// segments that this operation touched is correct regardless of how they were changed. Read-only
-    /// operations never call this (they do not save), so reads stay free of writes. An emptied segment
-    /// (its directory or all its children were removed) is deleted.
+    /// Writes every loaded segment whose content changed, each under a new file name (shadow layout).
+    /// Nodes are frequently mutated in place after being fetched (ACL/KeySlot/ObjectName updates), so a
+    /// change is detected by re-serializing the segment and comparing it with what is on disk. An emptied
+    /// segment is dropped from the manifest; its old file, like every superseded file, is left for the
+    /// garbage collection that runs after the metadata commit.
     /// </summary>
     public async Task<SegmentSaveResult> SaveDirtyAsync(CancellationToken cancellationToken)
     {
+        if (!_shadow)
+        {
+            throw new InvalidOperationException("Layout-1 node segments are read-only; the vault must move to the shadow layout first.");
+        }
+
         Dictionary<string, string> written = new(StringComparer.Ordinal);
         List<string> removed = new();
         foreach (string dirPath in _loaded.ToList())
         {
             string hash = HashDir(dirPath);
-            string segmentPath = GetSegmentPath(dirPath);
             Dictionary<string, VfsNode> segment = _cache[dirPath];
             if (segment.Count == 0)
             {
-                if (File.Exists(segmentPath))
+                _persistedHashes.Remove(dirPath);
+                if (_digests.Remove(hash))
                 {
-                    File.Delete(segmentPath);
+                    removed.Add(hash);
                 }
 
-                removed.Add(hash);
                 continue;
             }
 
@@ -191,9 +266,27 @@ public sealed class VaultNodeStore
                 Children = segment.Values.ToList()
             };
             byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions.Compact);
-            EncryptedPacket packet = CryptoService.EncryptPacket(_segmentKey, plaintext, BuildAad(hash));
-            await AtomicFile.WriteAllTextAsync(segmentPath, JsonSerializer.Serialize(packet, JsonOptions.Compact), Encoding.UTF8, cancellationToken);
-            written[hash] = CryptoService.PacketDigest(packet);
+            try
+            {
+                byte[] plaintextHash = SHA256.HashData(plaintext);
+                if (_digests.ContainsKey(hash)
+                    && _persistedHashes.TryGetValue(dirPath, out byte[]? persisted)
+                    && CryptographicOperations.FixedTimeEquals(persisted, plaintextHash))
+                {
+                    continue; // unchanged: the file named in the manifest stays valid
+                }
+
+                EncryptedPacket packet = CryptoService.EncryptPacket(_segmentKey, plaintext, BuildAad(hash));
+                string digest = CryptoService.PacketDigest(packet);
+                await AtomicFile.WriteAllTextAsync(GetShadowSegmentPath(hash, digest), JsonSerializer.Serialize(packet, JsonOptions.Compact), Encoding.UTF8, cancellationToken);
+                _digests[hash] = digest;
+                _persistedHashes[dirPath] = plaintextHash;
+                written[hash] = digest;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+            }
         }
 
         return new SegmentSaveResult(written, removed);
@@ -208,27 +301,48 @@ public sealed class VaultNodeStore
             return cached;
         }
 
-        Dictionary<string, VfsNode> segment = LoadSegmentFromDisk(dirPath, GetSegmentPath(dirPath));
+        string hash = HashDir(dirPath);
+        Dictionary<string, VfsNode> segment = new(StringComparer.Ordinal);
+        string? segmentPath = LocateSegmentFile(hash);
+        if (segmentPath is not null)
+        {
+            (NodeSegment payload, byte[] plaintextHash) = DecodeSegmentFile(segmentPath, hash);
+            foreach (VfsNode node in payload.Children)
+            {
+                segment[node.Path] = node;
+            }
+
+            _persistedHashes[dirPath] = plaintextHash;
+        }
+
         _cache[dirPath] = segment;
         _loaded.Add(dirPath);
+        _loadedHashes.Add(hash);
         return segment;
     }
 
-    private Dictionary<string, VfsNode> LoadSegmentFromDisk(string dirPath, string segmentPath)
+    /// <summary>The file holding segment <paramref name="hash"/>, or <c>null</c> when it is empty.</summary>
+    private string? LocateSegmentFile(string hash)
     {
-        Dictionary<string, VfsNode> segment = new(StringComparer.Ordinal);
-        if (!File.Exists(segmentPath))
+        if (_shadow)
         {
-            return segment;
+            if (!_digests.TryGetValue(hash, out string? digest))
+            {
+                return null; // not in the manifest: the directory has no children
+            }
+
+            string path = GetShadowSegmentPath(hash, digest);
+            if (!File.Exists(path))
+            {
+                throw new InvalidDataException(
+                    ShadowStateDamaged($"Node segment '{Path.GetFileName(path)}' named by the state manifest is missing"));
+            }
+
+            return path;
         }
 
-        NodeSegment payload = DecodeSegmentFile(segmentPath, HashDir(dirPath));
-        foreach (VfsNode node in payload.Children)
-        {
-            segment[node.Path] = node;
-        }
-
-        return segment;
+        string legacyPath = Path.Combine(_vaultPath, "segments", hash + ".seg");
+        return File.Exists(legacyPath) ? legacyPath : null;
     }
 
     private void EnsureAllLoaded()
@@ -238,40 +352,82 @@ public sealed class VaultNodeStore
             return;
         }
 
-        string segmentsDirectory = Path.Combine(_vaultPath, "segments");
-        if (Directory.Exists(segmentsDirectory))
+        if (_shadow)
         {
-            foreach (string file in Directory.EnumerateFiles(segmentsDirectory, "*.seg"))
+            foreach (KeyValuePair<string, string> entry in _digests.ToList())
             {
-                string hash = Path.GetFileNameWithoutExtension(file);
-                NodeSegment payload = DecodeSegmentFile(file, hash);
-                if (_loaded.Contains(payload.DirPath))
+                if (_loadedHashes.Contains(entry.Key))
                 {
-                    continue; // keep already-loaded (possibly dirty) in-memory state
+                    continue; // keep already-loaded (possibly modified) in-memory state
                 }
 
-                Dictionary<string, VfsNode> segment = new(StringComparer.Ordinal);
-                foreach (VfsNode node in payload.Children)
+                string path = LocateSegmentFile(entry.Key)!;
+                (NodeSegment payload, byte[] plaintextHash) = DecodeSegmentFile(path, entry.Key);
+                if (!string.Equals(HashDir(payload.DirPath), entry.Key, StringComparison.Ordinal))
                 {
-                    segment[node.Path] = node;
+                    throw new InvalidDataException(ShadowStateDamaged($"Node segment '{Path.GetFileName(path)}' belongs to another directory"));
                 }
 
-                _cache[payload.DirPath] = segment;
-                _loaded.Add(payload.DirPath);
+                AddLoadedSegment(payload, plaintextHash);
+            }
+        }
+        else
+        {
+            string segmentsDirectory = Path.Combine(_vaultPath, "segments");
+            if (Directory.Exists(segmentsDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(segmentsDirectory, "*.seg"))
+                {
+                    string hash = Path.GetFileNameWithoutExtension(file);
+                    if (!IsLegacySegmentHash(hash))
+                    {
+                        continue; // not a layout-1 segment name
+                    }
+
+                    (NodeSegment payload, byte[] plaintextHash) = DecodeSegmentFile(file, hash);
+                    if (_loaded.Contains(payload.DirPath))
+                    {
+                        continue; // keep already-loaded (possibly modified) in-memory state
+                    }
+
+                    AddLoadedSegment(payload, plaintextHash);
+                }
             }
         }
 
         _allLoaded = true;
     }
 
-    private NodeSegment DecodeSegmentFile(string segmentPath, string expectedHash)
+    private void AddLoadedSegment(NodeSegment payload, byte[] plaintextHash)
+    {
+        Dictionary<string, VfsNode> segment = new(StringComparer.Ordinal);
+        foreach (VfsNode node in payload.Children)
+        {
+            segment[node.Path] = node;
+        }
+
+        _cache[payload.DirPath] = segment;
+        _loaded.Add(payload.DirPath);
+        _loadedHashes.Add(HashDir(payload.DirPath));
+        _persistedHashes[payload.DirPath] = plaintextHash;
+    }
+
+    private (NodeSegment Payload, byte[] PlaintextHash) DecodeSegmentFile(string segmentPath, string expectedHash)
     {
         EncryptedPacket packet = JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(segmentPath, Encoding.UTF8), JsonOptions.Compact)
             ?? throw new InvalidDataException("Invalid node segment packet: " + segmentPath);
         VerifySegmentDigest(expectedHash, packet, segmentPath);
         byte[] plaintext = CryptoService.DecryptPacket(_segmentKey, packet, BuildAad(expectedHash));
-        return JsonSerializer.Deserialize<NodeSegment>(plaintext, JsonOptions.Compact)
-            ?? throw new InvalidDataException("Invalid node segment content: " + segmentPath);
+        try
+        {
+            NodeSegment payload = JsonSerializer.Deserialize<NodeSegment>(plaintext, JsonOptions.Compact)
+                ?? throw new InvalidDataException("Invalid node segment content: " + segmentPath);
+            return (payload, SHA256.HashData(plaintext));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
     }
 
     private void VerifySegmentDigest(string hash, EncryptedPacket packet, string segmentPath)
@@ -281,25 +437,56 @@ public sealed class VaultNodeStore
             return;
         }
 
-        if (!_expectedDigests.TryGetValue(hash, out string? expected))
+        string name = Path.GetFileName(segmentPath);
+        if (!_digests.TryGetValue(hash, out string? expected))
         {
-            throw new InvalidDataException(
-                $"Node segment '{Path.GetFileName(segmentPath)}' is not listed in the freshness manifest (resurrected or injected). Run 'verify --repair' if this followed a crash.");
+            throw new InvalidDataException(_shadow
+                ? ShadowStateDamaged($"Node segment '{name}' is not listed in the state manifest")
+                : $"Node segment '{name}' is not listed in the freshness manifest (resurrected or injected). Run 'verify --repair' if this followed a crash.");
         }
 
         if (!string.Equals(expected, CryptoService.PacketDigest(packet), StringComparison.Ordinal))
         {
-            throw new InvalidDataException(
-                $"Node segment '{Path.GetFileName(segmentPath)}' does not match the freshness manifest (rolled back or tampered). Run 'verify --repair' if this followed a crash.");
+            throw new InvalidDataException(_shadow
+                ? ShadowStateDamaged($"Node segment '{name}' does not match the state manifest")
+                : $"Node segment '{name}' does not match the freshness manifest (rolled back or tampered). Run 'verify --repair' if this followed a crash.");
         }
     }
 
-    private string GetSegmentPath(string dirPath)
+    private string GetShadowSegmentPath(string hash, string digest)
     {
-        return Path.Combine(_vaultPath, "segments", HashDir(dirPath) + ".seg");
+        return Path.Combine(_vaultPath, "segments", ShadowSegmentFileName(hash, digest));
     }
 
-    private static string HashDir(string dirPath)
+    /// <summary>File name of a layout-2 segment: its directory hash plus a tag of its packet digest.</summary>
+    internal static string ShadowSegmentFileName(string hash, string digest)
+    {
+        return hash + "-" + DigestFileTag(digest) + ".seg";
+    }
+
+    /// <summary>
+    /// 32 lowercase hex characters derived from a packet digest. File names only need to differ between
+    /// versions; integrity comes from comparing the full digest after reading.
+    /// </summary>
+    internal static string DigestFileTag(string digest)
+    {
+        byte[] bytes = Convert.FromBase64String(digest);
+        return Convert.ToHexString(bytes, 0, 16).ToLowerInvariant();
+    }
+
+    /// <summary>Message for a layout-2 state file that does not match the manifest. Unlike layout 1, no
+    /// crash can cause this (files are never overwritten), so there is nothing to repair.</summary>
+    internal static string ShadowStateDamaged(string what)
+    {
+        return what + ": the vault was tampered with or its storage is damaged. Restore the vault folder from a backup.";
+    }
+
+    internal static bool IsLegacySegmentHash(string name)
+    {
+        return name.Length == 64 && name.All(char.IsAsciiHexDigitLower);
+    }
+
+    internal static string HashDir(string dirPath)
     {
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(VfsPath.Normalize(dirPath)))).ToLowerInvariant();
     }
@@ -310,7 +497,7 @@ public sealed class VaultNodeStore
     }
 
     /// <summary>Outcome of a save: digests of the segments written this round (keyed by segment hash)
-    /// and the hashes of segments that were emptied/deleted. Feeds the metadata freshness manifest.</summary>
+    /// and the hashes of segments that were emptied. <see cref="SegmentDigests"/> already reflects both.</summary>
     public readonly record struct SegmentSaveResult(IReadOnlyDictionary<string, string> Written, IReadOnlyList<string> Removed);
 
     private sealed class NodeSegment

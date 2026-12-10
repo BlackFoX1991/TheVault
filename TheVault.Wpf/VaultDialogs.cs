@@ -179,10 +179,24 @@ internal static partial class VaultDialogs
             if (!ConfirmReset(dialog, ex.Message)) return null;
             await Task.Run(() => toolkit.ResetRollbackAnchorAsync(connection, token), token);
         }
+        catch (Exception ex) when (IsDamageError(ex))
+        {
+            ShowDamage(dialog, ex.Message);
+            return null;
+        }
         return await LoadSessionAsync(toolkit, connection, token);
     }
 
-    internal static bool IsManifestError(Exception ex) => ex.Message.Contains("freshness manifest", StringComparison.OrdinalIgnoreCase);
+    /// <summary>A manifest mismatch of a v0.8 (layout 1) vault, which a crash can cause and the repair
+    /// resolves. Current vaults never report this: their mismatches are <see cref="IsDamageError"/>.</summary>
+    internal static bool IsManifestError(Exception ex) => ex.Message.Contains("verify --repair", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A layout-2 state file that does not match the manifest: tampering or a damaged medium,
+    /// never a crash, so no repair is offered.</summary>
+    internal static bool IsDamageError(Exception ex) => ex.Message.Contains("its storage is damaged", StringComparison.OrdinalIgnoreCase);
+
+    internal static void ShowDamage(Window owner, string details) =>
+        ExplorerDialog.Message(owner, T("VaultDamaged"), T("VaultDamagedText") + Environment.NewLine + Environment.NewLine + details, error: true);
 
     internal static bool ConfirmRepair(Window owner, string? details = null) =>
         ExplorerDialog.Message(owner, T("RepairManifest"),

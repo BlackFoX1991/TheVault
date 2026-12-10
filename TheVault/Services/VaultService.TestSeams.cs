@@ -24,8 +24,9 @@ public sealed partial class VaultService
                 return;
             }
 
-            await SaveIndexAsync(vaultPath, metadata, index, vaultKey, IsStateManifestEnabled(metadata), CancellationToken.None);
+            await WriteStateAsync(vaultPath, metadata, index, vaultKey, CancellationToken.None);
             await SaveMetadataAsync(vaultPath, metadata, vaultKey, CancellationToken.None);
+            CollectStateGarbage(vaultPath, metadata);
         }
         finally
         {

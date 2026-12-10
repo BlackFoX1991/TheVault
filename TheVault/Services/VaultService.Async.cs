@@ -43,7 +43,7 @@ public sealed partial class VaultService
         VaultMetadata metadata = new VaultMetadata
         {
             VaultId = Guid.NewGuid().ToString("N"),
-            Version = identity.Profile == VaultCryptoProfile.PostQuantum ? VaultMetadata.PostQuantumGcmSivVersion : VaultMetadata.RsaGcmSivVersion,
+            Version = identity.Profile == VaultCryptoProfile.PostQuantum ? VaultMetadata.PostQuantumShadowVersion : VaultMetadata.RsaShadowVersion,
             CreatedUtc = DateTimeOffset.UtcNow.ToString("O"),
             OwnerId = ownerId,
             OwnerPublicPem = publicPem,
@@ -58,6 +58,8 @@ public sealed partial class VaultService
         // Initialize the journal hash-chain anchor; its presence marks the vault as chained.
         metadata.JournalCount = 0;
         metadata.JournalHeadHash = JournalGenesisHash(metadata.VaultId);
+        metadata.JournalFile = VaultJournalStore.DefaultJournalFile;
+        metadata.JournalLength = 0;
 
         byte[] vaultKey = CryptoService.DeriveKey(vaultPassword, metadata.Kdf);
         try
@@ -106,7 +108,7 @@ public sealed partial class VaultService
 
             // Write index + segments first so the freshness manifest can be populated, then
             // persist the metadata (manifest + journal anchor) last.
-            await SaveIndexAsync(vaultPath, metadata, vaultIndex, vaultKey, updateManifest: true, cancellationToken);
+            await WriteStateAsync(vaultPath, metadata, vaultIndex, vaultKey, cancellationToken);
             await SaveMetadataAsync(vaultPath, metadata, vaultKey, cancellationToken);
             // Establish the portable anti-rollback anchor next to the owner key (trust-on-first-use).
             VaultAnchorStore.Record(keyPath, vaultKey, metadata);
@@ -1065,11 +1067,17 @@ public sealed partial class VaultService
         List<JournalEntry> entries;
         try
         {
-            entries = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId, strict: true, cancellationToken);
+            entries = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, GetJournalLocation(ctx.Metadata), journalKey, ctx.Metadata.VaultId, strict: true, cancellationToken);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(journalKey);
+        }
+
+        // Layout 2 reads exactly the committed bytes, which must hold exactly the anchored entries.
+        if (ctx.Metadata.IsShadowLayout && ctx.Metadata.JournalCount is long anchored && entries.Count != anchored)
+        {
+            throw new InvalidDataException($"Vault journal holds {entries.Count} committed entries but the anchor records {anchored} (truncated or tampered).");
         }
 
         int verified = VerifyJournalIntegrity(entries, ctx.Index, ctx.Metadata);
@@ -1178,6 +1186,11 @@ public sealed partial class VaultService
         try
         {
             VerifyMetadataMac(metadata, vaultKey);
+            if (metadata.IsShadowLayout)
+            {
+                await RepairShadowLayoutAsync(vaultPath, metadata, vaultKey, cancellationToken);
+                return;
+            }
 
             string indexPath = Path.Combine(vaultPath, metadata.IndexFile);
             EncryptedPacket indexPacket = await ReadJsonFileAsync<EncryptedPacket>(indexPath, cancellationToken) ?? throw new InvalidDataException("Invalid encrypted index packet.");
@@ -1220,17 +1233,49 @@ public sealed partial class VaultService
         }
     }
 
+    /// <summary>
+    /// 'verify --repair' for layout 2. A crash cannot leave a layout-2 vault inconsistent, so nothing is
+    /// re-blessed: the committed state is loaded and every segment is checked against the manifest (a
+    /// mismatch stays an error). Then files nothing refers to are deleted: superseded or never-committed
+    /// state files, temp files and file objects that no node references.
+    /// </summary>
+    private static async Task RepairShadowLayoutAsync(string vaultPath, VaultMetadata metadata, byte[] vaultKey, CancellationToken cancellationToken)
+    {
+        VaultIndex index = await LoadIndexAsync(vaultPath, metadata, vaultKey, cancellationToken);
+        List<VfsNode> nodes = index.Nodes.All().ToList();
+        int stateFiles = CollectStateGarbage(vaultPath, metadata);
+        int objects = 0;
+        if (metadata.NodeCount is long recorded && recorded != nodes.Count)
+        {
+            VaultOutput.Write($"WARNING: {nodes.Count} node(s) loaded but the metadata records {recorded}; orphaned file objects were left in place.");
+        }
+        else
+        {
+            HashSet<string> referenced = nodes
+                .Where(node => node.Type == "file" && !string.IsNullOrWhiteSpace(node.ObjectName))
+                .Select(node => node.ObjectName!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string objectsDirectory = Path.Combine(vaultPath, "objects");
+            if (Directory.Exists(objectsDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(objectsDirectory))
+                {
+                    string name = Path.GetFileName(file);
+                    if (IsTempFileName(name) || (VaultObjectStorageService.IsObjectFileName(name) && !referenced.Contains(name)))
+                    {
+                        objects += TryDeleteUnreferencedFile(file);
+                    }
+                }
+            }
+        }
+
+        VaultOutput.Write($"State verified against the manifest (generation {metadata.Generation}); nothing had to be re-blessed.");
+        VaultOutput.Write($"Removed {stateFiles} unreferenced state file(s) and {objects} orphaned file object(s).");
+    }
+
     private async Task<int> CountJournalEntriesAsync(VaultContext ctx, CancellationToken cancellationToken)
     {
-        byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(ctx.Metadata.VaultId));
-        try
-        {
-            return await VaultJournalStore.CountAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId, cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(journalKey);
-        }
+        return await CountJournalEntriesAsync(ctx.VaultPath, ctx.VaultKey, ctx.Metadata, cancellationToken);
     }
 
     private async Task<VaultContext> LoadContextAsync(CommandLine cli, CancellationToken cancellationToken)
@@ -1286,50 +1331,232 @@ public sealed partial class VaultService
         string path = Path.Combine(vaultPath, metadata.IndexFile);
         if (!File.Exists(path))
         {
+            if (metadata.IsShadowLayout)
+            {
+                throw new InvalidDataException(VaultNodeStore.ShadowStateDamaged($"Encrypted index '{metadata.IndexFile}' named by the state manifest is missing"));
+            }
+
             throw new FileNotFoundException("Encrypted index not found.", path);
         }
 
         EncryptedPacket packet = await ReadJsonFileAsync<EncryptedPacket>(path, cancellationToken) ?? throw new InvalidDataException("Invalid encrypted index packet.");
         VerifyIndexDigest(metadata, packet);
-        byte[] aad = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
-        VaultIndex? index = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptPacket(vaultKey, packet, aad), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
+        byte[] plaintext = CryptoService.DecryptPacket(vaultKey, packet, IndexAad(metadata.VaultId));
+        VaultIndex index;
+        try
+        {
+            index = JsonSerializer.Deserialize<VaultIndex>(plaintext, JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
+            index.PersistedHash = SHA256.HashData(plaintext);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+
         index.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata);
         index.Users = new Dictionary<string, UserEntry>(index.Users, StringComparer.OrdinalIgnoreCase);
         ValidateUserTable(index);
         return index;
     }
 
+    private static byte[] IndexAad(string vaultId)
+    {
+        return Encoding.UTF8.GetBytes("TheVault.Index:" + vaultId);
+    }
+
     /// <summary>
-    /// Persists one mutation atomically-per-file and in an order that keeps the freshness manifest and
-    /// journal anchor honest: the encrypted index and node segments are written first, then this
-    /// operation's journal entries are appended, and finally the metadata (carrying the updated
-    /// freshness manifest and journal anchor) is written last. A crash before the metadata write
-    /// leaves the metadata describing the previous generation; on next load that surfaces as a
-    /// freshness-manifest mismatch resolvable with 'verify --repair'.
+    /// Test seam: called with the name of each completed commit step ("index", "segments", "journal",
+    /// "metadata", "gc"). Throwing from it simulates a crash right after that step. Flows with the
+    /// async call, so parallel tests do not see each other's hooks.
+    /// </summary>
+    internal static readonly AsyncLocal<Action<string>?> CommitStepHook = new();
+
+    private static void CommitStep(string step)
+    {
+        CommitStepHook.Value?.Invoke(step);
+    }
+
+    /// <summary>
+    /// Commits one mutation with shadow paging. The journal chain is checked and this operation's entries
+    /// are signed first; then the encrypted index and the changed node segments are written as NEW files,
+    /// the journal entries are appended, and finally the metadata - naming the new files, the journal's
+    /// committed length and the chain anchor - is written. That metadata write is the single commit point:
+    /// a crash before it leaves the previous state fully valid (no repair needed), a crash after it the new
+    /// one. Files the new metadata no longer names are deleted afterwards.
     /// </summary>
     private static async Task SaveIndexAsync(VaultContext ctx, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // Validate the journal chain and sign this operation's entries BEFORE any state is written: a
-        // journal that cannot be extended (tampered/truncated) must leave the on-disk state untouched, so
-        // the vault stays readable instead of ending up with a manifest mismatch.
+        // A journal that cannot be extended (tampered/truncated) must stop the operation before any state
+        // file is written.
         PreparedJournal? journal = await PrepareJournalAsync(ctx, cancellationToken);
-        // Once the index is being replaced, finish the journal and metadata commit even if the session locks.
-        await SaveIndexAsync(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultKey, IsStateManifestEnabled(ctx.Metadata), CancellationToken.None);
-        await AppendPreparedJournalAsync(ctx, journal, CancellationToken.None);
+        bool migrating = !ctx.Metadata.IsShadowLayout;
+        // From here on the commit runs to completion even if the session locks.
+        await WriteStateAsync(ctx.VaultPath, ctx.Metadata, ctx.Index, ctx.VaultKey, CancellationToken.None);
+        if (migrating)
+        {
+            await MoveJournalToShadowLayoutAsync(ctx, journal, CancellationToken.None);
+        }
+        else
+        {
+            await AppendPreparedJournalAsync(ctx, journal, CancellationToken.None);
+        }
+
+        CommitStep("journal");
         await SaveMetadataAsync(ctx.VaultPath, ctx.Metadata, ctx.VaultKey, CancellationToken.None);
+        CommitStep("metadata");
+        CollectStateGarbage(ctx.VaultPath, ctx.Metadata);
+        CommitStep("gc");
         // Advance the portable anti-rollback anchor next to the key to this freshly committed generation.
         VaultAnchorStore.Record(ctx.KeyPath, ctx.VaultKey, ctx.Metadata);
         WarnIfNearNonceBound(ctx.Metadata);
+    }
+
+    /// <summary>
+    /// Writes the encrypted index (when it changed) and the changed node segments as NEW files and updates
+    /// the in-memory metadata: index file name, freshness manifest, node count and generation. Nothing on
+    /// disk refers to the new files until the caller saves the metadata. A layout-1 vault moves to layout 2
+    /// here: every segment is rewritten under the new naming and the journal's committed length is fixed.
+    /// </summary>
+    private static async Task WriteStateAsync(string vaultPath, VaultMetadata metadata, VaultIndex index, byte[] vaultKey, CancellationToken cancellationToken)
+    {
+        if (!metadata.IsShadowLayout)
+        {
+            index.Nodes.PrepareShadowRewrite();
+            index.PersistedHash = null;
+            metadata.JournalFile ??= VaultJournalStore.DefaultJournalFile;
+            metadata.JournalLength ??= await VaultJournalStore.GetCompleteLengthAsync(vaultPath, metadata.JournalFile, cancellationToken);
+            SetShadowLayout(metadata);
+        }
+
+        byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(index, JsonOptions.Pretty);
+        string indexDigest;
+        try
+        {
+            byte[] plaintextHash = SHA256.HashData(plaintext);
+            if (index.PersistedHash is not null
+                && CryptographicOperations.FixedTimeEquals(index.PersistedHash, plaintextHash)
+                && metadata.StateDigests.TryGetValue(VaultNodeStore.IndexManifestKey, out string? unchanged))
+            {
+                indexDigest = unchanged;
+            }
+            else
+            {
+                EncryptedPacket packet = CryptoService.EncryptPacket(vaultKey, plaintext, IndexAad(metadata.VaultId));
+                indexDigest = CryptoService.PacketDigest(packet);
+                string indexFile = "index-" + VaultNodeStore.DigestFileTag(indexDigest) + ".enc";
+                await WriteJsonFileAsync(Path.Combine(vaultPath, indexFile), packet, cancellationToken);
+                metadata.IndexFile = indexFile;
+                index.PersistedHash = plaintextHash;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+
+        CommitStep("index");
+        await index.Nodes.SaveDirtyAsync(cancellationToken);
+        CommitStep("segments");
+
+        // Persist the maintained node count so summary screens never have to load every segment.
+        metadata.NodeCount = index.Nodes.GetMaintainedCount();
+        metadata.StateDigests = new Dictionary<string, string>(index.Nodes.SegmentDigests, StringComparer.Ordinal)
+        {
+            [VaultNodeStore.IndexManifestKey] = indexDigest
+        };
+        metadata.Generation++;
+    }
+
+    /// <summary>
+    /// Deletes the state files the committed metadata no longer names - superseded index, segment and
+    /// journal files and the leftovers of interrupted writes - plus temp files of interrupted atomic
+    /// writes. Runs under the write lock after the commit, so no reader can still need them. Best effort:
+    /// a file that cannot be deleted now is retried by the next commit. Layout 2 only.
+    /// </summary>
+    private static int CollectStateGarbage(string vaultPath, VaultMetadata metadata)
+    {
+        if (!metadata.IsShadowLayout)
+        {
+            return 0;
+        }
+
+        int removed = 0;
+        HashSet<string> liveSegments = metadata.StateDigests
+            .Where(entry => entry.Key != VaultNodeStore.IndexManifestKey)
+            .Select(entry => VaultNodeStore.ShadowSegmentFileName(entry.Key, entry.Value))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string segmentsDirectory = Path.Combine(vaultPath, "segments");
+        if (Directory.Exists(segmentsDirectory))
+        {
+            foreach (string file in Directory.EnumerateFiles(segmentsDirectory))
+            {
+                string name = Path.GetFileName(file);
+                if (IsTempFileName(name) || (name.EndsWith(".seg", StringComparison.OrdinalIgnoreCase) && !liveSegments.Contains(name)))
+                {
+                    removed += TryDeleteUnreferencedFile(file);
+                }
+            }
+        }
+
+        foreach (string file in Directory.EnumerateFiles(vaultPath))
+        {
+            string name = Path.GetFileName(file);
+            bool isIndexFile = name.StartsWith("index", StringComparison.OrdinalIgnoreCase);
+            bool staleIndex = isIndexFile && name.EndsWith(".enc", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(name, metadata.IndexFile, StringComparison.OrdinalIgnoreCase);
+            bool staleTemp = IsTempFileName(name) && (isIndexFile || name.StartsWith("vault.json", StringComparison.OrdinalIgnoreCase));
+            if (staleIndex || staleTemp)
+            {
+                removed += TryDeleteUnreferencedFile(file);
+            }
+        }
+
+        string journalDirectory = Path.Combine(vaultPath, "journal");
+        if (Directory.Exists(journalDirectory))
+        {
+            string liveJournal = Path.GetFileName(VaultJournalStore.GetLogPath(vaultPath, metadata.JournalFile ?? VaultJournalStore.DefaultJournalFile));
+            foreach (string file in Directory.EnumerateFiles(journalDirectory))
+            {
+                string name = Path.GetFileName(file);
+                bool staleJournal = name.StartsWith("journal", StringComparison.OrdinalIgnoreCase)
+                    && name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(name, liveJournal, StringComparison.OrdinalIgnoreCase);
+                if (staleJournal || IsTempFileName(name))
+                {
+                    removed += TryDeleteUnreferencedFile(file);
+                }
+            }
+        }
+
+        return removed;
+    }
+
+    private static bool IsTempFileName(string name)
+    {
+        return name.Contains(".tmp-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int TryDeleteUnreferencedFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+            return 1;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>The signed, sequenced journal batch of one commit, plus the chain head it produces.</summary>
     private sealed record PreparedJournal(bool Chained, long Count, string? HeadHash);
 
     /// <summary>
-    /// Signs this operation's buffered journal entries. For a chained journal the current chain is first
-    /// validated against its anchor (refusing to extend a tampered or truncated log), then each entry is
-    /// sequenced, linked and signed. Nothing is written here; <see cref="AppendPreparedJournalAsync"/>
+    /// Signs this operation's buffered journal entries. For a chained journal the current chain head is
+    /// first checked against its anchor (refusing to extend a tampered or truncated log), then each entry
+    /// is sequenced, linked and signed. Nothing is written here; <see cref="AppendPreparedJournalAsync"/>
     /// appends the batch once the index and segments are persisted.
     /// </summary>
     private static async Task<PreparedJournal?> PrepareJournalAsync(VaultContext ctx, CancellationToken cancellationToken)
@@ -1350,18 +1577,7 @@ public sealed partial class VaultService
         }
 
         string vaultId = ctx.Metadata.VaultId;
-        List<JournalEntry> existing;
-        byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
-        try
-        {
-            existing = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, journalKey, vaultId, strict: true, cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(journalKey);
-        }
-
-        (long count, string headHash) = ValidateJournalChain(existing, ctx.Metadata);
+        (long count, string headHash) = await ReadJournalHeadAsync(ctx.VaultPath, ctx.Metadata, ctx.VaultKey, cancellationToken);
         long sequence = count;
         string prevHash = headHash;
         foreach (JournalEntry entry in ctx.PendingJournal)
@@ -1376,8 +1592,78 @@ public sealed partial class VaultService
         return new PreparedJournal(Chained: true, sequence, prevHash);
     }
 
+    /// <summary>
+    /// The head (count, hash) of a chained journal, checked against the metadata anchor. Layout 2 reads
+    /// only the last committed record (O(1)); the whole chain is checked by <c>verify</c>. Layout 1 has no
+    /// committed length, so the whole journal is read and validated.
+    /// </summary>
+    private static async Task<(long Count, string HeadHash)> ReadJournalHeadAsync(string vaultPath, VaultMetadata metadata, byte[] vaultKey, CancellationToken cancellationToken)
+    {
+        string vaultId = metadata.VaultId;
+        VaultJournalStore.Location location = GetJournalLocation(metadata);
+        byte[] journalKey = CryptoService.DeriveSubKey(vaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
+        try
+        {
+            if (location.CommittedLength is null)
+            {
+                List<JournalEntry> existing = await VaultJournalStore.ReadAllAsync(vaultPath, location, journalKey, vaultId, strict: true, cancellationToken);
+                return ValidateJournalChain(existing, metadata);
+            }
+
+            long anchorCount = metadata.JournalCount ?? 0;
+            string genesis = JournalGenesisHash(vaultId);
+            string anchorHead = metadata.JournalHeadHash ?? genesis;
+            JournalEntry? last = await VaultJournalStore.ReadLastCommittedAsync(vaultPath, location, journalKey, vaultId, cancellationToken);
+            bool matches = last is null
+                ? anchorCount == 0 && string.Equals(anchorHead, genesis, StringComparison.Ordinal)
+                : last.Sequence == anchorCount - 1 && string.Equals(ComputeJournalEntryHash(vaultId, last), anchorHead, StringComparison.Ordinal);
+            if (!matches)
+            {
+                throw new InvalidDataException("Vault journal does not match its metadata anchor (truncated or tampered).");
+            }
+
+            return (anchorCount, anchorHead);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(journalKey);
+        }
+    }
+
+    /// <summary>
+    /// Moving to layout 2: the legacy journal plus this operation's entries are written to a NEW journal
+    /// file instead of appending to <c>journal.log</c>, so a crash before the commit leaves the legacy
+    /// journal exactly as the legacy metadata expects it. The old file is collected after the commit.
+    /// </summary>
+    private static async Task MoveJournalToShadowLayoutAsync(VaultContext ctx, PreparedJournal? journal, CancellationToken cancellationToken)
+    {
+        VaultMetadata metadata = ctx.Metadata;
+        string vaultId = metadata.VaultId;
+        VaultJournalStore.Location legacy = new(metadata.JournalFile ?? VaultJournalStore.DefaultJournalFile, CommittedLength: null);
+        byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
+        try
+        {
+            List<JournalEntry> entries = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, legacy, journalKey, vaultId, strict: true, cancellationToken);
+            entries.AddRange(ctx.PendingJournal);
+            (metadata.JournalFile, long length) = await VaultJournalStore.WriteNewFileAsync(ctx.VaultPath, journalKey, vaultId, entries, cancellationToken);
+            metadata.JournalLength = length;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(journalKey);
+        }
+
+        if (journal is { Chained: true })
+        {
+            metadata.JournalCount = journal.Count;
+            metadata.JournalHeadHash = journal.HeadHash;
+        }
+
+        ctx.PendingJournal.Clear();
+    }
+
     /// <summary>Appends a batch produced by <see cref="PrepareJournalAsync"/> and advances the in-memory
-    /// chain anchor. The metadata itself is persisted by the caller.</summary>
+    /// committed length and chain anchor. The metadata itself is persisted by the caller.</summary>
     private static async Task AppendPreparedJournalAsync(VaultContext ctx, PreparedJournal? journal, CancellationToken cancellationToken)
     {
         if (journal is null)
@@ -1388,7 +1674,8 @@ public sealed partial class VaultService
         byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(ctx.Metadata.VaultId));
         try
         {
-            await VaultJournalStore.AppendAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId, ctx.PendingJournal, cancellationToken);
+            ctx.Metadata.JournalLength = await VaultJournalStore.AppendAsync(
+                ctx.VaultPath, GetJournalLocation(ctx.Metadata), journalKey, ctx.Metadata.VaultId, ctx.PendingJournal, cancellationToken);
         }
         finally
         {
@@ -1402,21 +1689,6 @@ public sealed partial class VaultService
         }
 
         ctx.PendingJournal.Clear();
-    }
-
-    private static async Task SaveIndexAsync(string vaultPath, VaultMetadata metadata, VaultIndex index, byte[] vaultKey, bool updateManifest, CancellationToken cancellationToken)
-    {
-        byte[] aad = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
-        byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(index, JsonOptions.Pretty);
-        EncryptedPacket packet = CryptoService.EncryptPacket(vaultKey, plaintext, aad);
-        await WriteJsonFileAsync(Path.Combine(vaultPath, metadata.IndexFile), packet, cancellationToken);
-        VaultNodeStore.SegmentSaveResult segments = await index.Nodes.SaveDirtyAsync(cancellationToken);
-        // Persist the maintained node count so summary screens never have to load every segment.
-        metadata.NodeCount = index.Nodes.GetMaintainedCount();
-        if (updateManifest)
-        {
-            ApplyStateManifest(metadata, CryptoService.PacketDigest(packet), segments);
-        }
     }
 
     private static Task SaveLegacyObjectAsync(string vaultPath, string objectName, EncryptedPacket packet, CancellationToken cancellationToken)

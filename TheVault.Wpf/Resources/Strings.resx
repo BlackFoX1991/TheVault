@@ -964,7 +964,9 @@ will be permanently overwritten.</value>
     <value>Repair manifest</value>
   </data>
   <data name="RepairManifestWarning" xml:space="preserve">
-    <value>Repair accepts the current on-disk state as valid. Use it after a crash only if you can rule out tampering.</value>
+    <value>Vaults in the current format: the repair checks the vault and deletes files that nothing refers to (leftovers of interrupted operations). It never accepts a damaged or manipulated state.
+
+Vaults from TheVault 0.8 that have not been changed since: the repair accepts the current on-disk state as valid. Use it after a crash only if you can rule out tampering.</value>
   </data>
   <data name="Replace" xml:space="preserve">
     <value>Replace</value>
@@ -1006,7 +1008,9 @@ will be permanently overwritten.</value>
     <value>Reset rollback anchor…</value>
   </data>
   <data name="ResetRollbackWarning" xml:space="preserve">
-    <value>The current state will become the new reference. Reset the anchor only if you intentionally restored an older backup.</value>
+    <value>The current state will become the new reference.
+
+Only continue if you restored an older backup of this vault yourself. Otherwise someone may have replaced the vault folder with an older copy: files deleted since then and access you revoked since then would be valid again.</value>
   </data>
   <data name="Revoke" xml:space="preserve">
     <value>Revoke</value>
@@ -1606,5 +1610,11 @@ Anything {0} could read so far may already have been copied. Versions written fr
   </data>
   <data name="AboutTheVault" xml:space="preserve">
     <value>About TheVault</value>
+  </data>
+  <data name="VaultDamaged" xml:space="preserve">
+    <value>Vault damaged or manipulated</value>
+  </data>
+  <data name="VaultDamagedText" xml:space="preserve">
+    <value>The vault's files do not match its integrity manifest. An interrupted operation cannot cause this; the vault folder was changed outside TheVault or the storage medium is damaged. Restore the vault folder from a backup.</value>
   </data>
 </root>

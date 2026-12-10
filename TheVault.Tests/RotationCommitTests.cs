@@ -21,17 +21,18 @@ public sealed class RotationCommitTests
         using TestVault vault = await TestVault.CreateInitializedAsync();
         await vault.WriteTextAsync("/root/a.txt", "payload");
         string oldMetadata = await File.ReadAllTextAsync(Path.Combine(vault.VaultPath, "vault.json"));
-        string[] oldSegments = Directory.GetFiles(Path.Combine(vault.VaultPath, "segments"));
+        Dictionary<string, byte[]> oldSegments = Directory.GetFiles(Path.Combine(vault.VaultPath, "segments"))
+            .ToDictionary(file => Path.GetFileName(file), File.ReadAllBytes);
 
         await vault.RunAsync("change-password", ("new-pass", NewPassword));
 
-        // Commit deletes the marker first. Simulate power loss right after that: the rest of the old
-        // snapshot is still on disk, but without a marker.
+        // A v0.8 rotation deleted its marker first. Simulate power loss right after that: the rest of
+        // the old snapshot is still on disk, but without a marker.
         Directory.CreateDirectory(Path.Combine(BackupDir(vault), "segments"));
         await File.WriteAllTextAsync(Path.Combine(BackupDir(vault), "vault.json"), oldMetadata);
-        foreach (string segment in oldSegments)
+        foreach ((string name, byte[] bytes) in oldSegments)
         {
-            File.Copy(segment, Path.Combine(BackupDir(vault), "segments", Path.GetFileName(segment)));
+            await File.WriteAllBytesAsync(Path.Combine(BackupDir(vault), "segments", name), bytes);
         }
 
         Assert.Equal("payload", await ReadWithNewPasswordAsync(vault, "/root/a.txt"));

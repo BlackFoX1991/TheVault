@@ -964,7 +964,9 @@ werden dauerhaft überschrieben.</value>
     <value>Manifest reparieren</value>
   </data>
   <data name="RepairManifestWarning" xml:space="preserve">
-    <value>Die Reparatur übernimmt den auf dem Datenträger vorhandenen Zustand als gültig. Nutze sie nur nach einem Absturz, wenn du Manipulation ausschließen kannst.</value>
+    <value>Tresore im aktuellen Format: Die Reparatur prüft den Tresor und löscht Dateien, auf die nichts mehr verweist (Reste abgebrochener Vorgänge). Einen beschädigten oder manipulierten Zustand übernimmt sie nie.
+
+Tresore aus TheVault 0.8, die seitdem nicht geändert wurden: Die Reparatur übernimmt den vorhandenen Zustand als gültig. Nutze sie nur nach einem Absturz, wenn du Manipulation ausschließen kannst.</value>
   </data>
   <data name="Replace" xml:space="preserve">
     <value>Ersetzen</value>
@@ -1006,7 +1008,9 @@ werden dauerhaft überschrieben.</value>
     <value>Rollback-Anker zurücksetzen …</value>
   </data>
   <data name="ResetRollbackWarning" xml:space="preserve">
-    <value>Der aktuelle Stand wird als neue Referenz gespeichert. Setze den Anker nur zurück, wenn du bewusst eine ältere Sicherung wiederhergestellt hast.</value>
+    <value>Der aktuelle Stand wird als neue Referenz gespeichert.
+
+Fahre nur fort, wenn du selbst eine ältere Sicherung dieses Tresors wiederhergestellt hast. Sonst hat womöglich jemand den Tresorordner durch eine ältere Kopie ersetzt: Seitdem gelöschte Dateien und seitdem entzogene Zugriffe wären wieder gültig.</value>
   </data>
   <data name="Revoke" xml:space="preserve">
     <value>Entziehen</value>
@@ -1606,5 +1610,11 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
   </data>
   <data name="AboutTheVault" xml:space="preserve">
     <value>Über TheVault</value>
+  </data>
+  <data name="VaultDamaged" xml:space="preserve">
+    <value>Tresor beschädigt oder manipuliert</value>
+  </data>
+  <data name="VaultDamagedText" xml:space="preserve">
+    <value>Die Dateien des Tresors passen nicht zu seinem Integritätsmanifest. Ein abgebrochener Vorgang kann das nicht verursachen: Der Tresorordner wurde außerhalb von TheVault verändert oder der Datenträger ist beschädigt. Stelle den Tresorordner aus einer Sicherung wieder her.</value>
   </data>
 </root>
