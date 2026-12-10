@@ -268,6 +268,20 @@ public sealed class VaultClient : IVaultClient
         return GrantInternalAsync(vpath, userPublicKeyPath, rights, name, cancellationToken);
     }
 
+    public VaultNodeDetails Revoke(string vpath, string user)
+    {
+        string normalizedPath = VfsPath.Normalize(vpath);
+        ConsoleCapture.Capture(() => _service.Revoke(BuildCli("revoke", ("vpath", normalizedPath), ("user", user))));
+        return GetNodeDetails(normalizedPath);
+    }
+
+    public async Task<VaultNodeDetails> RevokeAsync(string vpath, string user, CancellationToken cancellationToken = default)
+    {
+        string normalizedPath = VfsPath.Normalize(vpath);
+        await ConsoleCapture.CaptureAsync(() => _service.RevokeAsync(BuildCli("revoke", ("vpath", normalizedPath), ("user", user)), cancellationToken));
+        return await GetNodeDetailsAsync(normalizedPath, cancellationToken);
+    }
+
     public IReadOnlyList<string> Verify()
     {
         return ConsoleCapture.Capture(() => _service.Verify(BuildCli("verify")));

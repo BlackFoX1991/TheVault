@@ -1008,6 +1008,26 @@ will be permanently overwritten.</value>
   <data name="ResetRollbackWarning" xml:space="preserve">
     <value>The current state will become the new reference. Reset the anchor only if you intentionally restored an older backup.</value>
   </data>
+  <data name="Revoke" xml:space="preserve">
+    <value>Revoke</value>
+  </data>
+  <data name="RevokeAccess" xml:space="preserve">
+    <value>Revoke access</value>
+  </data>
+  <data name="RevokeAccessAction" xml:space="preserve">
+    <value>Revoke access…</value>
+  </data>
+  <data name="RevokeAccessConfirm" xml:space="preserve">
+    <value>Remove the direct permission of {0} on {1}?
+
+Anything {0} could read so far may already have been copied. Versions written from now on use a new key that {0} no longer receives.</value>
+  </data>
+  <data name="RevokeSelectDirect" xml:space="preserve">
+    <value>Select a direct permission. Inherited access is revoked on the folder it comes from.</value>
+  </data>
+  <data name="RevokingPermissions" xml:space="preserve">
+    <value>Revoking access…</value>
+  </data>
   <data name="Rights" xml:space="preserve">
     <value>Rights</value>
   </data>

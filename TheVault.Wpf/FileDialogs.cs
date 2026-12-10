@@ -78,6 +78,7 @@ internal static partial class VaultDialogs
         bool changed = false;
         VaultNodeDetails current = details;
         Button? grant = null;
+        Button? revoke = null;
         grant = dialog.Action(shares, T("GrantAccessAction"), async () =>
         {
             var request = Grant(dialog, current.Path);
@@ -91,6 +92,23 @@ internal static partial class VaultDialogs
                 });
                 Populate();
             }
+        });
+        revoke = dialog.Action(shares, T("RevokeAccessAction"), async () =>
+        {
+            if (rightsGrid.SelectedItem is not PermissionRow { IsDirect: true } row)
+            {
+                ExplorerDialog.Message(dialog, T("RevokeAccess"), T("RevokeSelectDirect"));
+                return;
+            }
+
+            if (!ExplorerDialog.Message(dialog, T("RevokeAccess"), T("RevokeAccessConfirm", row.Name, current.Path), T("Revoke"), warning: true))
+                return;
+            await dialog.RunAsync(T("RevokingPermissions"), async token =>
+            {
+                current = await Task.Run(() => client.RevokeAsync(current.Path, row.Id, token), token);
+                changed = true;
+            });
+            Populate();
         });
         dialog.Action(shares, T("Refresh"), async () =>
         {
@@ -113,10 +131,11 @@ internal static partial class VaultDialogs
             };
             var userNames = StringComparer.Create(Culture, ignoreCase: true);
             rightsGrid.ItemsSource = current.DirectPermissions.OrderBy(right => right.UserName, userNames)
-                .Select(right => new PermissionRow(right, T("Direct")))
+                .Select(right => new PermissionRow(right, T("Direct"), IsDirect: true))
                 .Concat(current.InheritedPermissions.OrderBy(right => right.UserName, userNames)
-                    .Select(right => new PermissionRow(right, string.IsNullOrWhiteSpace(right.Source) || right.Source == "Inherited" ? T("Inherited") : right.Source))).ToList();
+                    .Select(right => new PermissionRow(right, string.IsNullOrWhiteSpace(right.Source) || right.Source == "Inherited" ? T("Inherited") : right.Source, IsDirect: false))).ToList();
             if (grant is not null) grant.IsEnabled = current.CanGrant;
+            if (revoke is not null) revoke.IsEnabled = current.CanGrant;
         }
         Populate();
         tabs.SelectedIndex = permissions ? 1 : 0;
@@ -149,7 +168,7 @@ internal static partial class VaultDialogs
         return ExplorerDialog.Show(owner, dialog) ? request : null;
     }
 
-    private sealed record PermissionRow(VaultPermissionView Permission, string Source)
+    private sealed record PermissionRow(VaultPermissionView Permission, string Source, bool IsDirect)
     {
         public string Name => Permission.UserName;
         public string Id => Permission.UserId;

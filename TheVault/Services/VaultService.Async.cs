@@ -521,22 +521,30 @@ public sealed partial class VaultService
         progress.Report("Preparing copy", destination);
         int fileWorkers = ResolveMaxDegreeOfParallelism(options, files.Count);
         int? chunkWorkers = fileWorkers == 1 ? options?.MaxDegreeOfParallelism : 1;
+        // A copy is a new file: it gets its own file key, and its slots are built for the destination
+        // (owner, the copying user, and whoever inherits access there), not cloned from the source.
+        byte[][] copyKeys = files.Select(_ => CryptoService.RandomBytes(32)).ToArray();
         try
         {
-            await Parallel.ForEachAsync(files, new ParallelOptions
+            await Parallel.ForAsync(0, files.Count, new ParallelOptions
             {
                 CancellationToken = cancellationToken,
                 MaxDegreeOfParallelism = fileWorkers
-            }, async (file, token) =>
+            }, async (index, token) =>
             {
+                PreparedFileCopy file = files[index];
                 string path = file.Destination.Path;
                 long units = Math.Max(file.Source.Size, 1L);
-                await CopyFileObjectAsync(ctx, file, token, progress.CreateFileProgressCallback(path, path, "Copying file", units), chunkWorkers);
+                await CopyFileObjectAsync(ctx, file, copyKeys[index], token, progress.CreateFileProgressCallback(path, path, "Copying file", units), chunkWorkers);
                 progress.MarkItemCompleted(path, path, "Copied file", units);
             });
 
             foreach (VfsNode node in stagedNodes)
                 ctx.Index.Nodes[node.Path] = node;
+
+            // Built after all copied folders are in the index, so their (copied) ACLs count as well.
+            for (int index = 0; index < files.Count; index++)
+                files[index].Destination.KeySlots = BuildInitialFileKeySlots(ctx, files[index].Destination.Path, copyKeys[index]);
 
             foreach (VaultCopyRequest copy in copies)
             {
@@ -550,6 +558,11 @@ public sealed partial class VaultService
             foreach (PreparedFileCopy file in files)
                 TryDeleteUncommittedObject(ctx.VaultPath, file.Destination.ObjectName);
             throw;
+        }
+        finally
+        {
+            foreach (byte[] key in copyKeys)
+                CryptographicOperations.ZeroMemory(key);
         }
 
         await SaveIndexAsync(ctx, CancellationToken.None);
@@ -650,7 +663,7 @@ public sealed partial class VaultService
             byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
             try
             {
-                UpsertFileKeySlot(vaultContext.Metadata.CryptoProfile, value.KeySlots, userId, publicPem, rights, fileKeyForActor);
+                UpsertFileKeySlot(vaultContext.Metadata.CryptoProfile, value.KeySlots, userId, publicPem, rights, fileKeyForActor, KeySlotOrigin.Direct);
             }
             finally
             {
@@ -659,8 +672,11 @@ public sealed partial class VaultService
         }
         else
         {
+            // Classify legacy slots against the ACLs as they were, then let the files below follow the
+            // new ACL: the grantee gets (or loses) inherited slots, and nobody else gains one here.
+            ResolveLegacySlotOrigins(vaultContext, EnumerateSubtree(vaultContext.Index, value.Path).Where(n => n.Type == "file"));
             value.Acl[userId] = rights;
-            PropagateDirectoryGrantToDescendantFiles(vaultContext, value.Path, userId, publicPem);
+            RecomputeInheritedSlotsInSubtree(vaultContext, value.Path, addMissing: true, addOnlyUser: userId);
         }
 
         value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
@@ -673,6 +689,131 @@ public sealed partial class VaultService
         });
         await SaveIndexAsync(vaultContext, cancellationToken);
         VaultOutput.Write("Granted " + string.Join(',', rights) + " on " + path + " to " + userId);
+    }
+
+    /// <summary>
+    /// Takes away a user's grant on a path (--user: key id, unique user name, or public key file).
+    /// On a folder the ACL entry is removed and the inherited slots below follow; on a file the direct
+    /// grant is removed (rights the user still inherits from folders above stay). Needs no file keys:
+    /// slots are only removed. Content the user could already read may have been copied; every later
+    /// write uses a fresh file key, so new versions are out of reach.
+    /// </summary>
+    public async Task RevokeAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        string path = VfsPath.Normalize(cli.Need("vpath"));
+        VfsNode node = GetExistingNode(ctx.Index, path);
+        EnsureRight(ctx, path, "admin");
+        string userId = await ResolveUserReferenceAsync(ctx, cli.Need("user"), cancellationToken);
+        if (IsOwner(ctx, userId))
+        {
+            throw new InvalidOperationException("The vault owner's access cannot be revoked.");
+        }
+
+        string? inheritedFrom = FindInheritingFolder(ctx.Index, path, userId);
+        if (node.Type == "dir")
+        {
+            if (!node.Acl.ContainsKey(userId))
+            {
+                throw new InvalidOperationException(inheritedFrom is null
+                    ? $"User {userId} has no grant on {path}."
+                    : $"User {userId} has no grant on {path}; the access is inherited from {inheritedFrom}. Revoke it there.");
+            }
+
+            ResolveLegacySlotOrigins(ctx, EnumerateSubtree(ctx.Index, path).Where(n => n.Type == "file"));
+            node.Acl.Remove(userId);
+            RecomputeInheritedSlotsInSubtree(ctx, path, addMissing: false);
+        }
+        else
+        {
+            if (!node.KeySlots.TryGetValue(userId, out KeySlot? slot))
+            {
+                throw new InvalidOperationException($"User {userId} has no access to {path}.");
+            }
+
+            ResolveLegacySlotOrigins(ctx, [node]);
+            if (slot.Origin != KeySlotOrigin.Direct)
+            {
+                throw new InvalidOperationException(
+                    $"User {userId} has no direct grant on {path}; the access is inherited from {inheritedFrom ?? "a parent folder"}. Revoke it there.");
+            }
+
+            List<string> inherited = GetInheritedDirectoryRightsForUser(ctx.Index, path, userId);
+            if (RequiresFileKey(inherited))
+            {
+                slot.Origin = KeySlotOrigin.Inherited;
+                slot.Rights = inherited;
+                VaultOutput.Write($"Note: user {userId} keeps {string.Join(',', inherited)} on {path}, inherited from {inheritedFrom}.");
+            }
+            else
+            {
+                node.KeySlots.Remove(userId);
+            }
+        }
+
+        node.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        AddJournal(ctx, "revoke", path, new
+        {
+            type = "revoke",
+            path,
+            userId
+        });
+        await SaveIndexAsync(ctx, cancellationToken);
+        VaultOutput.Write("Revoked access on " + path + " from " + userId);
+    }
+
+    /// <summary>Resolves --user: an exact key id, a unique user name, or a public key file.</summary>
+    private static async Task<string> ResolveUserReferenceAsync(VaultContext ctx, string reference, CancellationToken cancellationToken)
+    {
+        string trimmed = reference.Trim();
+        if (ctx.Index.Users.ContainsKey(trimmed))
+        {
+            return trimmed.ToLowerInvariant();
+        }
+
+        List<UserEntry> byName = ctx.Index.Users.Values
+            .Where(user => string.Equals(user.Name, trimmed, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (byName.Count == 1)
+        {
+            return byName[0].Id;
+        }
+
+        if (byName.Count > 1)
+        {
+            throw new ArgumentException($"More than one user is named '{trimmed}'. Use the key id instead.");
+        }
+
+        string keyPath = FullPath(trimmed);
+        if (File.Exists(keyPath))
+        {
+            using VaultIdentity key = VaultIdentity.ImportPublicKey(await File.ReadAllTextAsync(keyPath, Encoding.UTF8, cancellationToken));
+            return CryptoService.Sha256Hex(key.ExportPublicKey());
+        }
+
+        if (trimmed.Length == 64 && trimmed.All(char.IsAsciiHexDigit))
+        {
+            return trimmed.ToLowerInvariant();
+        }
+
+        throw new ArgumentException("Unknown user: " + trimmed + " (expected a key id, a user name, or a public key file).");
+    }
+
+    /// <summary>The nearest folder above <paramref name="path"/> whose ACL names the user, if any.</summary>
+    private static string? FindInheritingFolder(VaultIndex index, string path, string userId)
+    {
+        string current = path;
+        while (current != "/")
+        {
+            current = VfsPath.ParentOf(current);
+            if (index.Nodes.TryGetValue(current, out VfsNode? node) && node?.Type == "dir" && node.Acl.ContainsKey(userId))
+            {
+                return current;
+            }
+        }
+
+        return null;
     }
 
     public async Task ProtectKeyAsync(CommandLine cli, CancellationToken cancellationToken = default)
@@ -1387,18 +1528,22 @@ public sealed partial class VaultService
 
         EnsureRight(vaultContext, path, "write");
         string? oldObjectName = value.ObjectName;
-        byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
+        // Every version gets a fresh file key, wrapped for the current slot holders only, so a revoked
+        // user cannot read new content even with a wrapped key or file key saved from before.
+        byte[] newFileKey = CryptoService.RandomBytes(32);
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
         long size;
         try
         {
+            Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(vaultContext, value, newFileKey);
             size = await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, GetObjectFilePath(vaultContext.VaultPath, objectName),
-                bindingId, path, fileKeyForActor, vaultContext.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
+                bindingId, path, newFileKey, vaultContext.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
+            value.KeySlots = slots;
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(fileKeyForActor);
+            CryptographicOperations.ZeroMemory(newFileKey);
         }
         value.ObjectName = objectName;
         value.ObjectBindingId = bindingId;
@@ -1442,17 +1587,20 @@ public sealed partial class VaultService
 
         EnsureRight(vaultContext, path, "write");
         string? oldObjectName = value.ObjectName;
-        byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
+        // Fresh file key per version (see WriteFileFromSourceAsync).
+        byte[] newFileKey = CryptoService.RandomBytes(32);
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
         try
         {
+            Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(vaultContext, value, newFileKey);
             await VaultObjectStorageService.WriteObjectFromBytesAsync(content, GetObjectFilePath(vaultContext.VaultPath, objectName),
-                bindingId, path, fileKeyForActor, vaultContext.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
+                bindingId, path, newFileKey, vaultContext.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
+            value.KeySlots = slots;
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(fileKeyForActor);
+            CryptographicOperations.ZeroMemory(newFileKey);
         }
         value.ObjectName = objectName;
         value.ObjectBindingId = bindingId;
@@ -1485,36 +1633,59 @@ public sealed partial class VaultService
 
         EnsureDestinationAvailable(ctx, destinationPath);
         EnsureRight(ctx, sourcePath, "delete");
-        if (existingNode.Type == "file")
+        if (existingNode.Type == "dir")
         {
-            await EnsureModernObjectBindingAsync(ctx, existingNode, cancellationToken, orphanCandidates, maxWorkers);
-            ctx.Index.Nodes.Remove(sourcePath);
-            ApplyMovedPath(existingNode, destinationPath);
-            ctx.Index.Nodes[destinationPath] = existingNode;
-            tracker?.Advance("Moving file", destinationPath);
-            return;
-        }
-
-        EnsureRight(ctx, sourcePath, "list");
-        foreach (VfsNode fileNode in GetSubtreeSnapshot(ctx.Index, sourcePath).Where(node => node.Type == "file"))
-        {
-            await EnsureModernObjectBindingAsync(ctx, fileNode, cancellationToken, orphanCandidates, maxWorkers);
+            EnsureRight(ctx, sourcePath, "list");
         }
 
         List<(VfsNode Node, string OriginalPath, string NewPath)> movedNodes = GetSubtreeSnapshot(ctx.Index, sourcePath)
             .Select(node => (Node: node, OriginalPath: node.Path, NewPath: RebasePath(node.Path, sourcePath, destinationPath)))
             .ToList();
+        List<VfsNode> files = movedNodes.Select(item => item.Node).Where(node => node.Type == "file").ToList();
 
-        foreach ((VfsNode node, string originalPath, _) in movedNodes.OrderByDescending(item => PathDepth(item.OriginalPath)))
+        // Classify pre-origin slots while the files still sit below their old folders.
+        ResolveLegacySlotOrigins(ctx, files);
+
+        // Everything below only changes the in-memory index (nothing is committed unless the caller saves),
+        // except legacy objects re-bound on the way; those are deleted again if the move is refused.
+        List<string> rewrittenObjects = new();
+        try
         {
-            ctx.Index.Nodes.Remove(originalPath);
+            foreach (VfsNode file in files)
+            {
+                if (await EnsureModernObjectBindingAsync(ctx, file, cancellationToken, orphanCandidates, maxWorkers) is string rewritten)
+                {
+                    rewrittenObjects.Add(rewritten);
+                }
+            }
+
+            foreach ((VfsNode node, string originalPath, _) in movedNodes.OrderByDescending(item => PathDepth(item.OriginalPath)))
+            {
+                ctx.Index.Nodes.Remove(originalPath);
+            }
+
+            foreach ((VfsNode node, _, string newPath) in movedNodes.OrderBy(item => PathDepth(item.NewPath)))
+            {
+                ApplyMovedPath(node, newPath);
+                ctx.Index.Nodes[newPath] = node;
+                tracker?.Advance(node.Type == "dir" ? "Moving folder" : "Moving file", newPath);
+            }
+
+            // Access follows the destination: inherited slots from the old folders are dropped, users of
+            // the new folders are added (which needs the file key), direct grants stay with the file.
+            foreach (VfsNode file in files)
+            {
+                RecomputeInheritedSlots(ctx, file, addMissing: true);
+            }
         }
-
-        foreach ((VfsNode node, _, string newPath) in movedNodes.OrderBy(item => PathDepth(item.NewPath)))
+        catch
         {
-            ApplyMovedPath(node, newPath);
-            ctx.Index.Nodes[newPath] = node;
-            tracker?.Advance(node.Type == "dir" ? "Moving folder" : "Moving file", newPath);
+            foreach (string objectName in rewrittenObjects)
+            {
+                TryDeleteUncommittedObject(ctx.VaultPath, objectName);
+            }
+
+            throw;
         }
     }
 
@@ -1548,10 +1719,10 @@ public sealed partial class VaultService
         return Task.CompletedTask;
     }
 
-    private static async Task CopyFileObjectAsync(VaultContext ctx, PreparedFileCopy file,
+    private static async Task CopyFileObjectAsync(VaultContext ctx, PreparedFileCopy file, byte[] destinationKey,
         CancellationToken cancellationToken, Action<long, long> reportProgress, int? chunkWorkers)
     {
-        // Each copy gets its own blob and binding, with the original wrapped key slots and grants.
+        // Each copy gets its own blob, binding and file key; its slots are built by the caller.
         VfsNode source = file.Source;
         VfsNode target = file.Destination;
         string sourceObject = source.ObjectName ?? throw new InvalidDataException("File object missing.");
@@ -1566,7 +1737,7 @@ public sealed partial class VaultService
             if (!string.IsNullOrWhiteSpace(source.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(sourceObject))
             {
                 await VaultObjectStorageService.CopyObjectAsync(GetObjectFilePath(ctx.VaultPath, sourceObject), outputPath,
-                    source.ObjectBindingId, target.ObjectBindingId!, target.Path, source.Size, fileKey, fileKey, ctx.Metadata.ContentCompression,
+                    source.ObjectBindingId, target.ObjectBindingId!, target.Path, source.Size, fileKey, destinationKey, ctx.Metadata.ContentCompression,
                     cancellationToken, reportProgress, chunkWorkers);
                 return;
             }
@@ -1576,7 +1747,7 @@ public sealed partial class VaultService
             try
             {
                 await VaultObjectStorageService.WriteObjectFromBytesAsync(content, outputPath, target.ObjectBindingId!, target.Path,
-                    fileKey, ctx.Metadata.ContentCompression, cancellationToken, reportProgress, chunkWorkers);
+                    destinationKey, ctx.Metadata.ContentCompression, cancellationToken, reportProgress, chunkWorkers);
                 target.Size = content.LongLength;
             }
             finally
@@ -1661,38 +1832,45 @@ public sealed partial class VaultService
         reportProgress?.Invoke(Math.Max(fileNode.Size, 0L), Math.Max(fileNode.Size, 0L));
     }
 
-    private static async Task EnsureModernObjectBindingAsync(VaultContext ctx, VfsNode node, CancellationToken cancellationToken,
+    /// <summary>
+    /// Re-encrypts a legacy (unbound) object into the current format under a fresh file key. Returns the
+    /// new object's name, or <c>null</c> when the object was already current.
+    /// </summary>
+    private static async Task<string?> EnsureModernObjectBindingAsync(VaultContext ctx, VfsNode node, CancellationToken cancellationToken,
         ISet<string> orphanCandidates, int? maxWorkers)
     {
         if (node.Type != "file")
         {
-            return;
+            return null;
         }
 
         string? currentObjectName = node.ObjectName;
         if (!string.IsNullOrWhiteSpace(node.ObjectBindingId) && !string.IsNullOrWhiteSpace(currentObjectName) && !VaultObjectStorageService.IsLegacyObjectName(currentObjectName))
         {
-            return;
+            return null;
         }
 
         byte[] fileContent = await ReadVirtualFileAsync(ctx, node.Path, cancellationToken, maxWorkers);
-        byte[] fileKeyForActor = GetFileKeyForActor(ctx, node);
+        byte[] newFileKey = CryptoService.RandomBytes(32);
         string newObjectName = NewObjectName();
         string newBindingId = VaultObjectStorageService.CreateBindingId();
         try
         {
+            Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(ctx, node, newFileKey);
             await VaultObjectStorageService.WriteObjectFromBytesAsync(fileContent, GetObjectFilePath(ctx.VaultPath, newObjectName),
-                newBindingId, node.Path, fileKeyForActor, ctx.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
+                newBindingId, node.Path, newFileKey, ctx.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
+            node.KeySlots = slots;
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(fileKeyForActor);
+            CryptographicOperations.ZeroMemory(newFileKey);
+            CryptographicOperations.ZeroMemory(fileContent);
         }
         TrackOrphanCandidate(orphanCandidates, currentObjectName);
         node.ObjectName = newObjectName;
         node.ObjectBindingId = newBindingId;
         node.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
-
+        return newObjectName;
     }
 
     private static VfsNode BuildModernFileNode(VaultContext ctx, string vpath, long size, string objectName, string objectBindingId, byte[] fileKey)
@@ -1720,8 +1898,7 @@ public sealed partial class VaultService
             ParentPath = VfsPath.ParentOf(destinationPath),
             ObjectName = sourceNode.ObjectName,
             ObjectBindingId = sourceNode.ObjectBindingId,
-            Size = sourceNode.Size,
-            KeySlots = CloneKeySlots(sourceNode.KeySlots)
+            Size = sourceNode.Size
         };
     }
 

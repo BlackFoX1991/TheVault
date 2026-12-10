@@ -73,6 +73,9 @@ internal static class Program
                 case "grant":
                     vaultService.Grant(commandLine);
                     return;
+                case "revoke":
+                    vaultService.Revoke(commandLine);
+                    return;
                 case "users":
                     vaultService.Users(commandLine);
                     return;

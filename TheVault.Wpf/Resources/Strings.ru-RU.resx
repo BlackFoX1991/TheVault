@@ -1008,6 +1008,26 @@
   <data name="ResetRollbackWarning" xml:space="preserve">
     <value>Текущее состояние станет новой точкой отсчёта. Сбрасывайте метку только после намеренного восстановления более ранней резервной копии.</value>
   </data>
+  <data name="Revoke" xml:space="preserve">
+    <value>Отозвать</value>
+  </data>
+  <data name="RevokeAccess" xml:space="preserve">
+    <value>Отзыв доступа</value>
+  </data>
+  <data name="RevokeAccessAction" xml:space="preserve">
+    <value>Отозвать доступ…</value>
+  </data>
+  <data name="RevokeAccessConfirm" xml:space="preserve">
+    <value>Удалить прямое разрешение {0} на {1}?
+
+То, что было доступно {0} для чтения, уже могло быть скопировано. Версии, записанные с этого момента, шифруются новым ключом, который {0} больше не получит.</value>
+  </data>
+  <data name="RevokeSelectDirect" xml:space="preserve">
+    <value>Выберите прямое разрешение. Унаследованный доступ отзывается на папке, от которой он унаследован.</value>
+  </data>
+  <data name="RevokingPermissions" xml:space="preserve">
+    <value>Отзыв доступа…</value>
+  </data>
   <data name="Rights" xml:space="preserve">
     <value>Права</value>
   </data>
