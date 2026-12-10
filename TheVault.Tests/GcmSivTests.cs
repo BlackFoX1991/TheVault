@@ -71,7 +71,7 @@ public sealed class GcmSivTests
         Assert.Equal(CryptoService.GcmSivAlgorithm, key.PrivateKey.Algorithm);
 
         string objectPath = Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "objects"), "*.blob"));
-        Assert.Equal(3, (await File.ReadAllBytesAsync(objectPath))[4]);
+        Assert.Equal(4, (await File.ReadAllBytesAsync(objectPath))[4]); // object format v4 (chunk header bound into the AAD)
         Assert.Contains(await vault.RunAsync("verify"), line => line.Contains("1 file(s) authenticated", StringComparison.Ordinal));
     }
 

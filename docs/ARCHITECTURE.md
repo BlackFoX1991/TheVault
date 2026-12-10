@@ -114,11 +114,15 @@ File bytes are stored in `objects/<guid>.blob`, independent of the node metadata
 
 - Content is split into 4 MiB plaintext chunks; each chunk is optionally LZMA2-compressed
   (lossless; skipped below 8 KiB and for already-compressed extensions), then AES-256-GCM-SIV
-  encrypted. Version 3 objects derive a key from the file key and their fresh binding identifier.
+  encrypted. Version 3+ objects derive a key from the file key and their fresh binding identifier.
   Older version 1 and 2 objects retain their original GCM encoding.
 - The header records the magic, format version, chunk count, and uncompressed size; each chunk's
   AAD binds it to the object binding id, its index, **and** the total chunk count (so dropping a
-  trailing chunk to truncate the file makes the remaining chunks fail authentication).
+  trailing chunk to truncate the file makes the remaining chunks fail authentication). Version 4
+  objects also bind the chunk's compression id and plaintext length into the AAD.
+- Every chunk must have exactly the plaintext length implied by the object size, and the object size
+  must match the size in the authenticated index. For older objects, whose chunk headers are outside
+  the AEAD, this is what turns a flipped compression id into an error instead of garbage output.
 - Reading and writing stream chunk-by-chunk; chunk length fields are validated before allocation to
   reject corrupt/tampered objects safely.
 - File content round-trips **byte-for-byte** (any encoding, any binary).
@@ -197,6 +201,29 @@ So multiple in-process readers run concurrently, writers are serialized, and a s
   and a high Argon2 strength for sensitive vaults.
 - Compression-before-encryption can leak information about plaintext via ciphertext length, so it is
   **off by default** and enabled per vault via `--compress` only when that trade-off is acceptable.
+
+### Multi-user vaults: what is enforced against insiders
+
+Every member of a shared vault knows the vault password. The vault password protects index, segments,
+journal and metadata, so **every member can technically rewrite all metadata** (ACLs, rights, the
+user table, node layout). The format therefore distinguishes:
+
+- **Cryptographically enforced: reading file content.** A file can only be decrypted with a private
+  key that holds a key slot for it. Holding the vault password is not enough.
+- **Detected: key substitution.** A user id is the SHA-256 of the user's public key, and every stored
+  key is checked against its id (user table, owner fields, journal signers). Swapping in another key
+  to receive future wrapped file keys, or to forge journal signatures in someone else's name, makes
+  the vault refuse to open.
+- **Detected per user: owner replacement.** The anti-rollback anchor next to each user's key pins
+  the vault owner's id. A replaced owner (who would receive a slot for every new file) is reported
+  on that user's next open; re-trusting it is an explicit `reset-anchor`.
+- **Enforced by the honest client only: rights other than read.** `list`, `create`, `write`,
+  `delete` and `admin` are checked by TheVault itself. A member who edits the encrypted metadata
+  directly can bypass them, e.g. delete nodes or change ACLs. Such edits cannot grant read access to
+  content they could not already decrypt.
+
+Owner-signed ACLs, which would make metadata edits by non-owners detectable, are a possible future
+extension.
 
 See the inline source comments in `Services/` and `Security/` for the precise rationale behind each
 of these choices.
