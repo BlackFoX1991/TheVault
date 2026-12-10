@@ -85,6 +85,30 @@ internal sealed class TestVault : IDisposable
                 case "change-password":
                     await service.ChangeVaultPasswordAsync(cli);
                     break;
+                case "import":
+                    await service.ImportFileAsync(cli);
+                    break;
+                case "move":
+                    await service.MoveAsync(cli);
+                    break;
+                case "copy":
+                    await service.CopyAsync(cli);
+                    break;
+                case "grant":
+                    await service.GrantAsync(cli);
+                    break;
+                case "ls":
+                    await service.ListAsync(cli);
+                    break;
+                case "tree":
+                    await service.TreeAsync(cli);
+                    break;
+                case "users":
+                    await service.UsersAsync(cli);
+                    break;
+                case "info":
+                    await service.InfoAsync(cli);
+                    break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(command), command, "Unhandled test command.");
             }
@@ -92,6 +116,54 @@ internal sealed class TestVault : IDisposable
 
         return output;
     }
+
+    /// <summary>A second user's encrypted key pair, created outside the vault folder.</summary>
+    public sealed record UserKey(string Name, string KeyPath, string PublicKeyPath, string Password);
+
+    /// <summary>Creates an encrypted key pair for another user (its own key password) next to the vault.</summary>
+    public async Task<UserKey> CreateUserKeyAsync(string name)
+    {
+        string keyPath = Path.Combine(Root, "users", name + ".key.json");
+        string password = name + " key password";
+        CommandLine cli = CommandLine.From("keygen", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["key"] = keyPath,
+            ["key-pass"] = password,
+        });
+        using (VaultOutput.Redirect(_ => { }))
+        {
+            await new VaultService().KeyGenAsync(cli);
+        }
+
+        return new UserKey(name, keyPath, TheVault.Security.CryptoService.GetPublicKeySidecarPath(keyPath), password);
+    }
+
+    /// <summary>Command line that opens the vault as <paramref name="user"/> (vault password + that user's key).</summary>
+    public CommandLine CliAs(UserKey user, string command, params (string Key, string Value)[] options)
+    {
+        CommandLine cli = Cli(command, options);
+        cli.Options["key"] = user.KeyPath;
+        cli.Options["key-pass"] = user.Password;
+        return cli;
+    }
+
+    /// <summary>Reads a file as <paramref name="user"/>.</summary>
+    public async Task<string> ReadTextAsAsync(UserKey user, string vpath)
+    {
+        byte[] bytes = await new VaultService().ReadFileBytesAsync(CliAs(user, "cat", ("vpath", vpath)));
+        return System.Text.Encoding.UTF8.GetString(bytes);
+    }
+
+    /// <summary>Imports <paramref name="text"/> as a file at <paramref name="vpath"/> (via a temp source file).</summary>
+    public async Task ImportTextAsync(string vpath, string text)
+    {
+        string source = Path.Combine(Root, "src-" + Guid.NewGuid().ToString("N"), VfsNameOf(vpath));
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        await File.WriteAllTextAsync(source, text);
+        await RunAsync("import", ("src", source), ("vpath", vpath));
+    }
+
+    private static string VfsNameOf(string vpath) => vpath[(vpath.LastIndexOf('/') + 1)..];
 
     public async Task WriteTextAsync(string vpath, string text)
     {

@@ -37,10 +37,66 @@ internal static class VaultJournalStore
             builder.Append('\n');
         }
 
-        await using FileStream stream = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.None, 1024 * 64, FileOptions.Asynchronous);
+        await using FileStream stream = new FileStream(logPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1024 * 64, FileOptions.Asynchronous);
+        // A crash mid-append can leave a torn record without its terminating newline. Such a record was
+        // never committed (the metadata anchor is written after the append), so cut it off before
+        // appending; otherwise the next record would be glued onto the torn bytes and the whole line
+        // would become undecodable, permanently breaking the chain.
+        long validLength = await FindCompleteRecordsLengthAsync(stream, cancellationToken);
+        if (validLength != stream.Length)
+        {
+            stream.SetLength(validLength);
+        }
+
+        stream.Seek(validLength, SeekOrigin.Begin);
         byte[] bytes = Encoding.UTF8.GetBytes(builder.ToString());
         await stream.WriteAsync(bytes, cancellationToken);
         await stream.FlushAsync(cancellationToken);
+        // The metadata (journal anchor) is written after this append with a durable flush; make the
+        // journal durable first so a power loss cannot persist the anchor without the entries it covers.
+        stream.Flush(flushToDisk: true);
+    }
+
+    /// <summary>
+    /// Returns the length of the prefix that ends with the last newline (0 when the file has none), i.e.
+    /// the bytes that belong to complete records. Scans backwards from the end, so the cost is bounded by
+    /// the size of the torn tail rather than the size of the journal.
+    /// </summary>
+    internal static async Task<long> FindCompleteRecordsLengthAsync(FileStream stream, CancellationToken cancellationToken)
+    {
+        long length = stream.Length;
+        if (length == 0)
+        {
+            return 0;
+        }
+
+        byte[] buffer = new byte[4096];
+        long position = length;
+        while (position > 0)
+        {
+            int count = (int)Math.Min(buffer.Length, position);
+            position -= count;
+            stream.Seek(position, SeekOrigin.Begin);
+            int read = 0;
+            while (read < count)
+            {
+                int n = await stream.ReadAsync(buffer.AsMemory(read, count - read), cancellationToken);
+                if (n == 0)
+                {
+                    throw new EndOfStreamException("Unexpected end of journal file.");
+                }
+
+                read += n;
+            }
+
+            int newline = Array.LastIndexOf(buffer, (byte)'\n', count - 1, count);
+            if (newline >= 0)
+            {
+                return position + newline + 1;
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>

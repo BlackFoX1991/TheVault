@@ -38,6 +38,12 @@ internal static class VaultAccessCoordinator
         // error surfaces as a failure instead of an infinite spin (~5s at the configured delay).
         private const int MaxUnauthorizedRetries = 100;
 
+        // On Windows the lock is the open handle itself (FileShare.None), so deleting the file on close is
+        // safe. On Unix FileShare.None is emulated with an advisory lock on the inode: unlinking on close
+        // would let a waiter that already opened the old inode and a newcomer that creates a fresh file
+        // both "hold" the lock. Keep the file there so every process locks the same inode.
+        private static readonly FileOptions LockFileOptions = OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None;
+
         private readonly SemaphoreSlim _entryGate = new(1, 1);
         private readonly SemaphoreSlim _resourceGate = new(1, 1);
         private readonly object _syncRoot = new();
@@ -159,7 +165,7 @@ internal static class VaultAccessCoordinator
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    _fileLock = new FileStream(_lockFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                    _fileLock = new FileStream(_lockFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, LockFileOptions);
                     return;
                 }
                 catch (IOException)
