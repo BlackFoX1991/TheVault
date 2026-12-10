@@ -25,6 +25,54 @@ public static partial class CryptoService
     /// New vaults/keys use Argon2id (memory-hard, GPU-resistant); the PBKDF2 branch is kept so
     /// older containers stay readable.
     /// </summary>
+    // Upper bounds for KDF parameters read from disk. vault.json and key containers are parsed
+    // before anything is authenticated (the KDF output is what authenticates them), so without a cap
+    // a crafted file could demand terabytes of memory or years of CPU before the MAC check can fail.
+    // The limits sit far above any sane setting (the default is 64 MiB / 3 passes).
+    internal const int MaxArgon2MemoryKiB = 4 * 1024 * 1024;
+    internal const int MaxArgon2Iterations = 64;
+    internal const int MaxArgon2Parallelism = 64;
+    internal const int MaxPbkdf2Iterations = 10_000_000;
+    internal const int MaxSaltBytes = 1024;
+
+    /// <summary>Rejects KDF parameters outside the supported range, before any work is done.</summary>
+    internal static void ValidateKdfParameters(KdfInfo kdf)
+    {
+        ArgumentNullException.ThrowIfNull(kdf);
+        if (kdf.KeyBytes != AesKeyBytes)
+        {
+            throw new InvalidDataException($"Unsupported KDF output length: {kdf.KeyBytes} bytes.");
+        }
+
+        if (string.IsNullOrEmpty(kdf.SaltBase64) || kdf.SaltBase64.Length > (MaxSaltBytes + 2) / 3 * 4)
+        {
+            throw new InvalidDataException("KDF salt is missing or too long.");
+        }
+
+        switch (kdf.Algorithm)
+        {
+            case Argon2idAlgorithm:
+                if (kdf.MemoryKiB > MaxArgon2MemoryKiB || kdf.Iterations > MaxArgon2Iterations || kdf.Parallelism > MaxArgon2Parallelism)
+                {
+                    throw new InvalidDataException(
+                        $"Argon2id parameters out of range (memory {kdf.MemoryKiB} KiB, iterations {kdf.Iterations}, parallelism {kdf.Parallelism}).");
+                }
+
+                break;
+
+            case Pbkdf2Algorithm:
+                if (kdf.Iterations is < 1 or > MaxPbkdf2Iterations)
+                {
+                    throw new InvalidDataException($"PBKDF2 iteration count out of range: {kdf.Iterations}.");
+                }
+
+                break;
+
+            default:
+                throw new InvalidDataException("Unsupported KDF algorithm: " + kdf.Algorithm);
+        }
+    }
+
     public static byte[] DeriveKey(string password, KdfInfo kdf)
     {
         if (string.IsNullOrEmpty(password))
@@ -32,6 +80,7 @@ public static partial class CryptoService
             throw new ArgumentException("Password must not be empty.");
         }
 
+        ValidateKdfParameters(kdf);
         byte[] salt = Convert.FromBase64String(kdf.SaltBase64);
         byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
         try
@@ -219,6 +268,23 @@ public static partial class CryptoService
         return rSA;
     }
 
+    /// <summary>Encrypts a private key PEM under a password-derived key and wipes the derived key and
+    /// the UTF-8 copy of the PEM afterwards.</summary>
+    private static EncryptedPacket EncryptPrivateKeyPacket(string password, KdfInfo kdf, string privatePem)
+    {
+        byte[] key = DeriveKey(password, kdf);
+        byte[] plaintext = Encoding.UTF8.GetBytes(privatePem);
+        try
+        {
+            return EncryptPacket(key, plaintext, Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
     public static RSA ImportPublicPem(string pem)
     {
         RSA rSA = RSA.Create();
@@ -233,7 +299,7 @@ public static partial class CryptoService
         string s = ExportPrivatePem(rsa);
         string text = ExportPublicPem(rsa);
         KdfInfo kdf = NewKdf();
-        EncryptedPacket privateKey = EncryptPacket(DeriveKey(password, kdf), Encoding.UTF8.GetBytes(s), Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
+        EncryptedPacket privateKey = EncryptPrivateKeyPacket(password, kdf, s);
         EncryptedKeyContainer value = new EncryptedKeyContainer
         {
             PublicPem = text,

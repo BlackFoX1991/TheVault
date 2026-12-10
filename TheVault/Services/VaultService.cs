@@ -218,6 +218,7 @@ public sealed partial class VaultService
         {
             throw new InvalidOperationException("Root already exists.");
         }
+        VfsPath.ValidateNewName(path);
         EnsureDestinationAvailable(ctx, path);
         ctx.Index.Nodes[path] = new VfsNode
         {
@@ -404,6 +405,7 @@ public sealed partial class VaultService
         {
             throw new InvalidOperationException("The virtual root cannot be used as a destination.");
         }
+        VfsPath.ValidateNewName(destinationPath);
         if (ctx.Index.Nodes.ContainsKey(destinationPath))
         {
             throw new InvalidOperationException("Virtual path already exists: " + destinationPath);
@@ -551,14 +553,47 @@ public sealed partial class VaultService
         }
     }
 
+    /// <summary>
+    /// A user id is the SHA-256 of the user's public key. Everyone holding the vault password can
+    /// rewrite the (vault-key encrypted) user table, so a stored key is only trusted if it still hashes
+    /// to the id it is filed under; otherwise an insider could swap in their own key and receive the
+    /// wrapped file keys meant for someone else, or forge journal signatures in another user's name.
+    /// </summary>
+    internal static void ValidateUserBinding(string userId, string publicPem)
+    {
+        if (!string.Equals(CryptoService.Sha256Hex(publicPem), userId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"Vault user table tampered: the public key stored for user '{userId}' does not match the user id.");
+        }
+    }
+
+    /// <summary>Checks every entry of the user table on load (see <see cref="ValidateUserBinding"/>).</summary>
+    private static void ValidateUserTable(VaultIndex index)
+    {
+        foreach ((string key, UserEntry user) in index.Users)
+        {
+            if (!string.Equals(key, user.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException($"Vault user table tampered: entry '{key}' carries the id '{user.Id}'.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(user.PublicPem))
+            {
+                ValidateUserBinding(key, user.PublicPem);
+            }
+        }
+    }
+
     private static string ResolvePublicPem(VaultContext ctx, string userId)
     {
         if (ctx.Index.Users.TryGetValue(userId, out UserEntry? value) && !string.IsNullOrWhiteSpace(value.PublicPem))
         {
+            ValidateUserBinding(userId, value.PublicPem);
             return value.PublicPem;
         }
         if (userId.Equals(ctx.Metadata.OwnerId, StringComparison.OrdinalIgnoreCase))
         {
+            ValidateUserBinding(userId, ctx.Metadata.OwnerPublicPem);
             return ctx.Metadata.OwnerPublicPem;
         }
         if (userId.Equals(ctx.ActorId, StringComparison.OrdinalIgnoreCase))
@@ -813,11 +848,13 @@ public sealed partial class VaultService
     {
         if (index.Users.TryGetValue(actorId, out UserEntry? user) && !string.IsNullOrWhiteSpace(user.PublicPem))
         {
+            ValidateUserBinding(actorId, user.PublicPem);
             return user.PublicPem;
         }
 
         if (actorId.Equals(metadata.OwnerId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(metadata.OwnerPublicPem))
         {
+            ValidateUserBinding(actorId, metadata.OwnerPublicPem);
             return metadata.OwnerPublicPem;
         }
 
@@ -1033,6 +1070,10 @@ public sealed partial class VaultService
 
         // MAC is valid: now reveal the confidential fields into the in-memory metadata.
         DecryptConfidentialMetadata(metadata, vaultKey);
+        if (!string.IsNullOrWhiteSpace(metadata.OwnerPublicPem))
+        {
+            ValidateUserBinding(metadata.OwnerId, metadata.OwnerPublicPem);
+        }
     }
 
     /// <summary>The confidential metadata fields carried inside <see cref="VaultMetadata.EncryptedMeta"/>.</summary>

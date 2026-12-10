@@ -190,6 +190,7 @@ public sealed partial class VaultService
             {
                 string destinationPath = ResolveBatchImportDestination(ctx, reservedPaths, requestedVpath, sourcePath);
                 reservedPaths.Add(destinationPath);
+                VfsPath.ValidateNewName(destinationPath);
                 fileImports.Add(new PreparedBatchFileImport(sourcePath, destinationPath, new FileInfo(sourcePath).Length, JournalType: "import"));
                 continue;
             }
@@ -1153,6 +1154,7 @@ public sealed partial class VaultService
         VaultIndex? index = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptPacket(vaultKey, packet, aad), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
         index.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata);
         index.Users = new Dictionary<string, UserEntry>(index.Users, StringComparer.OrdinalIgnoreCase);
+        ValidateUserTable(index);
         return index;
     }
 
@@ -1295,6 +1297,7 @@ public sealed partial class VaultService
     private static async Task CreateEncryptedFileFromFileAsync(VaultContext ctx, string sourcePath, string vpath, string? journalType,
         CancellationToken cancellationToken, int? maxWorkers)
     {
+        VfsPath.ValidateNewName(vpath);
         byte[] fileKey = CryptoService.RandomBytes(32);
         try
         {
@@ -1328,6 +1331,7 @@ public sealed partial class VaultService
     private static async Task CreateEncryptedFileFromBytesAsync(VaultContext ctx, string vpath, byte[] data, string? journalType,
         CancellationToken cancellationToken, int? maxWorkers)
     {
+        VfsPath.ValidateNewName(vpath);
         byte[] fileKey = CryptoService.RandomBytes(32);
         try
         {
@@ -1562,7 +1566,7 @@ public sealed partial class VaultService
             if (!string.IsNullOrWhiteSpace(source.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(sourceObject))
             {
                 await VaultObjectStorageService.CopyObjectAsync(GetObjectFilePath(ctx.VaultPath, sourceObject), outputPath,
-                    source.ObjectBindingId, target.ObjectBindingId!, target.Path, source.Size, fileKey, ctx.Metadata.ContentCompression,
+                    source.ObjectBindingId, target.ObjectBindingId!, target.Path, source.Size, fileKey, fileKey, ctx.Metadata.ContentCompression,
                     cancellationToken, reportProgress, chunkWorkers);
                 return;
             }
@@ -1605,7 +1609,7 @@ public sealed partial class VaultService
             string objectName = value.ObjectName ?? throw new InvalidDataException("File object missing.");
             if (!string.IsNullOrWhiteSpace(value.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
             {
-                return await VaultObjectStorageService.ReadObjectBytesAsync(GetObjectFilePath(ctx.VaultPath, objectName), value.ObjectBindingId, fileKeyForActor, cancellationToken, maxWorkers: maxWorkers);
+                return await VaultObjectStorageService.ReadObjectBytesAsync(GetObjectFilePath(ctx.VaultPath, objectName), value.ObjectBindingId, fileKeyForActor, value.Size, cancellationToken, maxWorkers: maxWorkers);
             }
 
             EncryptedPacket encryptedPacket = await LoadLegacyObjectAsync(ctx.VaultPath, objectName, cancellationToken);
@@ -1646,7 +1650,7 @@ public sealed partial class VaultService
         string objectName = fileNode.ObjectName ?? throw new InvalidDataException("File object missing.");
         if (!string.IsNullOrWhiteSpace(fileNode.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
         {
-            await VaultObjectStorageService.ReadObjectToFileAsync(GetObjectFilePath(vaultPath, objectName), outputPath, fileNode.ObjectBindingId, fileKeyForActor, cancellationToken, reportProgress, maxWorkers);
+            await VaultObjectStorageService.ReadObjectToFileAsync(GetObjectFilePath(vaultPath, objectName), outputPath, fileNode.ObjectBindingId, fileKeyForActor, fileNode.Size, cancellationToken, reportProgress, maxWorkers);
             return;
         }
 
@@ -1798,6 +1802,7 @@ public sealed partial class VaultService
                     throw new InvalidOperationException("Virtual path already exists: " + childDestinationPath);
                 }
 
+                VfsPath.ValidateNewName(childDestinationPath);
                 fileImports.Add(new PreparedBatchFileImport(childFile, childDestinationPath, new FileInfo(childFile).Length, JournalType: null));
                 fileCount++;
             }
