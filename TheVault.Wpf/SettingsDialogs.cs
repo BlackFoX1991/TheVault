@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using System.Windows.Data;
 using System.Windows.Media.Imaging;
 
@@ -97,11 +96,15 @@ internal static partial class VaultDialogs
 
         dialog.Action(integrity, T("VerifyIntegrityAction"), async () =>
         {
-            IReadOnlyList<string> report = [];
+            VaultVerificationReport? report = null;
             try
             {
                 await dialog.RunAsync(T("CheckingVaultIntegrity"), async token =>
-                    report = await Task.Run(() => toolkit.CreateClient(connection).VerifyAsync(token, store.FileWorkerCount), token));
+                    report = await Task.Run(async () =>
+                    {
+                        using IVaultClient client = toolkit.CreateClient(connection);
+                        return await client.VerifyReportAsync(token, store.FileWorkerCount);
+                    }, token));
             }
             catch (Exception ex) when (IsManifestError(ex))
             {
@@ -113,6 +116,8 @@ internal static partial class VaultDialogs
                 ShowDamage(dialog, ex.Message);
                 return;
             }
+            if (report is null) return;
+            AcknowledgeWarnings(owner, report);
             ExplorerDialog.Message(dialog, T("IntegrityCheck"), FormatReport(report));
         });
         dialog.Action(integrity, T("RepairManifestAction"), async () =>
@@ -122,18 +127,19 @@ internal static partial class VaultDialogs
         dialog.Action(integrity, T("ResetRollbackAction"), async () =>
         {
             if (!ConfirmReset(dialog)) return;
-            IReadOnlyList<string> report = [];
-            await dialog.RunAsync(T("SavingRollbackAnchor"), async token =>
-                report = await Task.Run(() => toolkit.ResetRollbackAnchorAsync(connection, token), token), canCancel: false);
+            await dialog.RunAsync(T("SavingRollbackAnchor"), token =>
+                Task.Run(() => toolkit.ResetRollbackAnchorAsync(connection, token), token), canCancel: false);
             needsReload = true;
-            ExplorerDialog.Message(dialog, T("RollbackAnchorSaved"), FormatReport(report));
+            ExplorerDialog.Message(dialog, T("RollbackAnchorSaved"), T("ReportReset"));
         });
         async Task RepairAsync()
         {
-            IReadOnlyList<string> report = [];
+            VaultVerificationReport? report = null;
             await dialog.RunAsync(T("RebuildingManifest"), async token =>
-                report = await Task.Run(() => toolkit.RepairVaultAsync(connection, token), token), canCancel: false);
+                report = await Task.Run(() => toolkit.RepairVaultReportAsync(connection, token), token), canCancel: false);
             needsReload = true;
+            if (report is null) return;
+            AcknowledgeWarnings(owner, report);
             ExplorerDialog.Message(dialog, T("ManifestRepaired"), FormatReport(report));
         }
 
@@ -385,34 +391,37 @@ internal static partial class VaultDialogs
         _ => value
     };
 
-    private static readonly (Regex Pattern, string Resource)[] ReportPatterns =
-    [
-        (new(@"^State integrity OK: index \+ (\d+) node\(s\) match the freshness manifest \(generation (\d+)\)\.$"), "ReportState"),
-        (new(@"^Journal integrity OK: (\d+) entr(?:y|ies) verified\.$"), "ReportJournal"),
-        (new(@"^Content check: (\d+) file\(s\) authenticated\. All referenced objects are present\.$"), "ReportContent"),
-        (new(@"^Content check partial: (\d+) file\(s\) checked for presence only \(no read permission\)\.$"), "ReportPartial"),
-        (new(@"^Repaired freshness manifest: index \+ (\d+) segment\(s\), generation (\d+)\.$"), "ReportRepaired")
-    ];
-
-    internal static string FormatReport(IEnumerable<string> report) => string.Join(Environment.NewLine, report.Select(FormatReportLine));
-
-    private static string FormatReportLine(string line)
+    internal static string FormatReport(VaultVerificationReport report)
     {
-        switch (line)
+        List<string> lines = new();
+        switch (report.Outcome)
         {
-            case "Checking referenced file objects...":
-                return T("ReadingFiles");
-            case "Anti-rollback anchor reset to the current vault state.":
-                return T("ReportReset");
+            case VaultVerificationOutcome.Verified:
+                if (report.StateManifestChecked)
+                    lines.Add(T("ReportState", report.NodeCount, report.Generation));
+                lines.Add(T("ReportJournal", report.JournalEntries));
+                lines.Add(T("ReportContent", report.FilesAuthenticated));
+                if (report.FilesPresenceOnly > 0)
+                    lines.Add(T("ReportPartial", report.FilesPresenceOnly));
+                break;
+            case VaultVerificationOutcome.ManifestRebuilt:
+                lines.Add(T("ReportRepairWarning"));
+                lines.Add(T("ReportRepaired", report.SegmentCount, report.Generation));
+                break;
+            case VaultVerificationOutcome.Cleaned:
+                lines.Add(T("ReportCleaned", report.Generation));
+                lines.Add(T("ReportRemoved", report.RemovedStateFiles, report.RemovedObjects));
+                break;
         }
-        if (line.StartsWith("WARNING: --repair ", StringComparison.Ordinal))
-            return T("ReportRepairWarning");
-        foreach (var (pattern, resource) in ReportPatterns)
-        {
-            Match match = pattern.Match(line);
-            if (match.Success)
-                return T(resource, match.Groups.Values.Skip(1).Select(group => group.Value).ToArray<object>());
-        }
-        return line;
+        foreach (string warning in report.Warnings)
+            lines.Add(T("ReportWarningLine", warning));
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>The report already shows its warnings; keep the main window from showing them again.</summary>
+    internal static void AcknowledgeWarnings(Window owner, VaultVerificationReport report)
+    {
+        if (owner is MainWindow main)
+            main.AcknowledgeWarnings(report.Warnings);
     }
 }

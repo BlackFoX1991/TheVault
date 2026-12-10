@@ -1617,4 +1617,28 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
   <data name="VaultDamagedText" xml:space="preserve">
     <value>Die Dateien des Tresors passen nicht zu seinem Integritätsmanifest. Ein abgebrochener Vorgang kann das nicht verursachen: Der Tresorordner wurde außerhalb von TheVault verändert oder der Datenträger ist beschädigt. Stelle den Tresorordner aus einer Sicherung wieder her.</value>
   </data>
+  <data name="SecurityWarning" xml:space="preserve">
+    <value>Sicherheitswarnung</value>
+  </data>
+  <data name="LeftoverCopies" xml:space="preserve">
+    <value>Ungeschützte Arbeitskopien gefunden</value>
+  </data>
+  <data name="LeftoverCopiesText" xml:space="preserve">
+    <value>Eine frühere Sitzung hat entschlüsselte Arbeitskopien im temporären Ordner hinterlassen. Sie sind nicht verschlüsselt; jeder mit Zugriff auf dieses Windows-Konto kann sie lesen.{0}{0}{1}</value>
+  </data>
+  <data name="WipeLeftoverCopies" xml:space="preserve">
+    <value>Sicher löschen</value>
+  </data>
+  <data name="Later" xml:space="preserve">
+    <value>Später</value>
+  </data>
+  <data name="ReportCleaned" xml:space="preserve">
+    <value>Tresorzustand gegen das Integritätsmanifest geprüft (Generation {0}). Es musste nichts als gültig übernommen werden.</value>
+  </data>
+  <data name="ReportRemoved" xml:space="preserve">
+    <value>Reste unterbrochener Vorgänge entfernt: {0} Zustandsdatei(en), {1} nicht referenzierte Dateiobjekt(e).</value>
+  </data>
+  <data name="ReportWarningLine" xml:space="preserve">
+    <value>Warnung: {0}</value>
+  </data>
 </root>

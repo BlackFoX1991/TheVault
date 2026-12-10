@@ -37,8 +37,9 @@ a bare `--flag` enables.
 ## Commands
 
 ### `init` - create a vault and owner key
-Creates `vault.json`, `index.enc`, and (if missing) an encrypted owner key. A `/` root and `/root`
-directory are created.
+Creates `vault.json`, the encrypted index, the journal and (if missing) an encrypted owner key. A
+`/` root and `/root` directory are created. New vaults use storage layout 2 (see
+[Architecture](ARCHITECTURE.md#crash-safety)); TheVault versions before 0.9 cannot open them.
 New vaults use AES-256-GCM-SIV for both key profiles. Older AES-256-GCM vaults open in the
 current app. Writing updates their format, so use the current app for subsequent access.
 
@@ -71,7 +72,16 @@ Verifies the journal chain, signatures, and freshness manifest (index and all se
 It checks that all referenced file objects are present and authenticates files readable by
 the current key. The summary reports how many files received a presence check only.
 Verification reads readable file contents and can take time on large vaults.
-Use `--repair` to rebuild the freshness manifest after a crash when the on-disk state is trusted.
+
+`--repair` behaves differently by storage layout:
+
+- **Layout 2 (vaults created or written by v0.9+):** a crash cannot leave the vault inconsistent,
+  so nothing is re-blessed. The repair checks the committed state against the manifest (a mismatch
+  stays an error, because it means tampering or a storage fault) and deletes leftovers of interrupted
+  operations: unreferenced state files, temp files, and file objects that no entry refers to.
+- **Layout 1 (vaults last written by v0.8 or earlier):** the repair rebuilds the freshness manifest
+  from the files on disk. Use it only after a crash, never when tampering is suspected. The first
+  write with v0.9 moves the vault to layout 2.
 
 ```
 TheVault -p verify --path C:\Vault --pass "secret"
@@ -105,6 +115,12 @@ TheVault -p write --path C:\Vault --pass "secret" --vpath /root/note.txt --text 
 ### `copy` / `move` - copy or move/rename
 `--path --pass --from <vpath> --to <vpath>`. Works on files and directories (recursively).
 
+Access follows the location. After a move, rights inherited from the old parent folders are dropped
+and the rights of the new parent folders apply; grants made directly on a file stay. When a user
+gains access through the new location, their key slot is created with the file key, so the move is
+refused (and nothing changes) if you cannot read every affected file. A copy is a new file: it gets
+a fresh file key and only the rights of its new location (plus you and the owner).
+
 ### `delete` - delete a file or directory
 `--path --pass --vpath`
 
@@ -130,6 +146,25 @@ Generate the recipient's key with the same profile as the vault.
 TheVault -p grant --path C:\Vault --pass "secret" --vpath /root/docs --user-public C:\Keys\bob.pub.pem --rights read,write --name Bob
 ```
 
+### `revoke` - take back a grant
+Removes a user's grant on a path. On a directory the user's ACL entry is removed and the key slots
+they inherited from it are deleted from every file below (if another parent folder still grants
+them rights, those rights apply instead). On a file the direct grant is removed; access the user
+inherits from a parent folder remains and must be revoked on that folder.
+Requires `admin` on the path; the vault owner cannot be revoked.
+
+| Option | |
+|---|---|
+| `--path`, `--pass`, `--vpath` | required |
+| `--user <value>` | the user's key id, a unique user name, or the path of their public key file |
+
+Revoking cannot take back what the user already read or copied. Every later write of a file uses a
+fresh file key, so new versions are unreadable for revoked users.
+
+```
+TheVault -p revoke --path C:\Vault --pass "secret" --vpath /root/docs --user Bob
+```
+
 ### `users` - list known users
 `--path --pass`
 
@@ -152,8 +187,9 @@ TheVault keygen --key C:\Keys\member.key.json --profile post-quantum
 `--path --pass [--name <text>]` (omit/empty `--name` to clear).
 
 ### `change-password` - rotate the vault password
-`--path --pass --new-pass`. Re-encrypts the index, node segments, and journal under the new key, and
-re-stamps the metadata. The private key and its password are unaffected.
+`--path --pass --new-pass`. Writes the index, node segments, and journal under the new key as new
+files and then commits the new metadata in one step, so an interruption leaves either the old or the
+new password working, never neither. The private key and its password are unaffected.
 
 ### `change-key-password` - re-wrap the owner key
 `--key --pass --new-pass [--allow-unencrypted-key]`. Independent of any vault.
@@ -171,7 +207,7 @@ TheVault -p repl --path C:\Vault --pass "secret" --script commands.txt
 ```
 
 REPL commands: `pwd`, `cd`, `ls`/`dir`, `tree`, `mkdir`/`md`, `cat`/`type`, `write`, `import`/`put`,
-`export`/`get`, `grant`, `users`, `info`, `public-key`, `keygen`, `protect-key`, `whoami`/`status`,
+`export`/`get`, `grant`, `revoke`, `users`, `info`, `public-key`, `keygen`, `protect-key`, `whoami`/`status`,
 `clear`/`cls`, `help`, `exit`. Relative paths resolve from the current directory; `~` jumps to
 `/root`.
 
@@ -194,6 +230,7 @@ TheVault -p move    --path C:\Vault --pass "secret" --from /root/docs/a-copy.txt
 TheVault -p delete  --path C:\Vault --pass "secret" --vpath /root/archive/a.txt
 TheVault -p keygen  --key C:\Keys\bob.key.json --pass "bob-key-pass"
 TheVault -p grant   --path C:\Vault --pass "secret" --vpath /root/docs/a.txt --user-public C:\Keys\bob.key.pub.pem --rights read,write
+TheVault -p revoke  --path C:\Vault --pass "secret" --vpath /root/docs/a.txt --user C:\Keys\bob.key.pub.pem
 TheVault -p verify  --path C:\Vault --pass "secret"
 ```
 

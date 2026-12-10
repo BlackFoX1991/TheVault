@@ -1,6 +1,11 @@
 namespace TheVault.Api;
 
-public interface IVaultClient
+/// <summary>
+/// A session on one vault. The client derives the vault key and decrypts the private key once and reuses
+/// them for its later calls; <see cref="IDisposable.Dispose"/> zeroes and releases them, so dispose the
+/// client when the session ends.
+/// </summary>
+public interface IVaultClient : IDisposable
 {
     VaultConnectionOptions Connection { get; }
 
@@ -70,4 +75,9 @@ public interface IVaultClient
     Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
         VerifyAsync(cancellationToken);
+
+    /// <summary>Like <see cref="VerifyAsync(CancellationToken)"/>, but returns the result as a structured
+    /// report (counts, generation, warnings; the status lines are in <see cref="VaultVerificationReport.Messages"/>).
+    /// Throws when an integrity check fails.</summary>
+    Task<VaultVerificationReport> VerifyReportAsync(CancellationToken cancellationToken = default, int? maxDegreeOfParallelism = null);
 }

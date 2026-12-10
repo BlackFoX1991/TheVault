@@ -50,6 +50,11 @@ The defaults are five minutes idle and fifteen minutes total. The vault owner ca
 limits for a vault with a chained journal by authenticating again. Applying the change locks the
 current session. Windows session lock and suspend also lock the vault. When the built-in editor
 closes on a lock, unsaved edits are discarded and TheVault clears the plaintext buffers it owns.
+Locking also discards the cached vault key and releases the private key, so unlocking asks for the
+password again. Within a session TheVault derives the key only once, which keeps browsing fast.
+
+Security warnings from the vault engine, such as an anti-rollback anchor that could not be verified,
+appear as a message once per session after the current operation finishes.
 
 ---
 
@@ -63,9 +68,12 @@ When external-key lookup is enabled, TheVault first searches under `VAULT_KEYS\<
 Without a name match, it selects an external key only if the search finds a single key container.
 If there are several, TheVault uses the configured or default key path.
 
-When opening a vault, TheVault can offer to rebuild a freshness manifest after an interrupted
-write or reset the rollback anchor after an intentional restore. Read the prompt and proceed with
-an anchor reset only when you trust the restored copy.
+When opening a vault that was last written by TheVault 0.8 or earlier, TheVault can offer to rebuild
+a freshness manifest after an interrupted write. Vaults written by 0.9 cannot be left inconsistent by a
+crash: if their state does not match the manifest, TheVault reports tampering or a storage fault and
+does not offer a repair; restore the vault folder from a backup. TheVault can also reset the rollback
+anchor after an intentional restore or owner change. Read the prompt and proceed with an anchor reset
+only when you trust the vault as it is now.
 
 ## Editing text and opening files externally
 
@@ -82,10 +90,19 @@ it, or go to a line. Binary files are read-only in the editor.
 import changes while the originating vault session is active. Use **Export** when you need an
 exact copy of a file.
 
+When the session locks, TheVault overwrites and deletes temporary copies that were not changed.
+Changed copies stay, and after unlocking the same vault with the same key TheVault offers to import
+them. Copies that an application still holds open are checked again on the next lock; on exit they
+stay in place. When
+TheVault starts and finds decrypted copies left by an earlier run (for example after a crash), it
+lists them and offers to open their folder, delete them securely, or decide later.
+
 ## Sharing, keys, and application information
 
 - **Properties → Permissions** lets you grant path access to another public key. Folder grants
-  inherit to their contents. **Vault → Users** lists the vault’s users.
+  inherit to their contents. Select a direct grant and choose **Revoke access** to take it back;
+  inherited access is revoked on the folder it comes from. Moving an item applies the permissions of
+  its new folder. **Vault → Users** lists the vault’s users.
 - The **Vault** tab offers key generation, key protection, and public-key export. Generate a key
   with the same crypto profile as the vault you want to share.
 - **Verify integrity** on the **Vault** tab checks journal and freshness records and referenced

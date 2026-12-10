@@ -159,10 +159,19 @@ public sealed partial class VaultService
         VaultOutput.Write("Created directory: " + path);
     }
 
-    public Task ImportFileAsync(CommandLine cli, VaultExecutionOptions? options = null) =>
-        ImportManyAsync(cli, [cli.Need("src")], options);
+    /// <summary>Imports 'src' into 'vpath'; returns the vault path it was imported to.</summary>
+    public async Task<string> ImportFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
+    {
+        IReadOnlyList<string> resolved = await ImportManyAsync(cli, [cli.Need("src")], options);
+        return resolved.Count > 0 ? resolved[0] : VfsPath.Normalize(cli.Need("vpath"));
+    }
 
-    public async Task ImportManyAsync(CommandLine cli, IReadOnlyList<string> sourcePaths, VaultExecutionOptions? options = null)
+    /// <summary>
+    /// Imports files and directories into the folder 'vpath' (or as 'vpath' when it does not exist yet).
+    /// Returns, in source order, the vault path each source was imported to (names are de-duplicated,
+    /// so it can differ from the requested one).
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ImportManyAsync(CommandLine cli, IReadOnlyList<string> sourcePaths, VaultExecutionOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(sourcePaths);
 
@@ -178,9 +187,10 @@ public sealed partial class VaultService
 
         if (normalizedSourcePaths.Count == 0)
         {
-            return;
+            return [];
         }
 
+        List<string> resolvedPaths = new(normalizedSourcePaths.Count);
         HashSet<string> reservedPaths = new(StringComparer.Ordinal);
         List<PreparedBatchFileImport> fileImports = new();
         List<BatchDirectoryImportJournal> directoryJournals = new();
@@ -194,6 +204,7 @@ public sealed partial class VaultService
                 reservedPaths.Add(destinationPath);
                 VfsPath.ValidateNewName(destinationPath);
                 fileImports.Add(new PreparedBatchFileImport(sourcePath, destinationPath, new FileInfo(sourcePath).Length, JournalType: "import"));
+                resolvedPaths.Add(destinationPath);
                 continue;
             }
 
@@ -205,6 +216,7 @@ public sealed partial class VaultService
             string directoryDestinationPath = ResolveBatchImportDestination(ctx, reservedPaths, requestedVpath, sourcePath);
             (int directoryCount, int fileCount) = PlanDirectoryImport(ctx, sourcePath, directoryDestinationPath, reservedPaths, fileImports, cancellationToken);
             directoryJournals.Add(new BatchDirectoryImportJournal(sourcePath, directoryDestinationPath, directoryCount, fileCount));
+            resolvedPaths.Add(directoryDestinationPath);
         }
 
         VaultBatchProgressReporter progress = new(options, fileImports.Sum(item => item.ProgressUnits), "bytes");
@@ -297,6 +309,7 @@ public sealed partial class VaultService
             VaultOutput.Write("Imported file: " + item.SourcePath + " -> " + item.DestinationPath);
         foreach (BatchDirectoryImportJournal journal in directoryJournals)
             VaultOutput.Write("Imported directory: " + journal.SourcePath + " -> " + journal.DestinationPath + " (directories: " + journal.DirectoryCount + ", files: " + journal.FileCount + ")");
+        return resolvedPaths;
     }
 
     public async Task WriteFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
@@ -1047,14 +1060,24 @@ public sealed partial class VaultService
     public Task VerifyAsync(CommandLine cli, CancellationToken cancellationToken = default) =>
         VerifyAsync(cli, cancellationToken, maxWorkers: null);
 
-    public async Task VerifyAsync(CommandLine cli, CancellationToken cancellationToken, int? maxWorkers)
-    {
-        if (cli.Flag("repair"))
-        {
-            await RepairStateManifestAsync(cli, cancellationToken);
-            return;
-        }
+    public async Task VerifyAsync(CommandLine cli, CancellationToken cancellationToken, int? maxWorkers) =>
+        await VerifyReportAsync(cli, cancellationToken, maxWorkers);
 
+    /// <summary>
+    /// 'verify' (or 'verify --repair'): prints the usual status lines and returns them as a structured
+    /// report. Throws when an integrity check fails.
+    /// </summary>
+    public async Task<VaultVerificationReport> VerifyReportAsync(CommandLine cli, CancellationToken cancellationToken = default, int? maxWorkers = null)
+    {
+        using VaultOutput.WarningCollector warnings = VaultOutput.CollectWarnings();
+        VaultVerificationReport report = cli.Flag("repair")
+            ? await RepairStateManifestAsync(cli, cancellationToken)
+            : await VerifyStateAsync(cli, cancellationToken, maxWorkers);
+        return report with { Warnings = warnings.ToList() };
+    }
+
+    private async Task<VaultVerificationReport> VerifyStateAsync(CommandLine cli, CancellationToken cancellationToken, int? maxWorkers)
+    {
         await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
 
@@ -1104,7 +1127,8 @@ public sealed partial class VaultService
             }
         }
 
-        if (IsStateManifestEnabled(ctx.Metadata))
+        bool manifestChecked = IsStateManifestEnabled(ctx.Metadata);
+        if (manifestChecked)
         {
             VaultOutput.Write($"State integrity OK: index + {nodeCount} node(s) match the freshness manifest (generation {ctx.Metadata.Generation}).");
         }
@@ -1115,6 +1139,17 @@ public sealed partial class VaultService
         {
             VaultOutput.Write($"Content check partial: {skipped} file(s) checked for presence only (no read permission).");
         }
+
+        return new VaultVerificationReport
+        {
+            Outcome = VaultVerificationOutcome.Verified,
+            Generation = ctx.Metadata.Generation,
+            StateManifestChecked = manifestChecked,
+            NodeCount = nodeCount,
+            JournalEntries = verified,
+            FilesAuthenticated = authenticated,
+            FilesPresenceOnly = skipped
+        };
     }
 
     private static async Task<bool> VerifyReferencedFileAsync(VaultContext ctx, VfsNode node, CancellationToken cancellationToken, int? maxWorkers)
@@ -1175,7 +1210,7 @@ public sealed partial class VaultService
     /// (the metadata MAC is verified first). It re-blesses whatever is currently on disk, so it must
     /// not be used when tampering is suspected.
     /// </summary>
-    private async Task RepairStateManifestAsync(CommandLine cli, CancellationToken cancellationToken)
+    private async Task<VaultVerificationReport> RepairStateManifestAsync(CommandLine cli, CancellationToken cancellationToken)
     {
         string vaultPath = FullPath(cli.Need("path"));
         string vaultPassword = cli.Need("pass");
@@ -1188,8 +1223,7 @@ public sealed partial class VaultService
             VerifyMetadataMac(metadata, vaultKey);
             if (metadata.IsShadowLayout)
             {
-                await RepairShadowLayoutAsync(vaultPath, metadata, vaultKey, cancellationToken);
-                return;
+                return await RepairShadowLayoutAsync(vaultPath, metadata, vaultKey, cancellationToken);
             }
 
             string indexPath = Path.Combine(vaultPath, metadata.IndexFile);
@@ -1226,6 +1260,12 @@ public sealed partial class VaultService
             await SaveMetadataAsync(vaultPath, metadata, vaultKey, cancellationToken);
             VaultOutput.Write("WARNING: --repair re-blesses the current on-disk state; only use it after a crash, not when tampering is suspected.");
             VaultOutput.Write($"Repaired freshness manifest: index + {segmentCount} segment(s), generation {metadata.Generation}.");
+            return new VaultVerificationReport
+            {
+                Outcome = VaultVerificationOutcome.ManifestRebuilt,
+                Generation = metadata.Generation,
+                SegmentCount = segmentCount
+            };
         }
         finally
         {
@@ -1239,7 +1279,7 @@ public sealed partial class VaultService
     /// mismatch stays an error). Then files nothing refers to are deleted: superseded or never-committed
     /// state files, temp files and file objects that no node references.
     /// </summary>
-    private static async Task RepairShadowLayoutAsync(string vaultPath, VaultMetadata metadata, byte[] vaultKey, CancellationToken cancellationToken)
+    private static async Task<VaultVerificationReport> RepairShadowLayoutAsync(string vaultPath, VaultMetadata metadata, byte[] vaultKey, CancellationToken cancellationToken)
     {
         VaultIndex index = await LoadIndexAsync(vaultPath, metadata, vaultKey, cancellationToken);
         List<VfsNode> nodes = index.Nodes.All().ToList();
@@ -1247,7 +1287,7 @@ public sealed partial class VaultService
         int objects = 0;
         if (metadata.NodeCount is long recorded && recorded != nodes.Count)
         {
-            VaultOutput.Write($"WARNING: {nodes.Count} node(s) loaded but the metadata records {recorded}; orphaned file objects were left in place.");
+            VaultOutput.Warn($"{nodes.Count} node(s) loaded but the metadata records {recorded}; orphaned file objects were left in place.");
         }
         else
         {
@@ -1271,6 +1311,15 @@ public sealed partial class VaultService
 
         VaultOutput.Write($"State verified against the manifest (generation {metadata.Generation}); nothing had to be re-blessed.");
         VaultOutput.Write($"Removed {stateFiles} unreferenced state file(s) and {objects} orphaned file object(s).");
+        return new VaultVerificationReport
+        {
+            Outcome = VaultVerificationOutcome.Cleaned,
+            Generation = metadata.Generation,
+            StateManifestChecked = true,
+            NodeCount = nodes.Count,
+            RemovedStateFiles = stateFiles,
+            RemovedObjects = objects
+        };
     }
 
     private async Task<int> CountJournalEntriesAsync(VaultContext ctx, CancellationToken cancellationToken)
@@ -1285,19 +1334,47 @@ public sealed partial class VaultService
         string keyPath = FullPath(GetKeyPath(cli, vaultPath));
         string password = cli.Get("key-pass", vaultPassword) ?? vaultPassword;
         VaultMetadata metadata = await LoadMetadataAsync(vaultPath, cancellationToken);
-        byte[] vaultKey = CryptoService.DeriveKey(vaultPassword, metadata.Kdf);
+        byte[] vaultKey = _credentials?.TryGetVaultKey(vaultPath, vaultPassword, metadata.Kdf) ?? CryptoService.DeriveKey(vaultPassword, metadata.Kdf);
         VaultIdentity? identity = null;
+        Action? releaseIdentity = null;
         try
         {
-            VerifyMetadataMac(metadata, vaultKey);
+            try
+            {
+                VerifyMetadataMac(metadata, vaultKey);
+            }
+            catch
+            {
+                _credentials?.EvictVaultKey();
+                throw;
+            }
+
+            _credentials?.StoreVaultKey(vaultPath, vaultPassword, metadata.Kdf, vaultKey);
             VaultAnchorStore.VerifyNoRollback(keyPath, vaultKey, metadata);
             VaultIndex index = await LoadIndexAsync(vaultPath, metadata, vaultKey, cancellationToken);
-            identity = await VaultIdentity.LoadAsync(keyPath, password, cli.Flag("allow-unencrypted-key"), cancellationToken);
-            return OpenContext(vaultPath, keyPath, metadata, index, identity, vaultKey);
+            bool allowRawPem = cli.Flag("allow-unencrypted-key");
+            if (_credentials is not null)
+            {
+                (identity, releaseIdentity) = await _credentials.GetIdentityAsync(keyPath, password, allowRawPem, cancellationToken);
+            }
+            else
+            {
+                identity = await VaultIdentity.LoadAsync(keyPath, password, allowRawPem, cancellationToken);
+            }
+
+            return OpenContext(vaultPath, keyPath, metadata, index, identity, vaultKey, releaseIdentity);
         }
         catch
         {
-            identity?.Dispose();
+            if (releaseIdentity is not null)
+            {
+                releaseIdentity();
+            }
+            else
+            {
+                identity?.Dispose();
+            }
+
             CryptographicOperations.ZeroMemory(vaultKey);
             throw;
         }

@@ -84,7 +84,7 @@ internal static class VaultJournalStore
 
             if (stream.Length > committed)
             {
-                VaultOutput.Write("Note: discarded the journal records of an operation that never committed (interrupted write).");
+                VaultOutput.Warn("Discarded the journal records of an operation that never committed (an earlier write was interrupted).");
             }
 
             validLength = committed;

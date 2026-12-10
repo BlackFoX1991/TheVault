@@ -31,7 +31,11 @@ public sealed class VaultContext : IDisposable
     {
     }
 
-    internal VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, string actorId, byte[] vaultKey)
+    // Set when the identity is shared (credential cache): releases this context's lease instead of
+    // disposing the identity.
+    private readonly Action? _releaseIdentity;
+
+    internal VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, string actorId, byte[] vaultKey, Action? releaseIdentity = null)
     {
         VaultPath = vaultPath;
         Metadata = metadata;
@@ -39,11 +43,20 @@ public sealed class VaultContext : IDisposable
         Identity = identity;
         ActorId = actorId;
         VaultKey = vaultKey;
+        _releaseIdentity = releaseIdentity;
     }
 
     public void Dispose()
     {
-        Identity.Dispose();
+        if (_releaseIdentity is not null)
+        {
+            _releaseIdentity();
+        }
+        else
+        {
+            Identity.Dispose();
+        }
+
         CryptographicOperations.ZeroMemory(VaultKey);
     }
 }

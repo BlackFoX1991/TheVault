@@ -15,6 +15,10 @@ internal sealed class VaultIdentity : IDisposable
 
     private readonly PostQuantumKey? _postQuantumKey;
 
+    // A cached identity is shared by concurrent operations of one session; the key objects are not
+    // documented as thread-safe, so every use of them is serialized.
+    private readonly object _gate = new();
+
     internal VaultIdentity(RSA rsa)
     {
         Rsa = rsa;
@@ -57,6 +61,14 @@ internal sealed class VaultIdentity : IDisposable
 
     internal string ExportPublicKey()
     {
+        lock (_gate)
+        {
+            return ExportPublicKeyCore();
+        }
+    }
+
+    private string ExportPublicKeyCore()
+    {
         if (Rsa is not null)
         {
             return CryptoService.ExportPublicPem(Rsa);
@@ -89,6 +101,8 @@ internal sealed class VaultIdentity : IDisposable
 
     internal static async Task<VaultIdentity> LoadAsync(string path, string password, bool allowRawPem, CancellationToken cancellationToken) =>
         LoadKey(await File.ReadAllTextAsync(path, Encoding.UTF8, cancellationToken), password, allowRawPem);
+
+    internal static VaultIdentity LoadFromText(string text, string password, bool allowRawPem) => LoadKey(text, password, allowRawPem);
 
     private static VaultIdentity LoadKey(string text, string password, bool allowRawPem)
     {
@@ -179,6 +193,14 @@ internal sealed class VaultIdentity : IDisposable
 
     internal KeySlot WrapFileKey(byte[] key, List<string> rights)
     {
+        lock (_gate)
+        {
+            return WrapFileKeyCore(key, rights);
+        }
+    }
+
+    private KeySlot WrapFileKeyCore(byte[] key, List<string> rights)
+    {
         if (Rsa is not null)
         {
             byte[] wrappedKey = Rsa.Encrypt(key, RSAEncryptionPadding.OaepSHA256);
@@ -200,6 +222,14 @@ internal sealed class VaultIdentity : IDisposable
     }
 
     internal byte[] UnwrapFileKey(KeySlot slot)
+    {
+        lock (_gate)
+        {
+            return UnwrapFileKeyCore(slot);
+        }
+    }
+
+    private byte[] UnwrapFileKeyCore(KeySlot slot)
     {
         if (Rsa is not null && slot.Algorithm == RsaWrapAlgorithm)
         {
@@ -248,11 +278,25 @@ internal sealed class VaultIdentity : IDisposable
         }
     }
 
-    internal string Sign(string message) => Rsa is not null
-        ? CryptoService.SignOperation(Rsa, message)
-        : Convert.ToBase64String(_postQuantumKey!.Sign(Encoding.UTF8.GetBytes(message)));
+    internal string Sign(string message)
+    {
+        lock (_gate)
+        {
+            return Rsa is not null
+                ? CryptoService.SignOperation(Rsa, message)
+                : Convert.ToBase64String(_postQuantumKey!.Sign(Encoding.UTF8.GetBytes(message)));
+        }
+    }
 
     internal bool Verify(string message, string signatureBase64)
+    {
+        lock (_gate)
+        {
+            return VerifyCore(message, signatureBase64);
+        }
+    }
+
+    private bool VerifyCore(string message, string signatureBase64)
     {
         if (Rsa is not null)
         {
@@ -267,7 +311,10 @@ internal sealed class VaultIdentity : IDisposable
 
     public void Dispose()
     {
-        Rsa?.Dispose();
-        _postQuantumKey?.Dispose();
+        lock (_gate)
+        {
+            Rsa?.Dispose();
+            _postQuantumKey?.Dispose();
+        }
     }
 }

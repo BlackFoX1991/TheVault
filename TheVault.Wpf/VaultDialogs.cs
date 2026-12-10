@@ -161,9 +161,17 @@ internal static partial class VaultDialogs
         Task.Run(async () =>
         {
             IVaultClient client = toolkit.CreateClient(connection);
-            VaultOverview overview = await client.GetOverviewAsync(token);
-            VaultSessionInfo sessionInfo = await client.GetSessionInfoAsync(token);
-            return new VaultSessionContext(toolkit, client, connection, overview, sessionInfo);
+            try
+            {
+                VaultOverview overview = await client.GetOverviewAsync(token);
+                VaultSessionInfo sessionInfo = await client.GetSessionInfoAsync(token);
+                return new VaultSessionContext(toolkit, client, connection, overview, sessionInfo);
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
         }, token);
 
     private static async Task<VaultSessionContext?> OpenWithRecoveryAsync(ExplorerDialog dialog, IVaultToolkit toolkit, VaultConnectionOptions connection, CancellationToken token)

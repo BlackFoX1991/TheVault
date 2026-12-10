@@ -77,6 +77,8 @@ public partial class MainWindow
         if (_allowCancel)
             _running?.Cancel();
 
+        // Plaintext working copies must not outlive the session unless they hold unsaved edits.
+        _externalDocuments.OnLocked();
         CloseSession();
         ExpireDialogs();
     }

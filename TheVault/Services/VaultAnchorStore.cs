@@ -106,7 +106,7 @@ internal static class VaultAnchorStore
         if (!CryptoService.FixedTimeEqualsBase64(expectedMac, entry.MacBase64))
         {
             // Tampered or stale anchor; do not block (TOFU), but make it visible.
-            VaultOutput.Write($"WARNING: anti-rollback anchor for this vault is unverifiable and was ignored ({anchorPath}).");
+            VaultOutput.Warn($"The anti-rollback anchor for this vault is unverifiable and was ignored ({anchorPath}). Rolling the vault back to an older copy is not detected until the anchor is re-established.");
             return;
         }
 

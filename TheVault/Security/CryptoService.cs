@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Konscious.Security.Cryptography;
 
 namespace TheVault.Security;
@@ -73,11 +74,19 @@ public static partial class CryptoService
         }
     }
 
+    /// <summary>Test seam: when set, counts the password derivations of the current async flow.</summary>
+    internal static readonly AsyncLocal<StrongBox<int>?> DeriveKeyCounter = new();
+
     public static byte[] DeriveKey(string password, KdfInfo kdf)
     {
         if (string.IsNullOrEmpty(password))
         {
             throw new ArgumentException("Password must not be empty.");
+        }
+
+        if (DeriveKeyCounter.Value is { } counter)
+        {
+            Interlocked.Increment(ref counter.Value);
         }
 
         ValidateKdfParameters(kdf);

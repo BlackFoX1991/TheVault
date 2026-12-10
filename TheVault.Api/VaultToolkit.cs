@@ -18,7 +18,8 @@ public sealed class VaultToolkit : IVaultToolkit
         string keyPath = ResolveKeyPath(request.VaultPath, request.KeyPath);
         IReadOnlyList<string> messages = ConsoleCapture.Capture(() => _service.Init(BuildCliForInit(request)));
         VaultConnectionOptions connection = new VaultConnectionOptions(request.VaultPath, request.VaultPassword, request.KeyPath, request.KeyPassword);
-        VaultOverview overview = new VaultClient(connection).GetOverview();
+        using VaultClient client = new VaultClient(connection);
+        VaultOverview overview = client.GetOverview();
         return new VaultInitializationResult(overview, keyPath, CryptoService.GetPublicKeySidecarPath(keyPath), messages);
     }
 
@@ -31,7 +32,8 @@ public sealed class VaultToolkit : IVaultToolkit
         string keyPath = ResolveKeyPath(request.VaultPath, request.KeyPath);
         IReadOnlyList<string> messages = await ConsoleCapture.CaptureAsync(() => _service.InitAsync(BuildCliForInit(request), cancellationToken));
         VaultConnectionOptions connection = new VaultConnectionOptions(request.VaultPath, request.VaultPassword, request.KeyPath, request.KeyPassword);
-        VaultOverview overview = await new VaultClient(connection).GetOverviewAsync(cancellationToken);
+        using VaultClient client = new VaultClient(connection);
+        VaultOverview overview = await client.GetOverviewAsync(cancellationToken);
         return new VaultInitializationResult(overview, keyPath, CryptoService.GetPublicKeySidecarPath(keyPath), messages);
     }
 
@@ -123,6 +125,14 @@ public sealed class VaultToolkit : IVaultToolkit
     {
         ArgumentNullException.ThrowIfNull(connection);
         return await ConsoleCapture.CaptureAsync(() => _service.VerifyAsync(VaultCommandLineFactory.ForConnection(connection, "verify", ("repair", "true")), cancellationToken));
+    }
+
+    public async Task<VaultVerificationReport> RepairVaultReportAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        (VaultVerificationReport report, IReadOnlyList<string> messages) = await ConsoleCapture.CaptureAsync(
+            () => _service.VerifyReportAsync(VaultCommandLineFactory.ForConnection(connection, "verify", ("repair", "true")), cancellationToken));
+        return report with { Messages = messages };
     }
 
     public Task<VaultSessionPolicyStatus> GetSessionPolicyAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default) =>
