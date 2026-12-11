@@ -1641,4 +1641,8 @@ Anything {0} could read so far may already have been copied. Versions written fr
   <data name="ReportWarningLine" xml:space="preserve">
     <value>Warning: {0}</value>
   </data>
+  <data name="KeyPasswordMismatch" xml:space="preserve">
+    <value>The key password does not match the key file, or the file is damaged. Key file used:
+{0}</value>
+  </data>
 </root>

@@ -1641,4 +1641,8 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
   <data name="ReportWarningLine" xml:space="preserve">
     <value>Warnung: {0}</value>
   </data>
+  <data name="KeyPasswordMismatch" xml:space="preserve">
+    <value>Das Schlüsselpasswort passt nicht zur Schlüsseldatei, oder die Datei ist beschädigt. Verwendete Schlüsseldatei:
+{0}</value>
+  </data>
 </root>

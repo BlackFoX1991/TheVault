@@ -325,6 +325,9 @@ internal sealed class ExplorerDialog : Window
     internal static string DescribeError(Exception ex)
     {
         for (Exception? cause = ex; cause is not null; cause = cause.InnerException)
+            if (cause is KeyPasswordException keyError)
+                return keyError.KeyPath is null ? T("AuthenticationFailed") : T("KeyPasswordMismatch", keyError.KeyPath);
+        for (Exception? cause = ex; cause is not null; cause = cause.InnerException)
             if (cause is AuthenticationTagMismatchException ||
                 cause.Message.StartsWith("Vault metadata integrity check failed", StringComparison.Ordinal))
                 return T("AuthenticationFailed");
