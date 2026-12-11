@@ -1641,4 +1641,8 @@
   <data name="ReportWarningLine" xml:space="preserve">
     <value>Предупреждение: {0}</value>
   </data>
+  <data name="KeyPasswordMismatch" xml:space="preserve">
+    <value>Пароль ключа не подходит к файлу ключа, или файл повреждён. Использованный файл ключа:
+{0}</value>
+  </data>
 </root>

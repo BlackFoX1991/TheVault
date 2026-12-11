@@ -88,7 +88,7 @@ internal sealed class VaultCredentialCache : IDisposable
                 content = content[Encoding.UTF8.Preamble.Length..];
             }
 
-            VaultIdentity loaded = VaultIdentity.LoadFromText(Encoding.UTF8.GetString(content), password, allowRawPem);
+            VaultIdentity loaded = VaultIdentity.LoadFromText(Encoding.UTF8.GetString(content), password, allowRawPem, keyPath);
             lock (_gate)
             {
                 if (_disposed)

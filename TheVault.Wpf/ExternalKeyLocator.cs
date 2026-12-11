@@ -16,15 +16,38 @@ internal static class ExternalKeyLocator
     /// <summary>
     /// Returns the full path to the private key found on an external drive for the given vault name,
     /// or <c>null</c> if none is found (then the caller falls back to the configured/default key).
+    /// A <paramref name="preferredFileName"/> (e.g. the file name of a remembered key) is tried first.
     /// </summary>
-    public static string? Locate(string? vaultName)
+    public static string? Locate(string? vaultName, string? preferredFileName = null)
     {
-        return Locate(vaultName, EnumerateReadyDriveRoots(), TryGetSystemDriveRoot());
+        return Locate(vaultName, EnumerateReadyDriveRoots(), TryGetSystemDriveRoot(), preferredFileName);
+    }
+
+    /// <summary>True for a path of the form <c>&lt;root&gt;\VAULT_KEYS\…\&lt;file&gt;</c>, i.e. a key this
+    /// locator found (and that may move to another drive letter).</summary>
+    public static bool IsExternalKeyPath(string path)
+    {
+        try
+        {
+            DirectoryInfo? directory = new FileInfo(path).Directory;
+            for (int depth = 0; directory is not null && depth < 2; depth++, directory = directory.Parent)
+            {
+                if (string.Equals(directory.Name, RootFolderName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return directory.Parent is not null && directory.Parent.Parent is null;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+        }
+
+        return false;
     }
 
     /// <summary>Testable core: searches the given drive roots (skipping the system root) for a key
     /// under <c>&lt;root&gt;\VAULT_KEYS\&lt;vaultName&gt;</c>.</summary>
-    internal static string? Locate(string? vaultName, IEnumerable<string> driveRoots, string? systemRoot)
+    internal static string? Locate(string? vaultName, IEnumerable<string> driveRoots, string? systemRoot, string? preferredFileName = null)
     {
         if (string.IsNullOrWhiteSpace(vaultName))
         {
@@ -40,7 +63,7 @@ internal static class ExternalKeyLocator
             }
 
             string candidateDirectory = Path.Combine(driveRoot, RootFolderName, subfolder);
-            string? keyFile = TryFindKeyFile(candidateDirectory);
+            string? keyFile = TryFindKeyFile(candidateDirectory, preferredFileName);
             if (keyFile is not null)
             {
                 return keyFile;
@@ -206,13 +229,22 @@ internal static class ExternalKeyLocator
         }
     }
 
-    private static string? TryFindKeyFile(string directory)
+    private static string? TryFindKeyFile(string directory, string? preferredFileName = null)
     {
         try
         {
             if (!Directory.Exists(directory))
             {
                 return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(preferredFileName) && preferredFileName.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)
+            {
+                string remembered = Path.Combine(directory, preferredFileName);
+                if (File.Exists(remembered))
+                {
+                    return remembered;
+                }
             }
 
             string preferred = Path.Combine(directory, PreferredKeyFileName);

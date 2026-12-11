@@ -97,14 +97,29 @@ internal sealed class VaultIdentity : IDisposable
     }
 
     internal static VaultIdentity Load(string path, string password, bool allowRawPem) =>
-        LoadKey(File.ReadAllText(path, Encoding.UTF8), password, allowRawPem);
+        LoadKey(File.ReadAllText(path, Encoding.UTF8), password, allowRawPem, path);
 
     internal static async Task<VaultIdentity> LoadAsync(string path, string password, bool allowRawPem, CancellationToken cancellationToken) =>
-        LoadKey(await File.ReadAllTextAsync(path, Encoding.UTF8, cancellationToken), password, allowRawPem);
+        LoadKey(await File.ReadAllTextAsync(path, Encoding.UTF8, cancellationToken), password, allowRawPem, path);
 
-    internal static VaultIdentity LoadFromText(string text, string password, bool allowRawPem) => LoadKey(text, password, allowRawPem);
+    internal static VaultIdentity LoadFromText(string text, string password, bool allowRawPem, string? sourcePath = null) =>
+        LoadKey(text, password, allowRawPem, sourcePath);
 
-    private static VaultIdentity LoadKey(string text, string password, bool allowRawPem)
+    /// <summary>Decrypts a key container. A wrong key password (or a damaged container) surfaces as a
+    /// <see cref="KeyPasswordException"/> naming <paramref name="sourcePath"/>.</summary>
+    private static VaultIdentity LoadKey(string text, string password, bool allowRawPem, string? sourcePath)
+    {
+        try
+        {
+            return LoadKeyCore(text, password, allowRawPem);
+        }
+        catch (CryptographicException ex) when (ex is not KeyPasswordException)
+        {
+            throw new KeyPasswordException(sourcePath, ex);
+        }
+    }
+
+    private static VaultIdentity LoadKeyCore(string text, string password, bool allowRawPem)
     {
         text = text.Trim();
         if (text.StartsWith("-----BEGIN", StringComparison.Ordinal))

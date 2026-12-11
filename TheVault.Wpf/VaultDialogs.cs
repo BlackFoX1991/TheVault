@@ -226,9 +226,16 @@ internal static partial class VaultDialogs
             return key ?? ExternalKeyLocator.ResolveCreationKeyPath(name)
                 ?? throw new InvalidOperationException(T("ExternalKeyUnavailable"));
         }
+        // A key file the user names always wins: another user's key must not be replaced by the owner key
+        // the search finds under VAULT_KEYS\<vault>. The search only fills an empty key field, or finds a
+        // remembered external key again when its drive letter changed (looking for the same file name).
+        if (key is not null && (File.Exists(key) || !ExternalKeyLocator.IsExternalKeyPath(key)))
+            return key;
         name ??= Path.GetFileName(Path.TrimEndingDirectorySeparator(vaultPath));
-        return (WindowsNameValidator.TryValidateName(name, out _) ? ExternalKeyLocator.Locate(name) : null)
-            ?? ExternalKeyLocator.LocateSingleCandidate() ?? key;
+        string? preferredFile = key is null ? null : Path.GetFileName(key);
+        return (WindowsNameValidator.TryValidateName(name, out _) ? ExternalKeyLocator.Locate(name, preferredFile) : null)
+            ?? (key is null ? ExternalKeyLocator.LocateSingleCandidate() : null)
+            ?? key;
     }
 
     private static string? EmptyPassword(PasswordField field) => field.Value.Length == 0 ? null : field.Value;

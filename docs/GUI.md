@@ -64,9 +64,13 @@ appear as a message once per session after the current operation finishes.
 crypto profile, security level, and optional compression. **Open vault…** can also use the key
 path from a recent vault. Use **Ctrl+N** for a new vault and **Ctrl+O** to open one.
 
-When external-key lookup is enabled, TheVault first searches under `VAULT_KEYS\<vault name>`.
-Without a name match, it selects an external key only if the search finds a single key container.
-If there are several, TheVault uses the configured or default key path.
+When external-key lookup is enabled and the key file field is empty, TheVault searches under
+`VAULT_KEYS\<vault name>` on every drive except the system drive and prefers `owner.key.json`
+there. Without a name match, it selects an external key only if the search finds a single key
+container; otherwise it uses the default key path. A key file you enter always takes precedence, so
+another user can open the vault with their own key while the option is on. A remembered key in a
+`VAULT_KEYS` folder is found again when its drive letter changes. If the key password does not fit,
+the message names the key file that was tried.
 
 When opening a vault that was last written by TheVault 0.8 or earlier, TheVault can offer to rebuild
 a freshness manifest after an interrupted write. Vaults written by 0.9 cannot be left inconsistent by a
