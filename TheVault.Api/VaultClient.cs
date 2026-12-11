@@ -2,7 +2,7 @@ namespace TheVault.Api;
 
 public sealed class VaultClient : IVaultClient
 {
-    private readonly VaultService _service = new VaultService();
+    private readonly VaultService _service = new VaultService(cacheCredentials: true);
 
     public VaultClient(VaultConnectionOptions connection)
     {
@@ -11,6 +11,12 @@ public sealed class VaultClient : IVaultClient
         ArgumentException.ThrowIfNullOrWhiteSpace(connection.VaultPassword);
 
         Connection = connection;
+    }
+
+    /// <summary>Zeroes the cached vault key and releases the cached private key.</summary>
+    public void Dispose()
+    {
+        _service.Dispose();
     }
 
     public VaultConnectionOptions Connection { get; }
@@ -145,8 +151,7 @@ public sealed class VaultClient : IVaultClient
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
 
         string requestedPath = VfsPath.Normalize(vpath);
-        IReadOnlyList<string> messages = ConsoleCapture.Capture(() => _service.ImportFile(BuildCli("import", ("src", sourcePath), ("vpath", requestedPath)), options));
-        string resolvedPath = ParseResolvedImportPath(messages, requestedPath);
+        (string resolvedPath, IReadOnlyList<string> messages) = ConsoleCapture.Capture(() => _service.ImportFile(BuildCli("import", ("src", sourcePath), ("vpath", requestedPath)), options));
         bool isDirectory = Directory.Exists(Path.GetFullPath(Environment.ExpandEnvironmentVariables(sourcePath)));
         VaultNodeDetails importedNode = GetNodeDetails(resolvedPath);
         return new ImportResult(sourcePath, requestedPath, resolvedPath, isDirectory, importedNode, messages);
@@ -268,6 +273,20 @@ public sealed class VaultClient : IVaultClient
         return GrantInternalAsync(vpath, userPublicKeyPath, rights, name, cancellationToken);
     }
 
+    public VaultNodeDetails Revoke(string vpath, string user)
+    {
+        string normalizedPath = VfsPath.Normalize(vpath);
+        ConsoleCapture.Capture(() => _service.Revoke(BuildCli("revoke", ("vpath", normalizedPath), ("user", user))));
+        return GetNodeDetails(normalizedPath);
+    }
+
+    public async Task<VaultNodeDetails> RevokeAsync(string vpath, string user, CancellationToken cancellationToken = default)
+    {
+        string normalizedPath = VfsPath.Normalize(vpath);
+        await ConsoleCapture.CaptureAsync(() => _service.RevokeAsync(BuildCli("revoke", ("vpath", normalizedPath), ("user", user)), cancellationToken));
+        return await GetNodeDetailsAsync(normalizedPath, cancellationToken);
+    }
+
     public IReadOnlyList<string> Verify()
     {
         return ConsoleCapture.Capture(() => _service.Verify(BuildCli("verify")));
@@ -280,6 +299,13 @@ public sealed class VaultClient : IVaultClient
 
     public Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
         ConsoleCapture.CaptureAsync(() => _service.VerifyAsync(BuildCli("verify"), cancellationToken, maxDegreeOfParallelism));
+
+    public async Task<VaultVerificationReport> VerifyReportAsync(CancellationToken cancellationToken = default, int? maxDegreeOfParallelism = null)
+    {
+        (VaultVerificationReport report, IReadOnlyList<string> messages) = await ConsoleCapture.CaptureAsync(
+            () => _service.VerifyReportAsync(BuildCli("verify"), cancellationToken, maxDegreeOfParallelism));
+        return report with { Messages = messages };
+    }
 
     private CommandLine BuildCli(string command, params (string Key, string? Value)[] options)
     {
@@ -311,32 +337,6 @@ public sealed class VaultClient : IVaultClient
         return new VaultTreeNode(node.Path, node.Name, node.Type, node.Size, node.ModifiedUtc, children);
     }
 
-    private static string ParseResolvedImportPath(IReadOnlyList<string> messages, string fallbackPath)
-    {
-        foreach (string message in messages)
-        {
-            int arrowIndex = message.LastIndexOf(" -> ", StringComparison.Ordinal);
-            if (arrowIndex < 0)
-            {
-                continue;
-            }
-
-            string remainder = message.Substring(arrowIndex + 4).Trim();
-            int statsIndex = remainder.IndexOf(" (directories:", StringComparison.Ordinal);
-            if (statsIndex >= 0)
-            {
-                remainder = remainder.Substring(0, statsIndex).Trim();
-            }
-
-            if (!string.IsNullOrWhiteSpace(remainder))
-            {
-                return VfsPath.Normalize(remainder);
-            }
-        }
-
-        return fallbackPath;
-    }
-
     private async Task<IReadOnlyList<VaultUserView>> GetUsersInternalAsync(CancellationToken cancellationToken)
     {
         return await _service.GetUsersViewAsync(BuildCli("users"), cancellationToken);
@@ -354,8 +354,7 @@ public sealed class VaultClient : IVaultClient
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
 
         string requestedPath = VfsPath.Normalize(vpath);
-        IReadOnlyList<string> messages = await ConsoleCapture.CaptureAsync(() => _service.ImportFileAsync(BuildCli("import", ("src", sourcePath), ("vpath", requestedPath)), options));
-        string resolvedPath = ParseResolvedImportPath(messages, requestedPath);
+        (string resolvedPath, IReadOnlyList<string> messages) = await ConsoleCapture.CaptureAsync(() => _service.ImportFileAsync(BuildCli("import", ("src", sourcePath), ("vpath", requestedPath)), options));
         bool isDirectory = Directory.Exists(Path.GetFullPath(Environment.ExpandEnvironmentVariables(sourcePath)));
         VaultNodeDetails importedNode = await GetNodeDetailsAsync(resolvedPath, GetCancellationToken(options));
         return new ImportResult(sourcePath, requestedPath, resolvedPath, isDirectory, importedNode, messages);

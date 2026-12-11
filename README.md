@@ -53,12 +53,14 @@ cryptographic container: **confidentiality, integrity, authenticity, and freshne
   Existing AES-256-GCM vaults remain readable. Writes use GCM-SIV and update the vault format.
 - **Virtual file system** - create folders, import/write/read/export files, copy, move/rename,
   delete, list, and print a tree. Binary and any text encoding round-trip **byte-for-byte**.
-- **Multi-user access control** - grant fine-grained rights (read, write, create, delete, list,
-  admin, owner) to other people by their public key, with directory ACL inheritance.
+- **Multi-user access control** - grant and revoke fine-grained rights (read, write, create,
+  delete, list, admin, owner) to other people by their public key, with directory ACL inheritance.
+  Access follows the location when items are moved or copied.
 - **Integrity & anti-tampering** - a signed, hash-chained journal, a freshness manifest, and a
   portable anti-rollback anchor detect tampering, truncation, reordering, and snapshot rollback.
-- **Crash safety** - atomic writes with flush-to-disk, crash-safe password rotation, and a
-  `verify --repair` recovery path.
+- **Crash safety** - shadow paging: state files are never overwritten and one metadata write
+  commits each change, so a crash leaves the old or the new state. Password rotation is atomic too.
+  Vaults from v0.8 are moved to the new layout on their first write.
 - **Three ways to use it** - a full **CLI** (plus an interactive REPL), a **programmatic API**,
   and an **Explorer-style GUI** with drag-and-drop, auto-lock, and a Notepad-style text editor
   that detects and preserves file encodings.
@@ -73,8 +75,9 @@ cryptographic container: **confidentiality, integrity, authenticity, and freshne
 TheVault.Wpf
 ```
 
-Use **Datei → Neuer Tresor…** to create a vault or **Datei → Tresor öffnen…** to open an existing
-one. See the [GUI guide](docs/GUI.md).
+Use **File → New vault…** to create a vault or **File → Open vault…** to open an existing
+one (the interface is English by default; German and Russian are available in the settings). See
+the [GUI guide](docs/GUI.md).
 
 ### CLI
 

@@ -1,7 +1,30 @@
 namespace TheVault.Services;
 
-public sealed partial class VaultService
+public sealed partial class VaultService : IDisposable
 {
+    // Optional per-session cache of the vault key and the decrypted private key (see VaultCredentialCache).
+    private readonly VaultCredentialCache? _credentials;
+
+    public VaultService()
+    {
+    }
+
+    /// <summary>
+    /// With <paramref name="cacheCredentials"/>, the vault key and the decrypted private key are derived
+    /// once and reused by later calls of this instance until it is disposed (an API client or a REPL
+    /// session). Without it, every call derives them anew.
+    /// </summary>
+    public VaultService(bool cacheCredentials)
+    {
+        _credentials = cacheCredentials ? new VaultCredentialCache() : null;
+    }
+
+    /// <summary>Zeroes the cached vault key and releases the cached private key.</summary>
+    public void Dispose()
+    {
+        _credentials?.Dispose();
+    }
+
     private static readonly string[] AllRights = new string[7] { "read", "write", "create", "delete", "list", "admin", "owner" };
 
     public void Init(CommandLine cli)
@@ -11,8 +34,14 @@ public sealed partial class VaultService
 
     public void Info(CommandLine cli)
     {
+        InfoAsync(cli).GetAwaiter().GetResult();
+    }
+
+    public async Task InfoAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
         string vaultPath = FullPath(cli.Need("path"));
-        VaultMetadata vaultMetadata = LoadMetadata(vaultPath);
+        await using IAsyncDisposable access = await AcquireVaultReadAsync(vaultPath, cancellationToken);
+        VaultMetadata vaultMetadata = await LoadMetadataAsync(vaultPath, cancellationToken);
         VaultOutput.Write("Format: " + vaultMetadata.Format);
         VaultOutput.Write("Version: " + vaultMetadata.Version);
         VaultOutput.Write("Crypto profile: " + vaultMetadata.CryptoProfile);
@@ -34,10 +63,10 @@ public sealed partial class VaultService
                     VaultOutput.Write("Name: " + vaultMetadata.Name);
                 }
 
-                VaultIndex vaultIndex = LoadIndex(vaultPath, vaultMetadata, vaultKey);
+                VaultIndex vaultIndex = await LoadIndexAsync(vaultPath, vaultMetadata, vaultKey, cancellationToken);
                 VaultOutput.Write("Nodes: " + vaultIndex.Nodes.Count);
                 VaultOutput.Write("Users: " + vaultIndex.Users.Count);
-                VaultOutput.Write("Journal entries: " + CountJournalEntries(vaultPath, vaultKey, vaultMetadata.VaultId));
+                VaultOutput.Write("Journal entries: " + await CountJournalEntriesAsync(vaultPath, vaultKey, vaultMetadata, cancellationToken));
             }
             finally
             {
@@ -51,9 +80,10 @@ public sealed partial class VaultService
         MakeDirectoryAsync(cli, options).GetAwaiter().GetResult();
     }
 
-    public void ImportFile(CommandLine cli, VaultExecutionOptions? options = null)
+    /// <summary>Imports 'src' into 'vpath'; returns the vault path it was imported to.</summary>
+    public string ImportFile(CommandLine cli, VaultExecutionOptions? options = null)
     {
-        ImportFileAsync(cli, options).GetAwaiter().GetResult();
+        return ImportFileAsync(cli, options).GetAwaiter().GetResult();
     }
 
     public void WriteFile(CommandLine cli, VaultExecutionOptions? options = null)
@@ -98,7 +128,13 @@ public sealed partial class VaultService
 
     public void List(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
+        ListAsync(cli).GetAwaiter().GetResult();
+    }
+
+    public async Task ListAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Get("vpath", "/"));
         EnsureDirectory(vaultContext.Index, path);
         EnsureRight(vaultContext, path, "list");
@@ -112,7 +148,13 @@ public sealed partial class VaultService
 
     public void Tree(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
+        TreeAsync(cli).GetAwaiter().GetResult();
+    }
+
+    public async Task TreeAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string path = VfsPath.Normalize(cli.Get("vpath", "/"));
         EnsureDirectory(vaultContext.Index, path);
         EnsureRight(vaultContext, path, "list");
@@ -129,9 +171,20 @@ public sealed partial class VaultService
         GrantAsync(cli).GetAwaiter().GetResult();
     }
 
+    public void Revoke(CommandLine cli)
+    {
+        RevokeAsync(cli).GetAwaiter().GetResult();
+    }
+
     public void Users(CommandLine cli)
     {
-        using VaultContext vaultContext = LoadContext(cli);
+        UsersAsync(cli).GetAwaiter().GetResult();
+    }
+
+    public async Task UsersAsync(CommandLine cli, CancellationToken cancellationToken = default)
+    {
+        await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
+        using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         foreach (UserEntry item in vaultContext.Index.Users.Values.OrderBy<UserEntry, string>((UserEntry u) => u.Name, StringComparer.OrdinalIgnoreCase))
         {
             VaultOutput.Write(item.Name + "  " + item.Id);
@@ -194,6 +247,7 @@ public sealed partial class VaultService
         {
             throw new InvalidOperationException("Root already exists.");
         }
+        VfsPath.ValidateNewName(path);
         EnsureDestinationAvailable(ctx, path);
         ctx.Index.Nodes[path] = new VfsNode
         {
@@ -245,46 +299,158 @@ public sealed partial class VaultService
         return ctx.Identity.UnwrapFileKey(value);
     }
 
+    /// <summary>
+    /// Slots for a newly created file: the creator and the owner directly, then everyone with read/write
+    /// through the folder ACLs above <paramref name="vpath"/> as inherited (which also replaces the
+    /// creator's or owner's slot when they are part of that chain, as before origins existed).
+    /// </summary>
     private static Dictionary<string, KeySlot> BuildInitialFileKeySlots(VaultContext ctx, string vpath, byte[] fileKey)
     {
         Dictionary<string, KeySlot> dictionary = new Dictionary<string, KeySlot>(StringComparer.OrdinalIgnoreCase);
-        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.ActorId, ResolvePublicPem(ctx, ctx.ActorId), AllRights, fileKey);
-        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.Metadata.OwnerId, ctx.Metadata.OwnerPublicPem, AllRights, fileKey);
+        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.ActorId, ResolvePublicPem(ctx, ctx.ActorId), AllRights, fileKey, KeySlotOrigin.Direct);
+        UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.Metadata.OwnerId, ResolvePublicPem(ctx, ctx.Metadata.OwnerId), AllRights, fileKey, KeySlotOrigin.Direct);
         foreach (KeyValuePair<string, List<string>> item in CollectInheritedDirectoryRights(ctx.Index, vpath))
         {
             string publicPem = ResolvePublicPem(ctx, item.Key);
-            UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, item.Key, publicPem, item.Value, fileKey);
+            UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, item.Key, publicPem, item.Value, fileKey, KeySlotOrigin.Inherited);
         }
         return dictionary;
     }
 
-    private static void PropagateDirectoryGrantToDescendantFiles(VaultContext ctx, string directoryPath, string userId, string publicPem)
+    private static bool IsOwner(VaultContext ctx, string userId) =>
+        userId.Equals(ctx.Metadata.OwnerId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gives every slot written before origins existed an origin, judged against the CURRENT folder ACLs
+    /// (call this before changing ACLs or moving): a user who has read/write through the folders above
+    /// the file is treated as inherited, anyone else as a direct grant.
+    /// </summary>
+    private static void ResolveLegacySlotOrigins(VaultContext ctx, IEnumerable<VfsNode> files)
     {
-        foreach (VfsNode item in EnumerateSubtree(ctx.Index, directoryPath).Where((VfsNode n) => n.Type == "file").ToList())
+        foreach (VfsNode file in files)
         {
-            List<string> inheritedDirectoryRightsForUser = GetInheritedDirectoryRightsForUser(ctx.Index, item.Path, userId);
-            if (RequiresFileKey(inheritedDirectoryRightsForUser))
+            foreach ((string userId, KeySlot slot) in file.KeySlots)
             {
-                byte[] fileKeyForActor;
-                try
+                if (slot.Origin is null)
                 {
-                    fileKeyForActor = GetFileKeyForActor(ctx, item);
+                    slot.Origin = RequiresFileKey(GetInheritedDirectoryRightsForUser(ctx.Index, file.Path, userId))
+                        ? KeySlotOrigin.Inherited
+                        : KeySlotOrigin.Direct;
                 }
-                catch (UnauthorizedAccessException innerException)
-                {
-                    throw new InvalidOperationException("Cannot propagate a directory grant to descendant file '" + item.Path + "' because the current key cannot decrypt that file key.", innerException);
-                }
-                try
-                {
-                    UpsertFileKeySlot(ctx.Metadata.CryptoProfile, item.KeySlots, userId, publicPem, inheritedDirectoryRightsForUser, fileKeyForActor);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(fileKeyForActor);
-                }
-                item.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
             }
         }
+    }
+
+    /// <summary>
+    /// Brings a file's inherited slots in line with the folder ACLs above its current path: inherited
+    /// slots of users who no longer inherit read/write are removed, rights of the rest are updated, and
+    /// (when <paramref name="addMissing"/>) users who newly inherit access receive a slot. Direct slots and
+    /// the owner's slot are never touched. Adding a slot needs the file key, i.e. a slot of the acting
+    /// user; without one the whole operation is refused. Legacy slots must be resolved first
+    /// (<see cref="ResolveLegacySlotOrigins"/>).
+    /// </summary>
+    private static void RecomputeInheritedSlots(VaultContext ctx, VfsNode file, bool addMissing, string? addOnlyUser = null)
+    {
+        Dictionary<string, List<string>> desired = CollectInheritedDirectoryRights(ctx.Index, file.Path);
+        bool changed = false;
+        foreach ((string userId, KeySlot slot) in file.KeySlots.ToList())
+        {
+            if (IsOwner(ctx, userId) || slot.Origin != KeySlotOrigin.Inherited)
+            {
+                continue;
+            }
+
+            if (desired.TryGetValue(userId, out List<string>? rights))
+            {
+                if (!slot.Rights.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(rights))
+                {
+                    slot.Rights = rights;
+                    changed = true;
+                }
+            }
+            else
+            {
+                file.KeySlots.Remove(userId);
+                changed = true;
+            }
+        }
+
+        if (addMissing)
+        {
+            byte[]? fileKey = null;
+            try
+            {
+                foreach ((string userId, List<string> rights) in desired)
+                {
+                    if (file.KeySlots.ContainsKey(userId)
+                        || (addOnlyUser is not null && !userId.Equals(addOnlyUser, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    if (fileKey is null)
+                    {
+                        if (!file.KeySlots.ContainsKey(ctx.ActorId))
+                        {
+                            throw new UnauthorizedAccessException(
+                                $"'{file.Path}' would have to be shared with users of its new location, but your key cannot decrypt it. " +
+                                "Ask someone with read access to the file to do this.");
+                        }
+
+                        fileKey = GetFileKeyForActor(ctx, file);
+                    }
+
+                    UpsertFileKeySlot(ctx.Metadata.CryptoProfile, file.KeySlots, userId, ResolvePublicPem(ctx, userId), rights, fileKey, KeySlotOrigin.Inherited);
+                    changed = true;
+                }
+            }
+            finally
+            {
+                if (fileKey is not null)
+                {
+                    CryptographicOperations.ZeroMemory(fileKey);
+                }
+            }
+        }
+
+        if (changed)
+        {
+            file.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        }
+    }
+
+    /// <summary>Recomputes the inherited slots of every file at or below <paramref name="path"/>.</summary>
+    private static void RecomputeInheritedSlotsInSubtree(VaultContext ctx, string path, bool addMissing, string? addOnlyUser = null)
+    {
+        foreach (VfsNode file in EnumerateSubtree(ctx.Index, path).Where(n => n.Type == "file").ToList())
+        {
+            RecomputeInheritedSlots(ctx, file, addMissing, addOnlyUser);
+        }
+    }
+
+    /// <summary>
+    /// Re-encrypts nothing but replaces the file key: wraps <paramref name="newFileKey"/> for every current
+    /// slot holder (keeping rights and origin). Used on every content write, so a user whose slot was
+    /// removed cannot decrypt later versions even with a copy of the old wrapped key.
+    /// </summary>
+    private static Dictionary<string, KeySlot> RewrapSlotsWithNewKey(VaultContext ctx, VfsNode file, byte[] newFileKey)
+    {
+        Dictionary<string, KeySlot> slots = new(StringComparer.OrdinalIgnoreCase);
+        foreach ((string userId, KeySlot slot) in file.KeySlots)
+        {
+            using VaultIdentity recipient = VaultIdentity.ImportPublicKey(ResolvePublicPem(ctx, userId));
+            EnsureProfile(recipient, ctx.Metadata.CryptoProfile);
+            KeySlot fresh = recipient.WrapFileKey(newFileKey, NormalizeRights(slot.Rights));
+            fresh.Origin = slot.Origin;
+            slots[userId] = fresh;
+        }
+
+        if (!slots.ContainsKey(ctx.Metadata.OwnerId))
+        {
+            UpsertFileKeySlot(ctx.Metadata.CryptoProfile, slots, ctx.Metadata.OwnerId, ResolvePublicPem(ctx, ctx.Metadata.OwnerId), AllRights, newFileKey, KeySlotOrigin.Direct);
+        }
+
+        return slots;
     }
 
     private static Dictionary<string, List<string>> CollectInheritedDirectoryRights(VaultIndex index, string path)
@@ -364,22 +530,13 @@ public sealed partial class VaultService
         return source.ToDictionary<KeyValuePair<string, List<string>>, string, List<string>>((KeyValuePair<string, List<string>> pair) => pair.Key, (KeyValuePair<string, List<string>> pair) => new List<string>(pair.Value), StringComparer.OrdinalIgnoreCase);
     }
 
-    private static Dictionary<string, KeySlot> CloneKeySlots(IReadOnlyDictionary<string, KeySlot> source)
-    {
-        return source.ToDictionary<KeyValuePair<string, KeySlot>, string, KeySlot>((KeyValuePair<string, KeySlot> pair) => pair.Key, (KeyValuePair<string, KeySlot> pair) => new KeySlot
-        {
-            Algorithm = pair.Value.Algorithm,
-            WrappedKeyBase64 = pair.Value.WrappedKeyBase64,
-            Rights = pair.Value.Rights.ToList()
-        }, StringComparer.OrdinalIgnoreCase);
-    }
-
     private static void EnsureDestinationAvailable(VaultContext ctx, string destinationPath)
     {
         if (destinationPath == "/")
         {
             throw new InvalidOperationException("The virtual root cannot be used as a destination.");
         }
+        VfsPath.ValidateNewName(destinationPath);
         if (ctx.Index.Nodes.ContainsKey(destinationPath))
         {
             throw new InvalidOperationException("Virtual path already exists: " + destinationPath);
@@ -439,8 +596,26 @@ public sealed partial class VaultService
 
     private static VaultNodeStore CreateNodeStore(string vaultPath, byte[] vaultKey, VaultMetadata metadata)
     {
-        byte[] segmentKey = CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + metadata.VaultId);
-        return new VaultNodeStore(vaultPath, segmentKey, metadata.VaultId, metadata.StateDigests, IsStateManifestEnabled(metadata), metadata.NodeCount);
+        byte[] segmentKey = DeriveSegmentKey(vaultKey, metadata.VaultId);
+        return new VaultNodeStore(vaultPath, segmentKey, metadata.VaultId, metadata.StateDigests, IsStateManifestEnabled(metadata), metadata.NodeCount, metadata.IsShadowLayout);
+    }
+
+    private static byte[] DeriveSegmentKey(byte[] vaultKey, string vaultId)
+    {
+        return CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + vaultId);
+    }
+
+    /// <summary>Switches the metadata to layout 2, keeping the crypto profile.</summary>
+    private static void SetShadowLayout(VaultMetadata metadata)
+    {
+        metadata.Version = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum
+            ? VaultMetadata.PostQuantumShadowVersion
+            : VaultMetadata.RsaShadowVersion;
+    }
+
+    private static VaultJournalStore.Location GetJournalLocation(VaultMetadata metadata)
+    {
+        return new VaultJournalStore.Location(metadata.JournalFile ?? VaultJournalStore.DefaultJournalFile, metadata.JournalLength);
     }
 
     // --- Freshness manifest (#2: rollback detection) ----------------------------------------
@@ -461,28 +636,10 @@ public sealed partial class VaultService
     {
         if (metadata.Generation >= NonceBoundWarnThreshold && metadata.Generation % NonceBoundWarnThreshold == 0)
         {
-            VaultOutput.Write(
-                $"WARNING: this vault has reached {metadata.Generation} state generations. AES-GCM random nonces stay safe up to ~2^32 encryptions per key; " +
+            VaultOutput.Warn(
+                $"This vault has reached {metadata.Generation} state generations. AES-GCM random nonces stay safe up to ~2^32 encryptions per key; " +
                 "rotate the vault password (re-keys all state) or start a fresh vault well before that bound.");
         }
-    }
-
-    /// <summary>Merges the result of a state write into the MAC-protected freshness manifest: records
-    /// the new index/segment digests, drops deleted segments, and advances the generation counter.</summary>
-    private static void ApplyStateManifest(VaultMetadata metadata, string indexDigest, VaultNodeStore.SegmentSaveResult segments)
-    {
-        metadata.StateDigests["index"] = indexDigest;
-        foreach (KeyValuePair<string, string> written in segments.Written)
-        {
-            metadata.StateDigests[written.Key] = written.Value;
-        }
-
-        foreach (string removed in segments.Removed)
-        {
-            metadata.StateDigests.Remove(removed);
-        }
-
-        metadata.Generation++;
     }
 
     private static void VerifyIndexDigest(VaultMetadata metadata, EncryptedPacket indexPacket)
@@ -492,11 +649,12 @@ public sealed partial class VaultService
             return;
         }
 
-        if (!metadata.StateDigests.TryGetValue("index", out string? expected)
+        if (!metadata.StateDigests.TryGetValue(VaultNodeStore.IndexManifestKey, out string? expected)
             || !string.Equals(expected, CryptoService.PacketDigest(indexPacket), StringComparison.Ordinal))
         {
-            throw new InvalidDataException(
-                "Encrypted index does not match the freshness manifest (rolled back or tampered). Run 'verify --repair' if this followed a crash.");
+            throw new InvalidDataException(metadata.IsShadowLayout
+                ? VaultNodeStore.ShadowStateDamaged("Encrypted index does not match the state manifest")
+                : "Encrypted index does not match the freshness manifest (rolled back or tampered). Run 'verify --repair' if this followed a crash.");
         }
     }
 
@@ -527,14 +685,47 @@ public sealed partial class VaultService
         }
     }
 
+    /// <summary>
+    /// A user id is the SHA-256 of the user's public key. Everyone holding the vault password can
+    /// rewrite the (vault-key encrypted) user table, so a stored key is only trusted if it still hashes
+    /// to the id it is filed under; otherwise an insider could swap in their own key and receive the
+    /// wrapped file keys meant for someone else, or forge journal signatures in another user's name.
+    /// </summary>
+    internal static void ValidateUserBinding(string userId, string publicPem)
+    {
+        if (!string.Equals(CryptoService.Sha256Hex(publicPem), userId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"Vault user table tampered: the public key stored for user '{userId}' does not match the user id.");
+        }
+    }
+
+    /// <summary>Checks every entry of the user table on load (see <see cref="ValidateUserBinding"/>).</summary>
+    private static void ValidateUserTable(VaultIndex index)
+    {
+        foreach ((string key, UserEntry user) in index.Users)
+        {
+            if (!string.Equals(key, user.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException($"Vault user table tampered: entry '{key}' carries the id '{user.Id}'.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(user.PublicPem))
+            {
+                ValidateUserBinding(key, user.PublicPem);
+            }
+        }
+    }
+
     private static string ResolvePublicPem(VaultContext ctx, string userId)
     {
         if (ctx.Index.Users.TryGetValue(userId, out UserEntry? value) && !string.IsNullOrWhiteSpace(value.PublicPem))
         {
+            ValidateUserBinding(userId, value.PublicPem);
             return value.PublicPem;
         }
         if (userId.Equals(ctx.Metadata.OwnerId, StringComparison.OrdinalIgnoreCase))
         {
+            ValidateUserBinding(userId, ctx.Metadata.OwnerPublicPem);
             return ctx.Metadata.OwnerPublicPem;
         }
         if (userId.Equals(ctx.ActorId, StringComparison.OrdinalIgnoreCase))
@@ -561,12 +752,20 @@ public sealed partial class VaultService
     {
         if (node.Type == "file")
         {
+            // Only grants made on the file itself; inherited slots are listed via the folder ACLs.
             return (from pair in node.KeySlots.OrderBy<KeyValuePair<string, KeySlot>, string>((KeyValuePair<string, KeySlot> pair) => ResolveUserName(index, metadata, pair.Key), StringComparer.OrdinalIgnoreCase)
+                    where IsDirectSlot(index, node, pair.Key, pair.Value)
                     select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value.Rights), "Direct")).ToList();
         }
         return (from pair in node.Acl.OrderBy<KeyValuePair<string, List<string>>, string>((KeyValuePair<string, List<string>> pair) => ResolveUserName(index, metadata, pair.Key), StringComparer.OrdinalIgnoreCase)
                 select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value), "Direct")).ToList();
     }
+
+    /// <summary>Whether a slot is a direct grant; legacy slots are judged like <see cref="ResolveLegacySlotOrigins"/>.</summary>
+    private static bool IsDirectSlot(VaultIndex index, VfsNode file, string userId, KeySlot slot) =>
+        slot.Origin is null
+            ? !RequiresFileKey(GetInheritedDirectoryRightsForUser(index, file.Path, userId))
+            : slot.Origin == KeySlotOrigin.Direct;
 
     private static List<VaultPermissionView> BuildInheritedPermissionViews(VaultIndex index, VaultMetadata metadata, string path)
     {
@@ -591,14 +790,16 @@ public sealed partial class VaultService
                 select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value), "Inherited")).ToList();
     }
 
-    private static void UpsertFileKeySlot(VaultCryptoProfile profile, Dictionary<string, KeySlot> keySlots, string userId, string publicPem, IEnumerable<string> rights, byte[] fileKey)
+    private static void UpsertFileKeySlot(VaultCryptoProfile profile, Dictionary<string, KeySlot> keySlots, string userId, string publicPem, IEnumerable<string> rights, byte[] fileKey, string origin)
     {
         List<string> normalizedRights = NormalizeRights(rights);
         if (RequiresFileKey(normalizedRights))
         {
             using VaultIdentity recipient = VaultIdentity.ImportPublicKey(publicPem);
             EnsureProfile(recipient, profile);
-            keySlots[userId] = recipient.WrapFileKey(fileKey, normalizedRights);
+            KeySlot slot = recipient.WrapFileKey(fileKey, normalizedRights);
+            slot.Origin = origin;
+            keySlots[userId] = slot;
         }
     }
 
@@ -789,23 +990,32 @@ public sealed partial class VaultService
     {
         if (index.Users.TryGetValue(actorId, out UserEntry? user) && !string.IsNullOrWhiteSpace(user.PublicPem))
         {
+            ValidateUserBinding(actorId, user.PublicPem);
             return user.PublicPem;
         }
 
         if (actorId.Equals(metadata.OwnerId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(metadata.OwnerPublicPem))
         {
+            ValidateUserBinding(actorId, metadata.OwnerPublicPem);
             return metadata.OwnerPublicPem;
         }
 
         return null;
     }
 
-    private static int CountJournalEntries(string vaultPath, byte[] vaultKey, string vaultId)
+    /// <summary>A chained journal's count is anchored in the metadata (no read); only legacy unchained
+    /// journals are counted record by record.</summary>
+    private static async Task<int> CountJournalEntriesAsync(string vaultPath, byte[] vaultKey, VaultMetadata metadata, CancellationToken cancellationToken)
     {
-        byte[] journalKey = CryptoService.DeriveSubKey(vaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
+        if (metadata.JournalCount is long anchored)
+        {
+            return checked((int)anchored);
+        }
+
+        byte[] journalKey = CryptoService.DeriveSubKey(vaultKey, VaultJournalStore.GetJournalKeyInfo(metadata.VaultId));
         try
         {
-            return VaultJournalStore.CountAsync(vaultPath, journalKey, vaultId, CancellationToken.None).GetAwaiter().GetResult();
+            return await VaultJournalStore.CountAsync(vaultPath, GetJournalLocation(metadata), journalKey, metadata.VaultId, cancellationToken);
         }
         finally
         {
@@ -918,32 +1128,8 @@ public sealed partial class VaultService
         return (entries.Count, runningHash);
     }
 
-    private VaultContext LoadContext(CommandLine cli)
-    {
-        string vaultPath = FullPath(cli.Need("path"));
-        string text = cli.Need("pass");
-        string path = FullPath(GetKeyPath(cli, vaultPath));
-        string password = cli.Get("key-pass", text) ?? text;
-        VaultMetadata metadata = LoadMetadata(vaultPath);
-        byte[] vaultKey = CryptoService.DeriveKey(text, metadata.Kdf);
-        VaultIdentity? identity = null;
-        try
-        {
-            VerifyMetadataMac(metadata, vaultKey);
-            VaultAnchorStore.VerifyNoRollback(path, vaultKey, metadata);
-            VaultIndex index = LoadIndex(vaultPath, metadata, vaultKey);
-            identity = VaultIdentity.Load(path, password, cli.Flag("allow-unencrypted-key"));
-            return OpenContext(vaultPath, path, metadata, index, identity, vaultKey);
-        }
-        catch
-        {
-            identity?.Dispose();
-            CryptographicOperations.ZeroMemory(vaultKey);
-            throw;
-        }
-    }
-
-    private static VaultContext OpenContext(string vaultPath, string keyPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, byte[] vaultKey)
+    private static VaultContext OpenContext(string vaultPath, string keyPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, byte[] vaultKey,
+        Action? releaseIdentity = null)
     {
         EnsureProfile(identity, metadata.CryptoProfile);
         string publicKey = identity.ExportPublicKey();
@@ -959,23 +1145,10 @@ public sealed partial class VaultService
         }
 
         VaultAnchorStore.Record(keyPath, vaultKey, metadata);
-        return new VaultContext(vaultPath, metadata, index, identity, actorId, vaultKey)
+        return new VaultContext(vaultPath, metadata, index, identity, actorId, vaultKey, releaseIdentity)
         {
             KeyPath = keyPath
         };
-    }
-
-    private static VaultMetadata LoadMetadata(string vaultPath)
-    {
-        VaultRotationRecovery.RecoverIfNeeded(vaultPath);
-        string text = Path.Combine(vaultPath, "vault.json");
-        if (!File.Exists(text))
-        {
-            throw new FileNotFoundException("vault.json not found. Run init first.", text);
-        }
-        VaultMetadata metadata = JsonSerializer.Deserialize<VaultMetadata>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid vault metadata.");
-        ValidateMetadataFormat(metadata);
-        return metadata;
     }
 
     private static void ValidateMetadataFormat(VaultMetadata metadata)
@@ -985,11 +1158,32 @@ public sealed partial class VaultService
             throw new InvalidDataException("Unsupported vault format.");
         }
 
-        if (metadata.Version is < 1 or > VaultMetadata.PostQuantumGcmSivVersion)
+        if (metadata.Version is < 1 or > VaultMetadata.MaxSupportedVersion)
         {
             throw new InvalidDataException($"Unsupported vault version: {metadata.Version}");
         }
+
+        if (!IsValidIndexFileName(metadata.IndexFile))
+        {
+            throw new InvalidDataException("Invalid index file name in the vault metadata.");
+        }
     }
+
+    /// <summary>The layout-1 name or a layout-2 <c>index-&lt;tag&gt;.enc</c>; never a path.</summary>
+    private static bool IsValidIndexFileName(string? name)
+    {
+        if (name == LegacyIndexFileName)
+        {
+            return true;
+        }
+
+        return name is { Length: 6 + 32 + 4 }
+            && name.StartsWith("index-", StringComparison.Ordinal)
+            && name.EndsWith(".enc", StringComparison.Ordinal)
+            && name.AsSpan(6, 32).ToString().All(char.IsAsciiHexDigitLower);
+    }
+
+    private const string LegacyIndexFileName = "index.enc";
 
     private static byte[] DeriveMetadataMacKey(byte[] vaultKey, string vaultId)
     {
@@ -999,9 +1193,10 @@ public sealed partial class VaultService
     /// <summary>Computes and stamps the metadata integrity MAC. Must run on every metadata write.</summary>
     private static void StampMetadataMac(VaultMetadata metadata, byte[] vaultKey)
     {
-        metadata.Version = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum
-            ? VaultMetadata.PostQuantumGcmSivVersion
-            : VaultMetadata.RsaGcmSivVersion;
+        bool postQuantum = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum;
+        metadata.Version = metadata.IsShadowLayout
+            ? (postQuantum ? VaultMetadata.PostQuantumShadowVersion : VaultMetadata.RsaShadowVersion)
+            : (postQuantum ? VaultMetadata.PostQuantumGcmSivVersion : VaultMetadata.RsaGcmSivVersion);
         // Pack the confidential fields into the encrypted blob before they are authenticated by the MAC.
         EncryptConfidentialMetadata(metadata, vaultKey);
         metadata.MetadataMacBase64 = null;
@@ -1047,6 +1242,10 @@ public sealed partial class VaultService
 
         // MAC is valid: now reveal the confidential fields into the in-memory metadata.
         DecryptConfidentialMetadata(metadata, vaultKey);
+        if (!string.IsNullOrWhiteSpace(metadata.OwnerPublicPem))
+        {
+            ValidateUserBinding(metadata.OwnerId, metadata.OwnerPublicPem);
+        }
     }
 
     /// <summary>The confidential metadata fields carried inside <see cref="VaultMetadata.EncryptedMeta"/>.</summary>
@@ -1062,6 +1261,8 @@ public sealed partial class VaultService
         public long? JournalCount { get; set; }
         public string? JournalHeadHash { get; set; }
         public long? NodeCount { get; set; }
+        public string? JournalFile { get; set; }
+        public long? JournalLength { get; set; }
     }
 
     private static byte[] MetadataAad(string vaultId)
@@ -1082,7 +1283,9 @@ public sealed partial class VaultService
             StateDigests = metadata.StateDigests,
             JournalCount = metadata.JournalCount,
             JournalHeadHash = metadata.JournalHeadHash,
-            NodeCount = metadata.NodeCount
+            NodeCount = metadata.NodeCount,
+            JournalFile = metadata.JournalFile,
+            JournalLength = metadata.JournalLength
         };
 
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(dto, JsonOptions.Compact);
@@ -1125,44 +1328,8 @@ public sealed partial class VaultService
         metadata.JournalCount = dto.JournalCount;
         metadata.JournalHeadHash = dto.JournalHeadHash;
         metadata.NodeCount = dto.NodeCount;
-    }
-
-    private static void SaveMetadata(string vaultPath, VaultMetadata metadata, byte[] vaultKey)
-    {
-        Directory.CreateDirectory(vaultPath);
-        StampMetadataMac(metadata, vaultKey);
-        AtomicFile.WriteAllText(Path.Combine(vaultPath, "vault.json"), JsonSerializer.Serialize(metadata, JsonOptions.Pretty), Encoding.UTF8);
-    }
-
-    private static VaultIndex LoadIndex(string vaultPath, VaultMetadata metadata, byte[] vaultKey)
-    {
-        string text = Path.Combine(vaultPath, metadata.IndexFile);
-        if (!File.Exists(text))
-        {
-            throw new FileNotFoundException("Encrypted index not found.", text);
-        }
-        EncryptedPacket packet = JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted index packet.");
-        VerifyIndexDigest(metadata, packet);
-        byte[] bytes = Encoding.UTF8.GetBytes("TheVault.Index:" + metadata.VaultId);
-        VaultIndex? obj = JsonSerializer.Deserialize<VaultIndex>(CryptoService.DecryptPacket(vaultKey, packet, bytes), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
-        obj.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata);
-        obj.Users = new Dictionary<string, UserEntry>(obj.Users, StringComparer.OrdinalIgnoreCase);
-        return obj;
-    }
-
-    private static void SaveObject(string vaultPath, string objectName, EncryptedPacket packet)
-    {
-        AtomicFile.WriteAllText(Path.Combine(vaultPath, "objects", objectName), JsonSerializer.Serialize(packet, JsonOptions.Pretty), Encoding.UTF8);
-    }
-
-    private static EncryptedPacket LoadObject(string vaultPath, string objectName)
-    {
-        string text = Path.Combine(vaultPath, "objects", objectName);
-        if (!File.Exists(text))
-        {
-            throw new FileNotFoundException("Encrypted object not found.", text);
-        }
-        return JsonSerializer.Deserialize<EncryptedPacket>(File.ReadAllText(text, Encoding.UTF8), JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted object packet.");
+        metadata.JournalFile = dto.JournalFile;
+        metadata.JournalLength = dto.JournalLength;
     }
 
     private static string NewObjectName()

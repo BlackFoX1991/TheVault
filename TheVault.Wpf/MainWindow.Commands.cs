@@ -168,7 +168,10 @@ public partial class MainWindow
         CloseTextEditor();
         CancelSizes();
         ClearFileTiming();
+        // Zeroes the session's cached vault key and releases its private key.
+        _session?.Client.Dispose();
         _session = null;
+        _shownWarnings.Clear();
         _sessionPolicy = null;
         _deadline = null;
         _clipboard = null;
@@ -211,11 +214,13 @@ public partial class MainWindow
         try
         {
             int? workers = UiStateStore.Instance.FileWorkerCount;
-            var report = await Task.Run(() => Client.VerifyAsync(token, workers), token);
-            _integrity = report.Any(line => line.StartsWith("Content check partial:", StringComparison.Ordinal))
-                ? IntegrityState.Partial : IntegrityState.Verified;
+            VaultVerificationReport report = await Task.Run(() => Client.VerifyReportAsync(token, workers), token);
+            _integrity = report.IsComplete ? IntegrityState.Verified : IntegrityState.Partial;
             if (showReport)
+            {
+                AcknowledgeWarnings(report.Warnings);
                 ExplorerDialog.Message(this, T("IntegrityCheck"), VaultDialogs.FormatReport(report));
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

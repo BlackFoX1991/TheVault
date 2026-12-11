@@ -5,14 +5,16 @@ A complete, categorized list of what TheVault does.
 ## Architecture
 - Three-layer .NET 10 solution with `TheVault` (core engine and CLI), `TheVault.Api` (client and toolkit), and `TheVault.Wpf` (Windows desktop application)
 - Clean separation: the GUI talks only through `IVaultClient` / `IVaultToolkit`, never directly to the engine
-- Stateless service core - each operation opens, verifies, acts, and disposes
+- Stateless service core - each operation opens, verifies, acts, and disposes; API clients and the REPL cache the derived vault key and loaded private key for their session (zeroed on dispose)
 
 ## Cryptography & key management
 - AES-256-GCM-SIV for newly encrypted content, index, segments, journal, metadata, and key containers
 - Argon2id password KDF (memory-hard, GPU-resistant) with selectable strength: Standard (64 MiB), High (256 MiB), Paranoid (1 GiB); PBKDF2 kept only for reading legacy containers
 - HKDF sub-key derivation (segment key, journal key, MAC key, anchor key) from one master key
 - RSA-3072 + OAEP-SHA256 per-file key wrapping; RSA-PSS signatures for the audit journal
-- Per-file random content keys, wrapped individually for each authorized user
+- Per-file random content keys, wrapped individually for each authorized user; a fresh file key on every write
+- User ids bound to their public keys (SHA-256), owner key pinned in the anti-rollback anchor
+- Bounded KDF parameters (no resource exhaustion from a manipulated `vault.json`)
 - AAD (additional authenticated data) binding everywhere (index/segment/journal/object/metadata bound to vault id and path)
 - Encrypted, password-protected private-key containers; refuses raw unencrypted PEM keys by default
 - Optional external-key storage on removable drives (`\VAULT_KEYS\<name>`)
@@ -22,13 +24,15 @@ A complete, categorized list of what TheVault does.
 - Encrypted virtual filesystem with directories and files, independent of the host paths
 - Operations: init, mkdir, import (file/folder, recursive), write (text/bytes/from file), cat/read, export, copy, move/rename, delete, list, tree
 - Batch import/export with parallel processing and progress reporting
-- Path normalization with traversal protection (`..`/`.` resolution, invalid-char rejection)
+- Path normalization with traversal protection (`..`/`.` resolution); platform-independent name rules for new entries
 - Byte-for-byte fidelity: any file (ANSI, UTF-16, binary, all 0x00-0xFF) round-trips unchanged through import/export
 
 ## Access control / multi-user
 - Public-key-based sharing: grant rights to other users by their public key
 - Granular rights: read, write, create, delete, list, admin, owner
 - Directory ACLs with inheritance to descendant files
+- Access follows the location: moves apply the target's inherited rights, copies get a fresh key and the target's rights
+- Revoke on files and folders (owner protected); later versions use new file keys
 - Owner has implicit full access; rights checked on every operation
 
 ## Integrity & anti-tampering
@@ -37,21 +41,28 @@ A complete, categorized list of what TheVault does.
 - Freshness manifest: per-file digests in MAC-protected metadata -> detects rollback of an individual file/segment
 - Portable anti-rollback anchor stored next to the key -> detects full-snapshot rollback (trust-on-first-use, best-effort)
 - MAC-authenticated, encrypted confidential metadata (owner, name, counters, anchors)
-- On-demand `verify` command; full per-segment freshness sweep
+- On-demand `verify` command; full per-segment freshness sweep; structured verification report in the API
+- Object format v4: chunk index, count, compression and length bound into the AAD; exact chunk and file lengths enforced on read
 
 ## Crash safety & recovery
+- Shadow paging (layout 2): state files are never overwritten; `vault.json` is the single commit point, so a crash leaves the old or the new state, never a mix
 - Atomic file writes (temp-file + atomic rename) with flush-to-disk before rename (power-loss hardened)
-- Crash-safe vault-password rotation (snapshot + marker + auto-rollback on next open)
-- `verify --repair` rebuilds the freshness manifest after a crash
-- GUI offers guided repair / re-trust flows when opening a damaged or restored vault
+- Journal appends flushed to disk; records of an interrupted write are discarded on the next write
+- Atomic vault-password rotation (new files under the new key, one metadata commit)
+- `verify --repair` removes leftovers of interrupted operations (layout 2) or rebuilds the manifest of a v0.8 vault after a crash
+- Every command takes the vault lock, readers included
+- GUI offers guided repair / re-trust flows when opening a restored v0.8 vault, and reports damage for v0.9 vaults
 
 ## Maintenance
-- Rename vault; rotate vault password (re-encrypts index, segments, journal); rotate key-file password
+- Rename vault; rotate vault password (rewrites index, segments, journal atomically); rotate key-file password
+- Automatic move of v0.8 vaults to layout 2 on their first write
 - Reset anti-rollback anchor (re-trust an intentionally restored snapshot)
 - Key tools: generate key, protect (wrap) an existing key, export public key
 
 ## Storage & performance
-- Segmented, lazily-loaded node index - only touched directories are decrypted, only changed segments rewritten
+- Segmented, lazily-loaded node index - only touched directories are decrypted, only segments whose content changed are rewritten
+- Journal head checked in constant time on every write (full chain check in `verify`)
+- One Argon2id derivation per API/GUI session instead of per call
 - Maintained node-count (baseline + delta) so summary screens never load all segments
 - Optional LZMA2 content compression (lossless, length-verified), auto-skipped for already-compressed file types
 - Chunked, streamed object storage with truncation-resistant chunk binding and hardened length validation
@@ -60,7 +71,7 @@ A complete, categorized list of what TheVault does.
 
 ## CLI / REPL
 - Full command-line interface for every operation
-- Interactive REPL shell (`repl`/`shell`) with cd/ls/tree/cat/import/export/write/grant, scripting via `--script`
+- Interactive REPL shell (`repl`/`shell`) with cd/ls/tree/cat/import/export/write/grant/revoke, scripting via `--script`
 - Hidden password entry; scriptable via explicit options
 
 ## GUI (WPF desktop)
@@ -68,8 +79,10 @@ A complete, categorized list of what TheVault does.
 - Create-new-vault dialog (all options) and open-existing-vault dialog, both launched from the main window (no startup wizard)
 - Recent-vaults list, vault settings, and app-wide settings for language, icons, verify-on-open, and defaults
 - Auto-lock with password re-entry; session info panel
+- Temporary copies for external apps: unchanged ones are wiped on lock, changed ones are offered for re-import after unlock, leftovers of earlier runs are reported at start
+- Security warnings from the engine shown once per session
 - Progress indicators with elapsed and estimated remaining time, plus cancellation for supported operations
-- Node properties & permissions management, user list, key-tool dialogs
+- Node properties & permissions management (grant and revoke), user list, key-tool dialogs
 - Per-operation progress for long imports/exports
 
 ## Built-in text editor
@@ -80,7 +93,7 @@ A complete, categorized list of what TheVault does.
 - Binary files detected and shown read-only to prevent corruption
 
 ## Quality / build
-- xUnit test suite: crypto round-trips, journal tampering/truncation, freshness rollback + repair, anti-rollback anchor, rotation recovery, byte-fidelity, encoding detection, node-count, atomic-file
+- xUnit test suite: crypto round-trips, journal tampering/truncation, freshness rollback + repair, anti-rollback anchor, rotation recovery, byte-fidelity, encoding detection, node-count, atomic-file, simulated crashes at every commit step, v0.8 fixture migration, permission moves and revoke, session key cache
 - Warning-free build across the whole solution
 - Offscreen layout-audit tooling used to verify dialogs render without truncation/overlap (DPI-robust AutoSize layouts)
 

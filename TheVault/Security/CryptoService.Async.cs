@@ -10,7 +10,7 @@ public static partial class CryptoService
         string privatePem = ExportPrivatePem(rsa);
         string publicPem = ExportPublicPem(rsa);
         KdfInfo kdf = NewKdf();
-        EncryptedPacket privateKey = EncryptPacket(DeriveKey(password, kdf), Encoding.UTF8.GetBytes(privatePem), Encoding.UTF8.GetBytes("TheVault.KeyContainer:v1"));
+        EncryptedPacket privateKey = EncryptPrivateKeyPacket(password, kdf, privatePem);
         EncryptedKeyContainer value = new EncryptedKeyContainer
         {
             PublicPem = publicPem,

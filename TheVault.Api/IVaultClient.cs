@@ -1,6 +1,11 @@
 namespace TheVault.Api;
 
-public interface IVaultClient
+/// <summary>
+/// A session on one vault. The client derives the vault key and decrypts the private key once and reuses
+/// them for its later calls; <see cref="IDisposable.Dispose"/> zeroes and releases them, so dispose the
+/// client when the session ends.
+/// </summary>
+public interface IVaultClient : IDisposable
 {
     VaultConnectionOptions Connection { get; }
 
@@ -59,10 +64,20 @@ public interface IVaultClient
     VaultNodeDetails Grant(string vpath, string userPublicKeyPath, string rights = "read", string? name = null);
     Task<VaultNodeDetails> GrantAsync(string vpath, string userPublicKeyPath, string rights = "read", string? name = null, CancellationToken cancellationToken = default);
 
+    /// <summary>Revokes a user's grant on <paramref name="vpath"/>. <paramref name="user"/> is a key id, a
+    /// unique user name, or a public key file. Requires the admin right; the owner cannot be revoked.</summary>
+    VaultNodeDetails Revoke(string vpath, string user);
+    Task<VaultNodeDetails> RevokeAsync(string vpath, string user, CancellationToken cancellationToken = default);
+
     /// <summary>Verifies the vault's journal hash chain and freshness manifest. Returns the status
     /// messages on success; throws when an integrity check fails.</summary>
     IReadOnlyList<string> Verify();
     Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> VerifyAsync(CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
         VerifyAsync(cancellationToken);
+
+    /// <summary>Like <see cref="VerifyAsync(CancellationToken)"/>, but returns the result as a structured
+    /// report (counts, generation, warnings; the status lines are in <see cref="VaultVerificationReport.Messages"/>).
+    /// Throws when an integrity check fails.</summary>
+    Task<VaultVerificationReport> VerifyReportAsync(CancellationToken cancellationToken = default, int? maxDegreeOfParallelism = null);
 }

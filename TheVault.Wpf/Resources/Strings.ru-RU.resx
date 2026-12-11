@@ -964,7 +964,9 @@
     <value>Восстановить манифест</value>
   </data>
   <data name="RepairManifestWarning" xml:space="preserve">
-    <value>Восстановление признает текущие данные на диске действительными. Используйте его после сбоя, только если можете исключить подмену данных.</value>
+    <value>Хранилища в текущем формате: восстановление проверяет хранилище и удаляет файлы, на которые ничто не ссылается (остатки прерванных операций). Повреждённое или подменённое состояние оно никогда не признаёт действительным.
+
+Хранилища из TheVault 0.8, которые с тех пор не изменялись: восстановление признаёт текущие данные на диске действительными. Используйте его после сбоя, только если можете исключить подмену данных.</value>
   </data>
   <data name="Replace" xml:space="preserve">
     <value>Заменить</value>
@@ -1006,7 +1008,29 @@
     <value>Сбросить метку защиты от отката…</value>
   </data>
   <data name="ResetRollbackWarning" xml:space="preserve">
-    <value>Текущее состояние станет новой точкой отсчёта. Сбрасывайте метку только после намеренного восстановления более ранней резервной копии.</value>
+    <value>Текущее состояние станет новой точкой отсчёта.
+
+Продолжайте, только если вы сами восстановили более раннюю резервную копию этого хранилища. Иначе кто-то мог заменить папку хранилища старой копией: удалённые с тех пор файлы и отозванные с тех пор права доступа снова станут действительными.</value>
+  </data>
+  <data name="Revoke" xml:space="preserve">
+    <value>Отозвать</value>
+  </data>
+  <data name="RevokeAccess" xml:space="preserve">
+    <value>Отзыв доступа</value>
+  </data>
+  <data name="RevokeAccessAction" xml:space="preserve">
+    <value>Отозвать доступ…</value>
+  </data>
+  <data name="RevokeAccessConfirm" xml:space="preserve">
+    <value>Удалить прямое разрешение {0} на {1}?
+
+То, что было доступно {0} для чтения, уже могло быть скопировано. Версии, записанные с этого момента, шифруются новым ключом, который {0} больше не получит.</value>
+  </data>
+  <data name="RevokeSelectDirect" xml:space="preserve">
+    <value>Выберите прямое разрешение. Унаследованный доступ отзывается на папке, от которой он унаследован.</value>
+  </data>
+  <data name="RevokingPermissions" xml:space="preserve">
+    <value>Отзыв доступа…</value>
   </data>
   <data name="Rights" xml:space="preserve">
     <value>Права</value>
@@ -1586,5 +1610,39 @@
   </data>
   <data name="AboutTheVault" xml:space="preserve">
     <value>О TheVault</value>
+  </data>
+  <data name="VaultDamaged" xml:space="preserve">
+    <value>Хранилище повреждено или подменено</value>
+  </data>
+  <data name="VaultDamagedText" xml:space="preserve">
+    <value>Файлы хранилища не соответствуют его манифесту целостности. Прерванная операция не может этого вызвать: папка хранилища была изменена вне TheVault или носитель данных повреждён. Восстановите папку хранилища из резервной копии.</value>
+  </data>
+  <data name="SecurityWarning" xml:space="preserve">
+    <value>Предупреждение безопасности</value>
+  </data>
+  <data name="LeftoverCopies" xml:space="preserve">
+    <value>Найдены незащищённые рабочие копии</value>
+  </data>
+  <data name="LeftoverCopiesText" xml:space="preserve">
+    <value>Предыдущий сеанс оставил расшифрованные рабочие копии во временной папке. Они не зашифрованы; их может прочитать любой, у кого есть доступ к этой учётной записи Windows.{0}{0}{1}</value>
+  </data>
+  <data name="WipeLeftoverCopies" xml:space="preserve">
+    <value>Надёжно удалить</value>
+  </data>
+  <data name="Later" xml:space="preserve">
+    <value>Позже</value>
+  </data>
+  <data name="ReportCleaned" xml:space="preserve">
+    <value>Состояние хранилища сверено с манифестом целостности (поколение {0}). Ничего не пришлось признавать действительным.</value>
+  </data>
+  <data name="ReportRemoved" xml:space="preserve">
+    <value>Удалены остатки прерванных операций: файлов состояния — {0}, неиспользуемых файловых объектов — {1}.</value>
+  </data>
+  <data name="ReportWarningLine" xml:space="preserve">
+    <value>Предупреждение: {0}</value>
+  </data>
+  <data name="KeyPasswordMismatch" xml:space="preserve">
+    <value>Пароль ключа не подходит к файлу ключа, или файл повреждён. Использованный файл ключа:
+{0}</value>
   </data>
 </root>

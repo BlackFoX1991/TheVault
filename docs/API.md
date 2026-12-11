@@ -32,8 +32,13 @@ public sealed record VaultConnectionOptions(
 
 ```csharp
 var connection = new VaultConnectionOptions(@"C:\MyVault", "correct horse battery staple");
-IVaultClient client = toolkit.CreateClient(connection);
+using IVaultClient client = toolkit.CreateClient(connection);
 ```
+
+A client derives the vault key (Argon2id) and loads the private key once, on its first call, and
+reuses them for its later calls. `IVaultClient` is `IDisposable`: dispose the client when the session
+ends to zero the cached vault key and release the private key. If the vault password is rotated
+elsewhere, the client notices the changed key derivation parameters and derives again.
 
 ---
 
@@ -97,6 +102,7 @@ await client.WriteBytesAsync("/root/docs/data.bin", payload);
 await client.WriteFromFileAsync("/root/docs/report.pdf", @"C:\Temp\report.pdf");
 
 ImportResult imp = await client.ImportAsync(@"C:\Temp\photos", "/root/archive");   // file or directory
+// imp.ResolvedPath is where it landed: an existing folder as target gets the source name appended
 await client.ImportManyAsync(new[] { @"C:\a.txt", @"C:\b.txt" }, "/root/docs");    // batch (parallel)
 ```
 
@@ -119,6 +125,11 @@ await client.MoveAsync("/root/a-copy.txt", "/root/archive/a.txt");
 await client.DeleteAsync("/root/archive/a.txt");
 ```
 
+Access follows the location: a move drops rights inherited from the old parent folders and applies
+those of the new ones (direct grants stay). It throws `UnauthorizedAccessException` and changes
+nothing when a user would gain access to a file you cannot read. A copy gets a fresh file key and only
+the rights of its new location.
+
 ### Sharing
 
 ```csharp
@@ -127,12 +138,21 @@ VaultNodeDetails node = await client.GrantAsync(
     userPublicKeyPath: @"C:\Keys\bob.key.pub.pem",
     rights: "read,write",
     name: "Bob");
+
+// user: key id, unique user name, or public key file. The owner cannot be revoked.
+node = await client.RevokeAsync("/root/docs/report.txt", user: "Bob");
 ```
+
+Revoking cannot take back what was already read. Every write of a file uses a fresh file key, so
+later versions are unreadable for revoked users.
 
 ### Verifying
 
 ```csharp
-IReadOnlyList<string> messages = await client.VerifyAsync();   // throws if an integrity check fails
+VaultVerificationReport report = await client.VerifyReportAsync();   // throws if an integrity check fails
+// report.Generation, JournalEntries, FilesAuthenticated, FilesPresenceOnly, IsComplete,
+// report.Warnings (security warnings), report.Messages (the status lines)
+IReadOnlyList<string> messages = await client.VerifyAsync();         // status lines only
 ```
 
 Verification checks the freshness manifest, journal, and presence of all referenced objects.
@@ -153,9 +173,15 @@ PublicKeyExportResult e = await toolkit.ExportPublicKeyAsync(new PublicKeyExport
 await toolkit.SetVaultNameAsync(connection, "Personal");
 await toolkit.ChangeVaultPasswordAsync(connection, newVaultPassword: "new password");
 await toolkit.ChangeKeyPasswordAsync(@"C:\MyVault\keys\owner.key.json", "old", "new");
-await toolkit.RepairVaultAsync(connection);           // rebuild freshness manifest after a crash
+VaultVerificationReport r = await toolkit.RepairVaultReportAsync(connection);   // see below
 await toolkit.ResetRollbackAnchorAsync(connection);   // re-trust an intentionally restored snapshot
 ```
+
+The repair depends on the storage layout (`r.Outcome`). For a vault created or written by v0.9+
+(layout 2) it is `Cleaned`: the committed state is verified against the manifest (never re-blessed)
+and leftovers of interrupted operations are deleted. For a vault last written by v0.8 or earlier it
+is `ManifestRebuilt`: the freshness manifest is recomputed from the files on disk, so use it only
+after a crash. `RepairVaultAsync` does the same and returns the status lines.
 
 ---
 
@@ -177,14 +203,29 @@ await client.ImportAsync(@"C:\Temp\bigfolder", "/root/archive", options);
 
 ---
 
+## Security warnings
+
+Some conditions do not stop an operation but should be seen: an anti-rollback anchor that could not be
+verified and was ignored, a vault close to its nonce bound, or journal records of an interrupted write
+that were discarded. They appear in the returned messages as `WARNING: ...` lines, in
+`VaultVerificationReport.Warnings`, and as an event for the whole process:
+
+```csharp
+VaultWarnings.Raised += message => logger.LogWarning("{Message}", message);   // raised on the worker thread
+```
+
+---
+
 ## Error handling
 
 - Wrong vault password / tampered metadata -> `InvalidDataException`.
 - Missing rights -> `UnauthorizedAccessException`.
 - A wrong AES-GCM tag (tampered content/key) -> `AuthenticationTagMismatchException`.
-- Integrity failures (journal chain, freshness manifest, rollback) -> `InvalidDataException` with a
-  descriptive message; recover via `RepairVaultAsync` (crash) or `ResetRollbackAnchorAsync`
-  (intentional restore) only when appropriate.
+- Integrity failures (journal chain, freshness manifest, rollback, owner key changed) ->
+  `InvalidDataException` with a descriptive message. For a layout-1 vault a manifest mismatch after a
+  crash is recovered with `RepairVaultReportAsync`; in layout 2 a mismatch means tampering or a
+  storage fault ("...its storage is damaged"), and the remedy is a backup. Use
+  `ResetRollbackAnchorAsync` only after an intentional restore or owner change.
 
 ---
 

@@ -38,7 +38,7 @@ public sealed class ObjectStorageTests : IDisposable
         byte[] content = CryptoService.RandomBytes(4 * 1024 * 1024 + 100_000);
         await WriteSampleObjectAsync(content);
 
-        byte[] read = await VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, CancellationToken.None);
+        byte[] read = await VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, null, CancellationToken.None);
 
         Assert.Equal(content, read);
     }
@@ -68,7 +68,7 @@ public sealed class ObjectStorageTests : IDisposable
         }
 
         await File.WriteAllBytesAsync(_objectPath, stream.ToArray());
-        Assert.Equal(content, await VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, CancellationToken.None));
+        Assert.Equal(content, await VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, null, CancellationToken.None));
         await VaultObjectStorageService.VerifyObjectAsync(_objectPath, BindingId, _fileKey, content.LongLength, CancellationToken.None);
     }
 
@@ -83,7 +83,7 @@ public sealed class ObjectStorageTests : IDisposable
         await File.WriteAllBytesAsync(_objectPath, raw);
 
         await Assert.ThrowsAsync<InvalidDataException>(
-            () => VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, CancellationToken.None));
+            () => VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, null, CancellationToken.None));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class ObjectStorageTests : IDisposable
         await File.WriteAllBytesAsync(_objectPath, raw);
 
         await Assert.ThrowsAsync<InvalidDataException>(
-            () => VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, CancellationToken.None));
+            () => VaultObjectStorageService.ReadObjectBytesAsync(_objectPath, BindingId, _fileKey, null, CancellationToken.None));
     }
 
     public void Dispose()

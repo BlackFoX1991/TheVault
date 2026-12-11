@@ -32,7 +32,11 @@ internal static class Program
                     return;
                 case "repl":
                 case "shell":
-                    new Repl(commandLine).Run();
+                    using (Repl repl = new Repl(commandLine))
+                    {
+                        repl.Run();
+                    }
+
                     return;
                 case "info":
                     vaultService.Info(commandLine);
@@ -72,6 +76,9 @@ internal static class Program
                     return;
                 case "grant":
                     vaultService.Grant(commandLine);
+                    return;
+                case "revoke":
+                    vaultService.Revoke(commandLine);
                     return;
                 case "users":
                     vaultService.Users(commandLine);

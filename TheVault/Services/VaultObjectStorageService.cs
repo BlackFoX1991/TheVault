@@ -12,11 +12,14 @@ internal static class VaultObjectStorageService
     // v1 bound each chunk's AAD to (bindingId, chunkIndex) only, which leaves the (plaintext) chunk
     // count in the header unauthenticated - an attacker with file access could drop trailing chunks
     // and silently truncate the decrypted file. v2 additionally binds the total chunk count into the
-    // AAD, so removing a chunk makes the remaining chunks fail authentication. v1 objects stay
-    // readable.
+    // AAD, so removing a chunk makes the remaining chunks fail authentication. v3 switched to
+    // AES-GCM-SIV with a per-object key. v4 also binds each chunk's compression id and plaintext
+    // length into the AAD, so the (plaintext) chunk header can no longer be altered at all.
+    // Older objects stay readable; their chunk lengths are checked against the authenticated size.
     private const byte LegacyFormatVersion = 1;
     private const byte GcmFormatVersion = 2;
-    private const byte CurrentFormatVersion = 3;
+    private const byte SivFormatVersion = 3;
+    private const byte CurrentFormatVersion = 4;
     private const byte CompressionNone = 0;
     private const byte CompressionLzma2 = 1;
     private const int CompressionLevel = 4;
@@ -38,6 +41,28 @@ internal static class VaultObjectStorageService
     public static string CreateBindingId()
     {
         return Guid.NewGuid().ToString("N");
+    }
+
+    /// <summary>Whether <paramref name="fileName"/> has the shape of an object file this service creates
+    /// (a GUID in "N" format plus the binary or legacy JSON extension). Garbage collection deletes nothing
+    /// else from the objects folder.</summary>
+    public static bool IsObjectFileName(string fileName)
+    {
+        string stem;
+        if (fileName.EndsWith(BinaryObjectExtension, StringComparison.Ordinal))
+        {
+            stem = fileName[..^BinaryObjectExtension.Length];
+        }
+        else if (fileName.EndsWith(".json", StringComparison.Ordinal))
+        {
+            stem = fileName[..^".json".Length];
+        }
+        else
+        {
+            return false;
+        }
+
+        return stem.Length == 32 && stem.All(char.IsAsciiHexDigitLower);
     }
 
     public static bool IsLegacyObjectName(string objectName)
@@ -126,10 +151,13 @@ internal static class VaultObjectStorageService
         }, cancellationToken, 1024 * 128);
     }
 
+    /// <param name="expectedSize">The file size recorded in the (authenticated) vault metadata; the
+    /// object's plaintext header must agree with it. <c>null</c> only for callers without metadata.</param>
     public static async Task<byte[]> ReadObjectBytesAsync(
         string objectPath,
         string bindingId,
         byte[] fileKey,
+        long? expectedSize,
         CancellationToken cancellationToken,
         Action<long, long>? reportProgress = null,
         int? maxWorkers = null)
@@ -140,6 +168,7 @@ internal static class VaultObjectStorageService
 
         await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
+        EnsureExpectedSize(header, expectedSize);
         if (header.UncompressedSize > int.MaxValue)
         {
             throw new InvalidOperationException("The requested object is too large to be materialized as a byte array.");
@@ -162,6 +191,7 @@ internal static class VaultObjectStorageService
         string outputPath,
         string bindingId,
         byte[] fileKey,
+        long? expectedSize,
         CancellationToken cancellationToken,
         Action<long, long>? reportProgress = null,
         int? maxWorkers = null)
@@ -173,21 +203,25 @@ internal static class VaultObjectStorageService
 
         await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
+        EnsureExpectedSize(header, expectedSize);
         await AtomicFile.WriteAsync(outputPath, destinationStream =>
             ReadObjectToStreamCoreAsync(sourceStream, destinationStream, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers),
             cancellationToken, 1024 * 128, flushToDisk: false);
     }
 
+    /// <summary>
+    /// Re-encrypts an object chunk by chunk into a new object (new binding, and for a copy a new file
+    /// key), never materializing the whole plaintext.
+    /// </summary>
     internal static async Task CopyObjectAsync(
         string sourcePath, string destinationPath, string sourceBindingId, string destinationBindingId,
-        string virtualPath, long expectedSize, byte[] fileKey, bool compress, CancellationToken cancellationToken,
-        Action<long, long> reportProgress, int? maxWorkers)
+        string virtualPath, long expectedSize, byte[] sourceFileKey, byte[] destinationFileKey, bool compress,
+        CancellationToken cancellationToken, Action<long, long> reportProgress, int? maxWorkers)
     {
         await using FileStream source = new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
-        if (header.UncompressedSize != expectedSize)
-            throw new InvalidDataException("Object header size does not match the file metadata.");
+        EnsureExpectedSize(header, expectedSize);
 
         await AtomicFile.WriteAsync(destinationPath, async destination =>
         {
@@ -197,13 +231,10 @@ internal static class VaultObjectStorageService
                 _ => new ValueTask<StoredChunk>(ReadChunkAsync(source, cancellationToken)),
                 (index, chunk) =>
                 {
-                    byte[] plaintext = DecryptChunk(chunk, sourceBindingId, index, header.ChunkCount, header.FormatVersion, fileKey);
+                    byte[] plaintext = DecryptChunk(chunk, sourceBindingId, index, header, sourceFileKey);
                     try
                     {
-                        int expectedLength = (int)Math.Min(ChunkPlaintextBytes, expectedSize - (long)index * ChunkPlaintextBytes);
-                        if (plaintext.Length != expectedLength)
-                            throw new InvalidDataException("Decoded object chunk size does not match the file metadata.");
-                        return CreateStoredChunk(plaintext, virtualPath, destinationBindingId, index, header.ChunkCount, fileKey, compress);
+                        return CreateStoredChunk(plaintext, virtualPath, destinationBindingId, index, header.ChunkCount, destinationFileKey, compress);
                     }
                     finally
                     {
@@ -226,17 +257,21 @@ internal static class VaultObjectStorageService
     {
         await using FileStream source = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
-        if (header.UncompressedSize != expectedSize)
+        EnsureExpectedSize(header, expectedSize);
+        await ReadObjectToStreamCoreAsync(source, Stream.Null, bindingId, fileKey, header, cancellationToken, null, maxWorkers);
+    }
+
+    private static void EnsureExpectedSize(StoredObjectHeader header, long? expectedSize)
+    {
+        if (expectedSize is long size && header.UncompressedSize != size)
         {
             throw new InvalidDataException("Object header size does not match the file metadata.");
         }
-
-        long decodedSize = await ReadObjectToStreamCoreAsync(source, Stream.Null, bindingId, fileKey, header, cancellationToken, null, maxWorkers);
-        if (decodedSize != expectedSize || source.Position != source.Length)
-        {
-            throw new InvalidDataException("Decoded object size or end of file does not match the file metadata.");
-        }
     }
+
+    /// <summary>The plaintext length chunk <paramref name="index"/> must have, given the header size.</summary>
+    private static int ExpectedChunkLength(StoredObjectHeader header, int index) =>
+        (int)Math.Min(ChunkPlaintextBytes, header.UncompressedSize - (long)index * ChunkPlaintextBytes);
 
     private static async Task<long> ReadObjectToStreamCoreAsync(
         Stream sourceStream,
@@ -251,7 +286,7 @@ internal static class VaultObjectStorageService
         long writtenBytes = 0L;
         await ProcessChunksAsync(header.ChunkCount, maxWorkers, cancellationToken,
             _ => new ValueTask<StoredChunk>(ReadChunkAsync(sourceStream, cancellationToken)),
-            (index, chunk) => DecryptChunk(chunk, bindingId, index, header.ChunkCount, header.FormatVersion, fileKey),
+            (index, chunk) => DecryptChunk(chunk, bindingId, index, header, fileKey),
             async plaintext =>
             {
                 try
@@ -265,6 +300,18 @@ internal static class VaultObjectStorageService
                     CryptographicOperations.ZeroMemory(plaintext);
                 }
             }, discard: plaintext => CryptographicOperations.ZeroMemory(plaintext));
+
+        // Every chunk is length-checked in DecryptChunk, so these hold unless the header itself lies;
+        // they are cheap and keep a decoded stream from ever silently differing from the header.
+        if (writtenBytes != header.UncompressedSize)
+        {
+            throw new InvalidDataException("Decoded object size does not match the object header.");
+        }
+
+        if (sourceStream.CanSeek && sourceStream.Position != sourceStream.Length)
+        {
+            throw new InvalidDataException("Unexpected trailing data in the object.");
+        }
 
         return writtenBytes;
     }
@@ -339,7 +386,7 @@ internal static class VaultObjectStorageService
             }
         }
 
-        byte[] aad = BuildChunkAad(bindingId, chunkIndex, chunkCount, CurrentFormatVersion);
+        byte[] aad = BuildChunkAad(bindingId, chunkIndex, chunkCount, CurrentFormatVersion, compressionAlgorithm, plaintextChunk.Length);
         byte[] objectKey = DeriveObjectKey(fileKey, bindingId);
         try
         {
@@ -352,11 +399,22 @@ internal static class VaultObjectStorageService
         }
     }
 
-    private static byte[] DecryptChunk(StoredChunk chunk, string bindingId, int chunkIndex, int chunkCount, byte formatVersion, byte[] fileKey)
+    private static byte[] DecryptChunk(StoredChunk chunk, string bindingId, int chunkIndex, StoredObjectHeader header, byte[] fileKey)
     {
-        byte[] aad = BuildChunkAad(bindingId, chunkIndex, chunkCount, formatVersion);
+        // The chunk's plaintext length is fully determined by the (authenticated) object size. In
+        // objects before v4 the per-chunk header fields are not covered by the AEAD tag, so enforce it
+        // here: together with the payload-length check below this pins an uncompressed chunk to its
+        // exact bytes and turns a flipped compression id into an error instead of garbage output.
+        int expectedLength = ExpectedChunkLength(header, chunkIndex);
+        if (chunk.UncompressedLength != expectedLength)
+        {
+            throw new InvalidDataException("Object chunk length does not match the object size.");
+        }
+
+        byte formatVersion = header.FormatVersion;
+        byte[] aad = BuildChunkAad(bindingId, chunkIndex, header.ChunkCount, formatVersion, chunk.CompressionAlgorithm, chunk.UncompressedLength);
         byte[] payload;
-        if (formatVersion == CurrentFormatVersion)
+        if (formatVersion >= SivFormatVersion)
         {
             byte[] objectKey = DeriveObjectKey(fileKey, bindingId);
             try
@@ -374,6 +432,12 @@ internal static class VaultObjectStorageService
         }
         if (chunk.CompressionAlgorithm == CompressionNone)
         {
+            if (payload.Length != expectedLength)
+            {
+                CryptographicOperations.ZeroMemory(payload);
+                throw new InvalidDataException("Object chunk length does not match the object size.");
+            }
+
             return payload;
         }
 
@@ -429,7 +493,7 @@ internal static class VaultObjectStorageService
 
         byte[] preamble = await ReadExactAsync(stream, 4, cancellationToken);
         byte formatVersion = preamble[0];
-        if (formatVersion is not (LegacyFormatVersion or GcmFormatVersion or CurrentFormatVersion))
+        if (formatVersion is not (LegacyFormatVersion or GcmFormatVersion or SivFormatVersion or CurrentFormatVersion))
         {
             throw new InvalidDataException($"Unsupported object file version: {formatVersion}");
         }
@@ -504,13 +568,14 @@ internal static class VaultObjectStorageService
         }
     }
 
-    private static byte[] BuildChunkAad(string bindingId, int chunkIndex, int chunkCount, byte formatVersion)
+    internal static byte[] BuildChunkAad(string bindingId, int chunkIndex, int chunkCount, byte formatVersion, byte compressionAlgorithm, int plaintextLength)
     {
         return formatVersion switch
         {
             LegacyFormatVersion => Encoding.UTF8.GetBytes($"TheVault.Object:{bindingId}:{chunkIndex}"),
             GcmFormatVersion => Encoding.UTF8.GetBytes($"TheVault.Object:v2:{bindingId}:{chunkIndex}/{chunkCount}"),
-            _ => Encoding.UTF8.GetBytes(FormattableString.Invariant($"TheVault.Object:v3:{bindingId}:{chunkIndex}/{chunkCount}"))
+            SivFormatVersion => Encoding.UTF8.GetBytes(FormattableString.Invariant($"TheVault.Object:v3:{bindingId}:{chunkIndex}/{chunkCount}")),
+            _ => Encoding.UTF8.GetBytes(FormattableString.Invariant($"TheVault.Object:v4:{bindingId}:{chunkIndex}/{chunkCount}:{compressionAlgorithm}:{plaintextLength}"))
         };
     }
 
