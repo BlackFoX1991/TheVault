@@ -11,11 +11,23 @@ namespace TheVault.Services;
 /// <para>Trust-on-first-use and best-effort by design: a missing anchor (fresh medium) is simply
 /// established, never blocked, and writing the anchor never fails an operation (e.g. read-only USB).
 /// Only a <em>confirmed</em> generation regression throws. This keeps the vault fully portable.</para>
+///
+/// <para>Anchor v2 additionally pins the vault owner's key id. The owner key decides who receives a
+/// slot for every new file, and anyone with the vault password can rewrite the metadata; a changed
+/// owner id is therefore reported like a rollback, and re-trusting it is an explicit decision
+/// ('reset-anchor').</para>
 /// </summary>
 internal static class VaultAnchorStore
 {
+    private const int CurrentVersion = 2;
+
     public sealed class AnchorEntry
     {
+        /// <summary>0/1 = legacy entry (no owner pin), 2 = owner id pinned and covered by the MAC.</summary>
+        public int Version { get; set; }
+
+        public string? OwnerId { get; set; }
+
         public long Generation { get; set; }
 
         public string? JournalHeadHash { get; set; }
@@ -37,13 +49,15 @@ internal static class VaultAnchorStore
         return CryptoService.DeriveSubKey(vaultKey, "TheVault.AnchorMac:v1:" + vaultId);
     }
 
-    private static string ComputeMac(byte[] vaultKey, string vaultId, long generation, string? journalHeadHash)
+    private static string ComputeMac(byte[] vaultKey, string vaultId, int version, long generation, string? journalHeadHash, string? ownerId)
     {
         byte[] macKey = AnchorMacKey(vaultKey, vaultId);
         try
         {
-            byte[] message = Encoding.UTF8.GetBytes($"{vaultId}|{generation}|{journalHeadHash ?? string.Empty}");
-            return CryptoService.ComputeMac(macKey, message);
+            string text = version >= CurrentVersion
+                ? $"v2|{vaultId}|{generation}|{journalHeadHash ?? string.Empty}|{(ownerId ?? string.Empty).ToLowerInvariant()}"
+                : $"{vaultId}|{generation}|{journalHeadHash ?? string.Empty}";
+            return CryptoService.ComputeMac(macKey, Encoding.UTF8.GetBytes(text));
         }
         finally
         {
@@ -88,12 +102,21 @@ internal static class VaultAnchorStore
             return; // first sight
         }
 
-        string expectedMac = ComputeMac(vaultKey, metadata.VaultId, entry.Generation, entry.JournalHeadHash);
+        string expectedMac = ComputeMac(vaultKey, metadata.VaultId, entry.Version, entry.Generation, entry.JournalHeadHash, entry.OwnerId);
         if (!CryptoService.FixedTimeEqualsBase64(expectedMac, entry.MacBase64))
         {
             // Tampered or stale anchor; do not block (TOFU), but make it visible.
-            VaultOutput.Write($"WARNING: anti-rollback anchor for this vault is unverifiable and was ignored ({anchorPath}).");
+            // The open that follows re-records the anchor from the current state (trust on first use).
+            VaultOutput.Warn($"The anti-rollback anchor for this vault could not be verified ({anchorPath}). It is replaced with the current vault state, so a rollback to an older copy before this point is not detected. If you did not change the key folder, check that the vault was not restored from an older copy.");
             return;
+        }
+
+        if (entry.Version >= CurrentVersion
+            && !string.Equals(entry.OwnerId ?? string.Empty, metadata.OwnerId ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                $"Owner key changed: the anchor next to your key pins the vault owner '{entry.OwnerId}', but the vault now names '{metadata.OwnerId}'. " +
+                "Someone with the vault password may have replaced the owner key. If this change is intended, re-trust the vault with 'reset-anchor': " + anchorPath);
         }
 
         if (metadata.Generation < entry.Generation)
@@ -127,19 +150,25 @@ internal static class VaultAnchorStore
             Dictionary<string, AnchorEntry> map = LoadMap(anchorPath);
 
             // Skip a redundant write (e.g. on a read-only open) when the anchor is already current.
+            string mac = ComputeMac(vaultKey, metadata.VaultId, CurrentVersion, metadata.Generation, metadata.JournalHeadHash, metadata.OwnerId);
             if (map.TryGetValue(metadata.VaultId, out AnchorEntry? current)
+                && current.Version == CurrentVersion
                 && current.Generation == metadata.Generation
                 && string.Equals(current.JournalHeadHash ?? string.Empty, metadata.JournalHeadHash ?? string.Empty, StringComparison.Ordinal)
-                && CryptoService.FixedTimeEqualsBase64(ComputeMac(vaultKey, metadata.VaultId, metadata.Generation, metadata.JournalHeadHash), current.MacBase64))
+                && string.Equals(current.OwnerId ?? string.Empty, metadata.OwnerId ?? string.Empty, StringComparison.OrdinalIgnoreCase)
+                && CryptoService.FixedTimeEqualsBase64(mac, current.MacBase64))
             {
                 return;
             }
 
+            // Writing always upgrades a legacy (v1) entry to v2 and pins the owner it was verified against.
             map[metadata.VaultId] = new AnchorEntry
             {
+                Version = CurrentVersion,
+                OwnerId = metadata.OwnerId,
                 Generation = metadata.Generation,
                 JournalHeadHash = metadata.JournalHeadHash,
-                MacBase64 = ComputeMac(vaultKey, metadata.VaultId, metadata.Generation, metadata.JournalHeadHash),
+                MacBase64 = mac,
                 UpdatedUtc = DateTimeOffset.UtcNow.ToString("O")
             };
 

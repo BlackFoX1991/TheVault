@@ -1,5 +1,6 @@
 using TheVault.Cli;
 using TheVault.Services;
+using Xunit;
 
 namespace TheVault.Tests;
 
@@ -24,6 +25,58 @@ internal sealed class TestVault : IDisposable
 
     public string KeyPath => Path.Combine(VaultPath, "keys", "owner.key.json");
 
+    /// <summary>The vault password (and, by default, the owner key password).</summary>
+    public string VaultPassword { get; private init; } = Password;
+
+    /// <summary>Password of the v0.8 fixture vault (see Fixtures/v0.8/README.md).</summary>
+    public const string FixturePassword = "fixture vault password";
+
+    /// <summary>
+    /// Copies the vault fixture <paramref name="name"/> (a folder under Fixtures/ with <c>vault/</c> and
+    /// <c>users/</c>) into a throwaway folder and returns a helper for it.
+    /// </summary>
+    public static TestVault CreateFromFixture(string name, string vaultPassword = FixturePassword)
+    {
+        string source = Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
+        string root = Path.Combine(Path.GetTempPath(), "thevault-tests", Guid.NewGuid().ToString("N"));
+        CopyDirectory(source, root);
+        return new TestVault(root) { VaultPassword = vaultPassword };
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string file in Directory.GetFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+        }
+
+        foreach (string directory in Directory.GetDirectories(source))
+        {
+            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+        }
+    }
+
+    /// <summary>The second user of the v0.8 fixture.</summary>
+    public UserKey FixtureBob => new("bob", Path.Combine(Root, "users", "bob.key.json"), Path.Combine(Root, "users", "bob.key.pub.pem"), "bob key password");
+
+    /// <summary>The plaintext (bootstrap) part of vault.json: version, index file name, KDF.</summary>
+    public TheVault.Models.VaultMetadata ReadMetadata()
+    {
+        return System.Text.Json.JsonSerializer.Deserialize<TheVault.Models.VaultMetadata>(
+            File.ReadAllText(Path.Combine(VaultPath, "vault.json")), TheVault.Serialization.JsonOptions.Pretty)!;
+    }
+
+    /// <summary>Full path of the index file the committed metadata names.</summary>
+    public string IndexPath => Path.Combine(VaultPath, ReadMetadata().IndexFile);
+
+    /// <summary>The segment file of <paramref name="dirPath"/> (layout 2: exactly one file per directory hash).</summary>
+    public string SegmentPathOf(string dirPath)
+    {
+        string hash = VaultNodeStore.HashDir(dirPath);
+        return Assert.Single(Directory.GetFiles(Path.Combine(VaultPath, "segments"), hash + "-*.seg"));
+    }
+
     public static TestVault CreateEmpty()
     {
         string root = Path.Combine(Path.GetTempPath(), "thevault-tests", Guid.NewGuid().ToString("N"));
@@ -44,7 +97,7 @@ internal sealed class TestVault : IDisposable
         Dictionary<string, string> map = new(StringComparer.OrdinalIgnoreCase)
         {
             ["path"] = VaultPath,
-            ["pass"] = Password,
+            ["pass"] = VaultPassword,
             // Weak KDF so test vaults derive keys quickly; persisted in metadata and reused on open.
             ["argon-memory"] = "8",
             ["argon-iterations"] = "1",
@@ -58,12 +111,19 @@ internal sealed class TestVault : IDisposable
         return CommandLine.From(command, map);
     }
 
-    public async Task<List<string>> RunAsync(string command, params (string Key, string Value)[] options)
+    public Task<List<string>> RunAsync(string command, params (string Key, string Value)[] options) =>
+        ExecuteAsync(Cli(command, options));
+
+    /// <summary>Runs a command as <paramref name="user"/> (vault password + that user's key).</summary>
+    public Task<List<string>> RunAsAsync(UserKey user, string command, params (string Key, string Value)[] options) =>
+        ExecuteAsync(CliAs(user, command, options));
+
+    private static async Task<List<string>> ExecuteAsync(CommandLine cli)
     {
+        string command = cli.Command!;
         List<string> output = new();
         using (VaultOutput.Redirect(output.Add))
         {
-            CommandLine cli = Cli(command, options);
             VaultService service = new();
             switch (command)
             {
@@ -85,6 +145,33 @@ internal sealed class TestVault : IDisposable
                 case "change-password":
                     await service.ChangeVaultPasswordAsync(cli);
                     break;
+                case "import":
+                    await service.ImportFileAsync(cli);
+                    break;
+                case "move":
+                    await service.MoveAsync(cli);
+                    break;
+                case "copy":
+                    await service.CopyAsync(cli);
+                    break;
+                case "grant":
+                    await service.GrantAsync(cli);
+                    break;
+                case "revoke":
+                    await service.RevokeAsync(cli);
+                    break;
+                case "ls":
+                    await service.ListAsync(cli);
+                    break;
+                case "tree":
+                    await service.TreeAsync(cli);
+                    break;
+                case "users":
+                    await service.UsersAsync(cli);
+                    break;
+                case "info":
+                    await service.InfoAsync(cli);
+                    break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(command), command, "Unhandled test command.");
             }
@@ -92,6 +179,54 @@ internal sealed class TestVault : IDisposable
 
         return output;
     }
+
+    /// <summary>A second user's encrypted key pair, created outside the vault folder.</summary>
+    public sealed record UserKey(string Name, string KeyPath, string PublicKeyPath, string Password);
+
+    /// <summary>Creates an encrypted key pair for another user (its own key password) next to the vault.</summary>
+    public async Task<UserKey> CreateUserKeyAsync(string name)
+    {
+        string keyPath = Path.Combine(Root, "users", name + ".key.json");
+        string password = name + " key password";
+        CommandLine cli = CommandLine.From("keygen", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["key"] = keyPath,
+            ["key-pass"] = password,
+        });
+        using (VaultOutput.Redirect(_ => { }))
+        {
+            await new VaultService().KeyGenAsync(cli);
+        }
+
+        return new UserKey(name, keyPath, TheVault.Security.CryptoService.GetPublicKeySidecarPath(keyPath), password);
+    }
+
+    /// <summary>Command line that opens the vault as <paramref name="user"/> (vault password + that user's key).</summary>
+    public CommandLine CliAs(UserKey user, string command, params (string Key, string Value)[] options)
+    {
+        CommandLine cli = Cli(command, options);
+        cli.Options["key"] = user.KeyPath;
+        cli.Options["key-pass"] = user.Password;
+        return cli;
+    }
+
+    /// <summary>Reads a file as <paramref name="user"/>.</summary>
+    public async Task<string> ReadTextAsAsync(UserKey user, string vpath)
+    {
+        byte[] bytes = await new VaultService().ReadFileBytesAsync(CliAs(user, "cat", ("vpath", vpath)));
+        return System.Text.Encoding.UTF8.GetString(bytes);
+    }
+
+    /// <summary>Imports <paramref name="text"/> as a file at <paramref name="vpath"/> (via a temp source file).</summary>
+    public async Task ImportTextAsync(string vpath, string text)
+    {
+        string source = Path.Combine(Root, "src-" + Guid.NewGuid().ToString("N"), VfsNameOf(vpath));
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        await File.WriteAllTextAsync(source, text);
+        await RunAsync("import", ("src", source), ("vpath", vpath));
+    }
+
+    private static string VfsNameOf(string vpath) => vpath[(vpath.LastIndexOf('/') + 1)..];
 
     public async Task WriteTextAsync(string vpath, string text)
     {

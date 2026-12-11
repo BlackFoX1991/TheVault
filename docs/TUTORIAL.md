@@ -20,7 +20,8 @@ TheVault init --path C:\MyVault --pass "correct horse battery staple"
 What happened:
 
 - `C:\MyVault\vault.json` - MAC-protected metadata (format, version, KDF parameters, encrypted fields).
-- `C:\MyVault\index.enc` - the encrypted node index.
+- `C:\MyVault\index-<tag>.enc` - the encrypted node index. A change writes new state files
+  instead of overwriting old ones, and `vault.json` names the current ones.
 - `C:\MyVault\keys\owner.key.json` - your **encrypted private key** (the "owner key").
 - `C:\MyVault\keys\owner.key.pub.pem` - the matching public key (safe to share).
 - A `/` root and a `/root` working directory are created for you.
@@ -114,6 +115,16 @@ See who has access:
 TheVault users --path C:\MyVault --pass "..."
 ```
 
+Take a grant back with `revoke` (by key id, name, or public key file). Bob keeps what he already
+read, but every later version of the file is encrypted with a new key that he does not get:
+
+```powershell
+TheVault revoke --path C:\MyVault --pass "..." --vpath /root/docs/report.txt --user Bob
+```
+
+> Access follows the location: moving a file into another folder applies that folder's
+> permissions, and a copy only gets the permissions of where it is copied to.
+
 ---
 
 ## 5. Verify integrity
@@ -125,7 +136,9 @@ TheVault verify --path C:\MyVault --pass "..."
 ```
 
 This checks the journal hash chain, every entry's signature, and the freshness manifest for the
-index and every segment. If it ever followed a crash (not tampering), rebuild the manifest:
+index and every segment. A crash cannot leave the vault inconsistent: it keeps either the state
+before or after the interrupted change. `--repair` deletes the leftovers of such a change (it never
+accepts a mismatching state as valid):
 
 ```powershell
 TheVault verify --path C:\MyVault --pass "..." --repair
@@ -139,7 +152,7 @@ TheVault verify --path C:\MyVault --pass "..." --repair
 # Give the vault a friendly name
 TheVault set-name --path C:\MyVault --pass "..." --name "Personal"
 
-# Rotate the vault password (re-encrypts index, segments, journal under a new key)
+# Rotate the vault password (rewrites index, segments, journal under a new key in one atomic step)
 TheVault change-password --path C:\MyVault --pass "..."   # prompts for the new one
 
 # Re-wrap the owner key with a new key password

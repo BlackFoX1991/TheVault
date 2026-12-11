@@ -1,12 +1,13 @@
 namespace TheVault.Cli;
 
-public sealed class Repl
+public sealed class Repl : IDisposable
 {
     private sealed record ParsedInput(List<string> Positionals, Dictionary<string, string> Options);
 
     private readonly CommandLine _baseCli;
 
-    private readonly VaultService _service = new VaultService();
+    // One REPL session derives the vault key and decrypts the private key once.
+    private readonly VaultService _service = new VaultService(cacheCredentials: true);
 
     private readonly string? _scriptPath;
 
@@ -18,6 +19,11 @@ public sealed class Repl
     {
         _baseCli = baseCli;
         _scriptPath = baseCli.Get("script");
+    }
+
+    public void Dispose()
+    {
+        _service.Dispose();
     }
 
     public void Run()
@@ -127,6 +133,9 @@ public sealed class Repl
                 return true;
             case "grant":
                 RunGrant(list);
+                return true;
+            case "revoke":
+                RunRevoke(list);
                 return true;
             case "users":
                 _service.Users(BuildCli("users"));
@@ -274,6 +283,31 @@ public sealed class Repl
         else
         {
             _service.Grant(BuildCli("grant", options));
+        }
+    }
+
+    private void RunRevoke(IReadOnlyList<string> tokens)
+    {
+        ParsedInput parsedInput = ParseOptions(tokens.Skip(1).ToList());
+        if (parsedInput.Positionals.Count < 1)
+        {
+            Console.Error.WriteLine("Usage: revoke <vpath> --user <key id|name|public.pem>");
+            Console.Error.WriteLine("   or: revoke <vpath> <key id|name|public.pem>");
+            return;
+        }
+        Dictionary<string, string> options = parsedInput.Options;
+        options["vpath"] = ResolveVPath(parsedInput.Positionals[0]);
+        if (!options.ContainsKey("user") && parsedInput.Positionals.Count >= 2)
+        {
+            options["user"] = parsedInput.Positionals[1];
+        }
+        if (!options.ContainsKey("user"))
+        {
+            Console.Error.WriteLine("Missing --user <key id|name|public.pem>.");
+        }
+        else
+        {
+            _service.Revoke(BuildCli("revoke", options));
         }
     }
 
@@ -532,6 +566,6 @@ public sealed class Repl
 
     private static void PrintHelp()
     {
-        Console.WriteLine("REPL commands:\n  pwd                                 Show current virtual directory\n  whoami                              Show active vault/key/user context\n  cd <vpath>                          Change current virtual directory\n  ls [vpath]                          List directory\n  tree [vpath]                        Print tree\n  mkdir <vpath>                       Create virtual directory\n  cat <vpath>                         Print virtual text file\n  write <vpath> <text>                Write text into virtual file\n  write <vpath> --src <file>          Write real file content into virtual file\n  import <source-file-or-dir> [vpath] Import real file or directory. If vpath is omitted, current dir is used\n  export <vpath> <output-file>        Export virtual file\n  grant <vpath> <public.pem> [rights] Grant rights, e.g. read or read,write\n  users                               List known users\n  info                                Show vault information\n  public-key --key <file> --out <pem> Export public key\n  keygen --key <file> --pass <pass>   Create encrypted key container\n  clear                               Clear console\n  help                                Show this help\n  exit                                Leave REPL\n\nPath handling:\n  Relative paths are resolved from the current virtual directory.\n  Absolute virtual paths start with '/'.\n  '~' jumps to /root.\n  Quoted text may span multiple lines until the closing quote is entered.\n  `repl --script <file>` runs one REPL command per line from a script file.\n\nExamples:\n  cd /root\n  mkdir docs\n  import C:\\Temp\\a.txt docs/a.txt\n  import C:\\Temp\\photos /root/archive\n  cat docs/a.txt\n  write notes.txt \"hello from repl\"\n  export docs/a.txt C:\\Temp\\a.out.txt");
+        Console.WriteLine("REPL commands:\n  pwd                                 Show current virtual directory\n  whoami                              Show active vault/key/user context\n  cd <vpath>                          Change current virtual directory\n  ls [vpath]                          List directory\n  tree [vpath]                        Print tree\n  mkdir <vpath>                       Create virtual directory\n  cat <vpath>                         Print virtual text file\n  write <vpath> <text>                Write text into virtual file\n  write <vpath> --src <file>          Write real file content into virtual file\n  import <source-file-or-dir> [vpath] Import real file or directory. If vpath is omitted, current dir is used\n  export <vpath> <output-file>        Export virtual file\n  grant <vpath> <public.pem> [rights] Grant rights, e.g. read or read,write\n  revoke <vpath> <user>                Revoke a grant (key id, user name or public.pem)\n  users                               List known users\n  info                                Show vault information\n  public-key --key <file> --out <pem> Export public key\n  keygen --key <file> --pass <pass>   Create encrypted key container\n  clear                               Clear console\n  help                                Show this help\n  exit                                Leave REPL\n\nPath handling:\n  Relative paths are resolved from the current virtual directory.\n  Absolute virtual paths start with '/'.\n  '~' jumps to /root.\n  Quoted text may span multiple lines until the closing quote is entered.\n  `repl --script <file>` runs one REPL command per line from a script file.\n\nExamples:\n  cd /root\n  mkdir docs\n  import C:\\Temp\\a.txt docs/a.txt\n  import C:\\Temp\\photos /root/archive\n  cat docs/a.txt\n  write notes.txt \"hello from repl\"\n  export docs/a.txt C:\\Temp\\a.out.txt");
     }
 }

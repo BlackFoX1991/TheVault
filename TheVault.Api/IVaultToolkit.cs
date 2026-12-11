@@ -18,6 +18,11 @@ public interface IVaultToolkit
     IReadOnlyList<string> RepairVault(VaultConnectionOptions connection);
     Task<IReadOnlyList<string>> RepairVaultAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default);
 
+    /// <summary>Like <see cref="RepairVaultAsync"/>, but returns a structured report. For a layout-2 vault
+    /// (v0.9+) the repair never re-blesses: it verifies the committed state and removes leftovers of
+    /// interrupted operations (<see cref="VaultVerificationOutcome.Cleaned"/>).</summary>
+    Task<VaultVerificationReport> RepairVaultReportAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default);
+
     /// <summary>Sets (or clears, when <paramref name="newName"/> is null/empty) the friendly vault name
     /// stored in the MAC-protected <c>vault.json</c>. Requires the vault password (in the connection).</summary>
     IReadOnlyList<string> SetVaultName(VaultConnectionOptions connection, string? newName);

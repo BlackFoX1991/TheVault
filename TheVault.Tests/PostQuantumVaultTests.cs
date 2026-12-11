@@ -32,7 +32,7 @@ public sealed class PostQuantumVaultTests
         await vault.RunAsync("init", ("profile", "post-quantum"));
         VaultOverview overview = await vault.GetOverviewAsync();
         Assert.Equal(VaultCryptoProfile.PostQuantum, overview.CryptoProfile);
-        Assert.Equal(VaultMetadata.PostQuantumGcmSivVersion, overview.Version);
+        Assert.Equal(VaultMetadata.PostQuantumShadowVersion, overview.Version);
         await vault.RunAsync("mkdir", ("vpath", "/root/shared"));
         await vault.WriteTextAsync("/root/shared/data.txt", "owner payload");
 

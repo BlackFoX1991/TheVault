@@ -100,6 +100,34 @@ internal static class AtomicFile
         }
     }
 
+    /// <summary>
+    /// Copies <paramref name="sourcePath"/> over <paramref name="destinationPath"/> atomically and durably:
+    /// the bytes are written to a temp file, flushed to the physical medium, then renamed over the target.
+    /// Unlike <see cref="File.Copy(string,string,bool)"/>, a power loss can neither leave a half-written
+    /// target nor a target whose data never reached the disk.
+    /// </summary>
+    public static void CopyDurable(string sourcePath, string destinationPath)
+    {
+        EnsureDirectory(destinationPath);
+        string tempPath = GetTempPath(destinationPath);
+        try
+        {
+            using (FileStream source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (FileStream destination = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                source.CopyTo(destination);
+                destination.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, destinationPath, overwrite: true);
+        }
+        catch
+        {
+            TryDelete(tempPath);
+            throw;
+        }
+    }
+
     private static string GetTempPath(string path)
     {
         return path + ".tmp-" + Guid.NewGuid().ToString("N");

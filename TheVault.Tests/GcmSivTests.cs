@@ -55,10 +55,10 @@ public sealed class GcmSivTests
 
         VaultMetadata metadata = JsonSerializer.Deserialize<VaultMetadata>(
             await File.ReadAllTextAsync(Path.Combine(vault.VaultPath, "vault.json")), JsonOptions.Pretty)!;
-        Assert.Equal(VaultMetadata.RsaGcmSivVersion, metadata.Version);
+        Assert.Equal(VaultMetadata.RsaShadowVersion, metadata.Version);
         Assert.Equal(CryptoService.GcmSivAlgorithm, metadata.EncryptedMeta!.Algorithm);
         Assert.Equal(CryptoService.GcmSivAlgorithm,
-            (await ReadPacketAsync(Path.Combine(vault.VaultPath, "index.enc"))).Algorithm);
+            (await ReadPacketAsync(vault.IndexPath)).Algorithm);
 
         foreach (string segment in Directory.GetFiles(Path.Combine(vault.VaultPath, "segments"), "*.seg"))
         {
@@ -71,7 +71,7 @@ public sealed class GcmSivTests
         Assert.Equal(CryptoService.GcmSivAlgorithm, key.PrivateKey.Algorithm);
 
         string objectPath = Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "objects"), "*.blob"));
-        Assert.Equal(3, (await File.ReadAllBytesAsync(objectPath))[4]);
+        Assert.Equal(4, (await File.ReadAllBytesAsync(objectPath))[4]); // object format v4 (chunk header bound into the AAD)
         Assert.Contains(await vault.RunAsync("verify"), line => line.Contains("1 file(s) authenticated", StringComparison.Ordinal));
     }
 

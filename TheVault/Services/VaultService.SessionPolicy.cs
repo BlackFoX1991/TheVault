@@ -40,8 +40,8 @@ public sealed partial class VaultService
         byte[] journalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(ctx.Metadata.VaultId));
         try
         {
-            List<JournalEntry> entries = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, journalKey, ctx.Metadata.VaultId,
-                strict: true, cancellationToken);
+            List<JournalEntry> entries = await VaultJournalStore.ReadAllAsync(ctx.VaultPath, GetJournalLocation(ctx.Metadata), journalKey,
+                ctx.Metadata.VaultId, strict: true, cancellationToken);
             long committed = ctx.Metadata.JournalCount!.Value;
             ValidateJournalChain(entries, ctx.Metadata);
             JournalEntry? entry = entries.LastOrDefault(item => item.Sequence < committed && item.Type == SessionPolicyAction);

@@ -14,7 +14,8 @@ public sealed class VaultLifecycleTests
         using TestVault vault = await TestVault.CreateInitializedAsync();
 
         Assert.True(File.Exists(Path.Combine(vault.VaultPath, "vault.json")));
-        Assert.True(File.Exists(Path.Combine(vault.VaultPath, "index.enc")));
+        Assert.True(File.Exists(vault.IndexPath));
+        Assert.StartsWith("index-", vault.ReadMetadata().IndexFile);
         Assert.True(File.Exists(vault.KeyPath));
     }
 
