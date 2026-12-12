@@ -1852,6 +1852,21 @@ public sealed partial class VaultService
     private static async Task WriteFileFromSourceAsync(VaultContext vaultContext, string path, string sourcePath,
         CancellationToken cancellationToken, OperationProgressTracker tracker, ISet<string> orphanCandidates, int? maxWorkers)
     {
+        bool created = await WriteFileFromSourceCoreAsync(vaultContext, path, sourcePath, cancellationToken, orphanCandidates, maxWorkers);
+        tracker?.Advance("Encrypting and storing file", path);
+        await SaveIndexAsync(vaultContext, cancellationToken);
+        tracker?.Advance("Saving index", vaultContext.VaultPath);
+        VaultOutput.Write((created ? "Created file: " : "Written: ") + path);
+    }
+
+    /// <summary>
+    /// Creates or overwrites <paramref name="path"/> from a file, in memory only (the caller commits). The
+    /// replaced object is added to <paramref name="orphanCandidates"/>, to be deleted after the commit.
+    /// Returns whether the file was created.
+    /// </summary>
+    private static async Task<bool> WriteFileFromSourceCoreAsync(VaultContext vaultContext, string path, string sourcePath,
+        CancellationToken cancellationToken, ISet<string> orphanCandidates, int? maxWorkers)
+    {
         if (!File.Exists(sourcePath))
         {
             throw new FileNotFoundException("Source file not found.", sourcePath);
@@ -1863,11 +1878,7 @@ public sealed partial class VaultService
             EnsureDirectory(vaultContext.Index, parentPath);
             EnsureRight(vaultContext, parentPath, "create");
             await CreateEncryptedFileFromFileAsync(vaultContext, sourcePath, path, "write-create", cancellationToken, maxWorkers);
-            tracker?.Advance("Encrypting and storing file", path);
-            await SaveIndexAsync(vaultContext, cancellationToken);
-            tracker?.Advance("Saving index", vaultContext.VaultPath);
-            VaultOutput.Write("Created file: " + path);
-            return;
+            return true;
         }
 
         if (value.Type != "file")
@@ -1899,7 +1910,6 @@ public sealed partial class VaultService
         value.Size = size;
         value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
 
-        tracker?.Advance("Encrypting and storing file", path);
         AddJournal(vaultContext, "write", path, new
         {
             type = "write",
@@ -1907,10 +1917,8 @@ public sealed partial class VaultService
             objectName,
             size = value.Size
         });
-        await SaveIndexAsync(vaultContext, cancellationToken);
         TrackOrphanCandidate(orphanCandidates, oldObjectName);
-        tracker?.Advance("Saving index", vaultContext.VaultPath);
-        VaultOutput.Write("Written: " + path);
+        return false;
     }
 
     private static async Task WriteFileBytesInternalAsync(VaultContext vaultContext, string path, byte[] content,

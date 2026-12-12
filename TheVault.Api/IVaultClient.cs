@@ -56,6 +56,9 @@ public interface IVaultClient : IDisposable
     /// <summary>Decrypts a file into <paramref name="destination"/> without a file on disk; the stream is
     /// left open. Needs the read right, like an export.</summary>
     Task ExportToStreamAsync(string vpath, Stream destination, VaultExecutionOptions? options = null);
+    /// <summary>Applies a batch of changes with one commit. Changes whose revision, rights or destination do
+    /// not fit are reported (Conflict, Denied, Failed) and skipped; the others are applied.</summary>
+    Task<IReadOnlyList<VaultChangeResult>> ApplyChangesAsync(IReadOnlyList<VaultChange> changes, VaultExecutionOptions? options = null);
     VaultNodeDetails Copy(string from, string to, VaultExecutionOptions? options = null);
     Task<VaultNodeDetails> CopyAsync(string from, string to, VaultExecutionOptions? options = null);
     async Task CopyManyAsync(IReadOnlyList<VaultCopyRequest> requests, VaultExecutionOptions? options = null)

@@ -229,6 +229,12 @@ public sealed class VaultClient : IVaultClient
         return ExportManyInternalAsync(requests, options);
     }
 
+    public Task<IReadOnlyList<VaultChangeResult>> ApplyChangesAsync(IReadOnlyList<VaultChange> changes, VaultExecutionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        return _service.ApplyChangesAsync(BuildCli("apply"), changes, options);
+    }
+
     public Task ExportToStreamAsync(string vpath, Stream destination, VaultExecutionOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(destination);
