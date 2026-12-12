@@ -40,7 +40,7 @@ public partial class MainWindow
     {
         if (_session is not null)
         {
-            Lock();
+            Lock(system: true);
             return;
         }
 
@@ -64,7 +64,8 @@ public partial class MainWindow
         return IsLocked;
     }
 
-    private void Lock()
+    /// <param name="system">Windows locks or suspends: the workspaces get less time for their last round.</param>
+    private void Lock(bool system = false)
     {
         if (_session is not { } session)
             return;
@@ -79,6 +80,8 @@ public partial class MainWindow
 
         // Plaintext working copies must not outlive the session unless they hold unsaved edits.
         _externalDocuments.OnLocked();
+        // Workspaces hand their pending changes to the vault, then pause; their folders stay.
+        _workspaces.FlushAndPause(TimeSpan.FromSeconds(system ? 3 : 10));
         CloseSession();
         ExpireDialogs();
     }

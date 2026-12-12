@@ -37,18 +37,8 @@ internal sealed class ExternalDocuments : IDisposable
         FileStream? inUse = null;
         try
         {
-            using WindowsIdentity user = WindowsIdentity.GetCurrent();
-            SecurityIdentifier sid = user.User ?? throw new InvalidOperationException(T("WindowsAccountUnavailable"));
-            var security = new DirectorySecurity();
-            // Explicit owner: an elevated process would otherwise give the folder to the Administrators
-            // group, and the leftover scan (which only reports folders the user owns) would miss it.
-            security.SetOwner(sid);
-            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-            security.AddAccessRule(new FileSystemAccessRule(
-                sid,
-                FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                PropagationFlags.None, AccessControlType.Allow));
-            new DirectoryInfo(directory).Create(security);
+            // Only this user may open it, with an explicit owner so the leftover scan finds it.
+            PlaintextFolders.CreateProtectedDirectory(directory);
             inUse = new FileStream(Path.Combine(directory, InUseMarker), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
 
             await Task.Run(() => origin.Client.ExportManyAsync([new VaultExportRequest(entry.Path, path)], options), options.CancellationToken);
@@ -314,22 +304,7 @@ internal sealed class ExternalDocuments : IDisposable
             if (!Directory.Exists(directory) || File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint))
                 return;
             if (File.Exists(path))
-            {
-                if (!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
-                {
-                    using FileStream stream = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None);
-                    byte[] zeros = new byte[81920];
-                    long bytes = stream.Length;
-                    while (bytes > 0)
-                    {
-                        int count = (int)Math.Min(bytes, zeros.Length);
-                        stream.Write(zeros, 0, count);
-                        bytes -= count;
-                    }
-                    stream.Flush(flushToDisk: true);
-                }
-                File.Delete(path);
-            }
+                PlaintextFolders.WipeFile(path);
             if (!Directory.EnumerateFileSystemEntries(directory).Any())
                 Directory.Delete(directory);
         }

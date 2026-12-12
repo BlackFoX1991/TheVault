@@ -116,6 +116,29 @@ public sealed class VaultWorkspace
         }
     }
 
+    /// <summary>
+    /// Whether the folder holds local changes the vault has not received (new, changed or deleted files and
+    /// folders against the last round). Needs no vault access; a missing folder counts as no changes.
+    /// </summary>
+    public bool HasUnsyncedLocalChanges()
+    {
+        if (!Directory.Exists(State.LocalPath))
+            return false;
+        Dictionary<string, LocalItem> local = ScanLocal(new WorkspaceSyncReport());
+        foreach ((string relative, LocalItem item) in local)
+        {
+            if (!State.Entries.TryGetValue(relative, out WorkspaceEntry? known) || known.Unavailable || known.IsDirectory != item.IsDirectory)
+                return true;
+            if (!item.IsDirectory && (item.Size != known.Size || item.Ticks != known.LastWriteTicks))
+            {
+                string? sha = TryHash(relative, new WorkspaceSyncReport());
+                if (sha is null || !string.Equals(sha, known.Sha256, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return State.Entries.Any(entry => !entry.Value.Unavailable && !local.ContainsKey(entry.Key));
+    }
+
     public string ToVaultPath(string relative) => State.VaultFolder == "/" ? "/" + relative : State.VaultFolder + "/" + relative;
 
     public string ToLocalPath(string relative) => Path.Combine(State.LocalPath, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -403,6 +426,10 @@ public sealed class VaultWorkspace
             if (result.Applied) baseline.Remove(folder);
             else if (result.Status != VaultChangeStatus.Conflict) Record(report, folder, result);
         }
+
+        // The vault side is committed: record it now, so a round cut short below (a lock that disposes the
+        // client) does not mistake its own uploads for changes on both sides.
+        State.Save(StatePath);
 
         // Local side: new folders, downloads, deletions.
         foreach (string folder in createLocally.OrderBy(Depth))

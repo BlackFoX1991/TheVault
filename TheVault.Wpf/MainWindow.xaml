@@ -31,6 +31,8 @@
             <StackPanel Orientation="Horizontal">
                 <Image Source="{Binding Icon}" Width="20" Height="20" Margin="0,0,9,0"/>
                 <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
+                <Image Source="{DynamicResource WorkspaceIcon}" Width="15" Height="15" Margin="7,0,0,0" VerticalAlignment="Center"
+                       ToolTip="{local:Tr WorkspaceMarker}" Visibility="{Binding IsWorkspace, Converter={StaticResource VisibleWhen}}"/>
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="TileEntry">
@@ -139,6 +141,12 @@
                                     ToolTip="{local:Tr TooltipImportFolder}"/>
                     <r:RibbonButton Label="{local:Tr Export}" Command="{Binding Commands[Export]}" LargeImageSource="{DynamicResource ExportIcon}" SmallImageSource="{DynamicResource ExportIcon}"
                                     ToolTip="{local:Tr TooltipExport}"/>
+                </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Workspace}">
+                    <r:RibbonButton Label="{local:Tr OpenAsWorkspaceRibbon}" Command="{Binding Commands[OpenWorkspace]}" LargeImageSource="{DynamicResource WorkspaceIcon}" SmallImageSource="{DynamicResource WorkspaceIcon}"
+                                    ToolTip="{local:Tr TooltipOpenWorkspace}"/>
+                    <r:RibbonButton Label="{local:Tr WorkspacesAction}" Command="{Binding Commands[Workspaces]}" LargeImageSource="{DynamicResource ListIcon}" SmallImageSource="{DynamicResource ListIcon}"
+                                    ToolTip="{local:Tr TooltipWorkspaces}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr Vault}">
@@ -463,6 +471,14 @@
                         <TextBlock Grid.Column="1" Text="{Binding OperationStatus}" Foreground="{DynamicResource MutedBrush}"
                                    Margin="14,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding OperationStatus}"/>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Workspaces]}" Margin="0,0,12,0"
+                                    ToolTip="{local:Tr TooltipWorkspaces}" Visibility="{Binding HasWorkspaces, Converter={StaticResource VisibleWhen}}"
+                                    AutomationProperties.Name="{local:Tr Workspaces}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Source="{DynamicResource WorkspaceIcon}" Width="16" Height="16" Margin="0,0,6,0"/>
+                                    <TextBlock Text="{Binding WorkspaceStatus}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                             <ProgressBar Width="100" Height="5" Margin="0,0,8,0" Foreground="{DynamicResource PrimaryBrush}"
                                          Background="{DynamicResource AccentWash}" BorderBrush="{DynamicResource BorderBrush}"
                                          IsIndeterminate="{Binding ProgressIndeterminate}" Maximum="100"

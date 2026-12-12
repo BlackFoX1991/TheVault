@@ -41,6 +41,14 @@ public sealed class ExplorerEntry : NotifyModel
     public string Path => Source.Path;
     public string DisplayName { get; }
     public ImageSource Icon { get; private set; }
+
+    private bool _isWorkspace;
+    /// <summary>This folder is open as a workspace.</summary>
+    public bool IsWorkspace
+    {
+        get => _isWorkspace;
+        internal set => Set(ref _isWorkspace, value);
+    }
     public bool IsDirectory => Source.Type == "dir";
     public string Type => IsDirectory ? T("Folder") : T("File");
     public string Modified => FormatTimestamp(Source.ModifiedUtc);

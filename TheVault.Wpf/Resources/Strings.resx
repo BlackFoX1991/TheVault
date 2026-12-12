@@ -1657,4 +1657,202 @@ Anything {0} could read so far may already have been copied. Versions written fr
   <data name="ThemeDark" xml:space="preserve">
     <value>Dark</value>
   </data>
+  <data name="Workspace" xml:space="preserve">
+    <value>Workspace</value>
+  </data>
+  <data name="Workspaces" xml:space="preserve">
+    <value>Workspaces</value>
+  </data>
+  <data name="WorkspacesAction" xml:space="preserve">
+    <value>Workspaces…</value>
+  </data>
+  <data name="OpenAsWorkspace" xml:space="preserve">
+    <value>Open as workspace</value>
+  </data>
+  <data name="OpenAsWorkspaceAction" xml:space="preserve">
+    <value>Open as workspace…</value>
+  </data>
+  <data name="OpenFolderAsWorkspaceAction" xml:space="preserve">
+    <value>Open this folder as workspace…</value>
+  </data>
+  <data name="OpenAsWorkspaceRibbon" xml:space="preserve">
+    <value>Open as workspace</value>
+  </data>
+  <data name="TooltipOpenWorkspace" xml:space="preserve">
+    <value>Decrypt the selected folder with all subfolders into a folder on disk, to work on it with any program. Changes are synced back.</value>
+  </data>
+  <data name="TooltipWorkspaces" xml:space="preserve">
+    <value>Show the workspaces of this vault, sync them now or end them.</value>
+  </data>
+  <data name="CreateWorkspace" xml:space="preserve">
+    <value>Create workspace</value>
+  </data>
+  <data name="CreatingWorkspace" xml:space="preserve">
+    <value>Decrypting the workspace…</value>
+  </data>
+  <data name="WorkspaceDescription" xml:space="preserve">
+    <value>The folder and all its subfolders are decrypted into a folder on disk. Open it with Visual Studio, VS Code or any other program; changes, new and deleted files are synced back into the vault automatically.</value>
+  </data>
+  <data name="WorkspaceFolder" xml:space="preserve">
+    <value>Folder on disk</value>
+  </data>
+  <data name="WorkspaceFolderRequired" xml:space="preserve">
+    <value>Choose a folder on disk.</value>
+  </data>
+  <data name="WorkspaceFolderNotEmpty" xml:space="preserve">
+    <value>The folder on disk must be empty or not exist yet.</value>
+  </data>
+  <data name="WorkspaceIgnore" xml:space="preserve">
+    <value>Do not sync (one pattern per line)</value>
+  </data>
+  <data name="WorkspaceIgnoreHint" xml:space="preserve">
+    <value>"bin/" means a folder named bin at any depth; * and ? are wildcards. These entries are neither decrypted nor sent back.</value>
+  </data>
+  <data name="OpenWorkspaceWith" xml:space="preserve">
+    <value>Then open with</value>
+  </data>
+  <data name="WindowsExplorer" xml:space="preserve">
+    <value>Windows Explorer</value>
+  </data>
+  <data name="DoNotOpen" xml:space="preserve">
+    <value>Do not open</value>
+  </data>
+  <data name="WorkspacePlaintextNote" xml:space="preserve">
+    <value>While the workspace exists its files lie unencrypted on disk. Only your Windows account can open the folder, and Windows Search does not index it. When the vault locks, pending changes are synced and syncing pauses; the files stay.</value>
+  </data>
+  <data name="UseAnyway" xml:space="preserve">
+    <value>Use anyway</value>
+  </data>
+  <data name="WorkspaceLocationCloud" xml:space="preserve">
+    <value>This folder is synced to the cloud (OneDrive). The decrypted files would be uploaded there.</value>
+  </data>
+  <data name="WorkspaceLocationNetwork" xml:space="preserve">
+    <value>This folder is on a network drive. The decrypted files would be stored on another computer.</value>
+  </data>
+  <data name="WorkspaceLocationRemovable" xml:space="preserve">
+    <value>This folder is on a removable drive. The decrypted files leave with the drive.</value>
+  </data>
+  <data name="WorkspaceExists" xml:space="preserve">
+    <value>There is already a workspace for {0}.</value>
+  </data>
+  <data name="WorkspaceOverlaps" xml:space="preserve">
+    <value>This folder overlaps the workspace of {0} ({1}). A folder can belong to only one workspace.</value>
+  </data>
+  <data name="WorkspacesDescription" xml:space="preserve">
+    <value>Workspaces of this vault. They sync while the vault is open and pause while it is locked.</value>
+  </data>
+  <data name="NoWorkspaces" xml:space="preserve">
+    <value>No workspace is open for this vault. Right-click a folder and choose "Open as workspace…".</value>
+  </data>
+  <data name="SelectWorkspace" xml:space="preserve">
+    <value>Select a workspace.</value>
+  </data>
+  <data name="Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="ShowInExplorer" xml:space="preserve">
+    <value>Show in Explorer</value>
+  </data>
+  <data name="SyncNow" xml:space="preserve">
+    <value>Sync now</value>
+  </data>
+  <data name="EndWorkspace" xml:space="preserve">
+    <value>End workspace</value>
+  </data>
+  <data name="EndWorkspaceConfirm" xml:space="preserve">
+    <value>Sync once more, then securely delete the folder {0}?</value>
+  </data>
+  <data name="WorkspaceUnsyncedChanges" xml:space="preserve">
+    <value>Not all changes in {0} could be synced (a file may be open in a program). Delete the folder anyway? The unsynced changes are lost.</value>
+  </data>
+  <data name="DeleteAnyway" xml:space="preserve">
+    <value>Delete anyway</value>
+  </data>
+  <data name="DiscardWorkspace" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="DiscardWorkspaceConfirm" xml:space="preserve">
+    <value>Securely delete the folder {0} without syncing? Changes not synced yet are lost.</value>
+  </data>
+  <data name="WorkspaceSyncing" xml:space="preserve">
+    <value>syncing…</value>
+  </data>
+  <data name="WorkspaceError" xml:space="preserve">
+    <value>error: {0}</value>
+  </data>
+  <data name="WorkspaceDeletionsWaiting" xml:space="preserve">
+    <value>{0} deletions waiting for approval</value>
+  </data>
+  <data name="WorkspaceConflicts" xml:space="preserve">
+    <value>{0} conflicts (both versions kept)</value>
+  </data>
+  <data name="WorkspaceSyncedAt" xml:space="preserve">
+    <value>synced {0}</value>
+  </data>
+  <data name="WorkspaceWaiting" xml:space="preserve">
+    <value>waiting for the first sync</value>
+  </data>
+  <data name="WorkspaceStatusOne" xml:space="preserve">
+    <value>Workspace: {0}</value>
+  </data>
+  <data name="WorkspaceStatusMany" xml:space="preserve">
+    <value>{0} workspaces: {1}</value>
+  </data>
+  <data name="WorkspaceAllSynced" xml:space="preserve">
+    <value>synced</value>
+  </data>
+  <data name="WorkspaceNeedsAttention" xml:space="preserve">
+    <value>needs attention</value>
+  </data>
+  <data name="WorkspaceMarker" xml:space="preserve">
+    <value>Open as workspace</value>
+  </data>
+  <data name="WorkspaceConflictCopy" xml:space="preserve">
+    <value>conflict</value>
+  </data>
+  <data name="WorkspaceConflictNotice" xml:space="preserve">
+    <value>{0} was changed in the vault and here. The vault version is at {0}; your version was kept as {1}.</value>
+  </data>
+  <data name="WorkspaceNoticeHeader" xml:space="preserve">
+    <value>Workspace {0}:</value>
+  </data>
+  <data name="WorkspaceDeletions" xml:space="preserve">
+    <value>Many files deleted</value>
+  </data>
+  <data name="WorkspaceDeletionsText" xml:space="preserve">
+    <value>{0} files were deleted in the workspace {1} at once. They are still in the vault.{2}{2}{3}</value>
+  </data>
+  <data name="DeleteInVaultToo" xml:space="preserve">
+    <value>Delete in the vault too</value>
+  </data>
+  <data name="RestoreLocally" xml:space="preserve">
+    <value>Restore locally</value>
+  </data>
+  <data name="EndWorkspacesAndWipe" xml:space="preserve">
+    <value>End and delete securely</value>
+  </data>
+  <data name="KeepWorkspaces" xml:space="preserve">
+    <value>Keep</value>
+  </data>
+  <data name="WorkspacesOnExit" xml:space="preserve">
+    <value>These workspaces hold decrypted files:{0}{1}{0}{0}End them and delete the folders securely, or keep them? Kept workspaces continue when the vault is opened again; until then their files stay on disk unencrypted.</value>
+  </data>
+  <data name="WorkspacesUnsyncedOnExit" xml:space="preserve">
+    <value>Some changes could not be synced. Ending deletes them.</value>
+  </data>
+  <data name="LeftoverWorkspaces" xml:space="preserve">
+    <value>Workspaces from an earlier session</value>
+  </data>
+  <data name="LeftoverWorkspacesText" xml:space="preserve">
+    <value>The app closed without ending these workspaces. Their files lie on disk unencrypted. Kept workspaces continue syncing when their vault is opened.{0}{0}{1}</value>
+  </data>
+  <data name="WorkspaceHasChanges" xml:space="preserve">
+    <value>(has changes not in the vault yet)</value>
+  </data>
+  <data name="WipeWorkspaces" xml:space="preserve">
+    <value>Delete securely</value>
+  </data>
+  <data name="WorkspaceFilesBusy" xml:space="preserve">
+    <value>Some files are still open in a program and were not deleted:{0}{1}</value>
+  </data>
 </root>

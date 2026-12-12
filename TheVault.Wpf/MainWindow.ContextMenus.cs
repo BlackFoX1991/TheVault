@@ -62,7 +62,8 @@ public partial class MainWindow
             [
                 new("OpenItem", T("Open"), selected?.IsDirectory == true ? "FolderOpen" : "File", T("KeyEnter")),
                 new("OpenWith", T("OpenWith"), "External"),
-                new("EditText", editable ? T("EditText") : T("ViewText"), editable ? "Edit" : "File")
+                new("EditText", editable ? T("EditText") : T("ViewText"), editable ? "Edit" : "File"),
+                new("OpenWorkspace", T("OpenAsWorkspaceAction"), "Workspace")
             ]);
             AddMenuGroup(menu,
             [
@@ -92,7 +93,8 @@ public partial class MainWindow
             AddMenuGroup(menu,
             [
                 new("ImportFiles", T("ImportFilesAction"), "Import"),
-                new("ImportFolder", T("ImportFolderAction"), "FolderImport")
+                new("ImportFolder", T("ImportFolderAction"), "FolderImport"),
+                new("OpenWorkspace", T("OpenFolderAsWorkspaceAction"), "Workspace")
             ]);
             AddMenuGroup(menu,
             [
@@ -150,6 +152,7 @@ public partial class MainWindow
                 new("TreeImportFiles", T("ImportFilesHere"), "Import"),
                 new("TreeImportFolder", T("ImportFolderHere"), "FolderImport")
             ], folder);
+            AddMenuGroup(menu, [new("TreeOpenWorkspace", T("OpenAsWorkspaceAction"), "Workspace")], folder);
             AddMenuGroup(menu,
             [
                 new("TreeProperties", T("Properties"), "Info"),

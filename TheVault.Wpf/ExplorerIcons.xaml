@@ -320,4 +320,16 @@
             </GeometryDrawing>
         </DrawingImage.Drawing>
     </DrawingImage>
+    <DrawingImage x:Key="WorkspaceIcon">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#D8E9FC" Geometry="M2,6 H9 L11,9 H22 V20 H2 Z">
+                    <GeometryDrawing.Pen><Pen Brush="#295CA3" Thickness="1.6" LineJoin="Round"/></GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M10,12 L7.5,14.5 L10,17 M14,12 L16.5,14.5 L14,17">
+                    <GeometryDrawing.Pen><Pen Brush="#187356" Thickness="1.6" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
 </ResourceDictionary>

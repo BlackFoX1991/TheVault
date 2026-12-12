@@ -1657,4 +1657,202 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
   <data name="ThemeDark" xml:space="preserve">
     <value>Dunkel</value>
   </data>
+  <data name="Workspace" xml:space="preserve">
+    <value>Workspace</value>
+  </data>
+  <data name="Workspaces" xml:space="preserve">
+    <value>Workspaces</value>
+  </data>
+  <data name="WorkspacesAction" xml:space="preserve">
+    <value>Workspaces …</value>
+  </data>
+  <data name="OpenAsWorkspace" xml:space="preserve">
+    <value>Als Workspace öffnen</value>
+  </data>
+  <data name="OpenAsWorkspaceAction" xml:space="preserve">
+    <value>Als Workspace öffnen …</value>
+  </data>
+  <data name="OpenFolderAsWorkspaceAction" xml:space="preserve">
+    <value>Diesen Ordner als Workspace öffnen …</value>
+  </data>
+  <data name="OpenAsWorkspaceRibbon" xml:space="preserve">
+    <value>Als Workspace öffnen</value>
+  </data>
+  <data name="TooltipOpenWorkspace" xml:space="preserve">
+    <value>Den markierten Ordner samt Unterordnern in einen Ordner auf der Festplatte entschlüsseln, um mit beliebigen Programmen daran zu arbeiten. Änderungen fließen zurück.</value>
+  </data>
+  <data name="TooltipWorkspaces" xml:space="preserve">
+    <value>Workspaces dieses Tresors anzeigen, jetzt synchronisieren oder beenden.</value>
+  </data>
+  <data name="CreateWorkspace" xml:space="preserve">
+    <value>Workspace anlegen</value>
+  </data>
+  <data name="CreatingWorkspace" xml:space="preserve">
+    <value>Workspace wird entschlüsselt …</value>
+  </data>
+  <data name="WorkspaceDescription" xml:space="preserve">
+    <value>Der Ordner wird samt allen Unterordnern in einen Ordner auf der Festplatte entschlüsselt. Öffne ihn mit Visual Studio, VS Code oder einem anderen Programm; Änderungen, neue und gelöschte Dateien fließen automatisch in den Tresor zurück.</value>
+  </data>
+  <data name="WorkspaceFolder" xml:space="preserve">
+    <value>Ordner auf der Festplatte</value>
+  </data>
+  <data name="WorkspaceFolderRequired" xml:space="preserve">
+    <value>Wähle einen Ordner auf der Festplatte.</value>
+  </data>
+  <data name="WorkspaceFolderNotEmpty" xml:space="preserve">
+    <value>Der Ordner auf der Festplatte muss leer sein oder darf noch nicht existieren.</value>
+  </data>
+  <data name="WorkspaceIgnore" xml:space="preserve">
+    <value>Nicht synchronisieren (ein Muster pro Zeile)</value>
+  </data>
+  <data name="WorkspaceIgnoreHint" xml:space="preserve">
+    <value>„bin/“ steht für einen Ordner namens bin in jeder Tiefe; * und ? sind Platzhalter. Diese Einträge werden weder entschlüsselt noch zurückgeschrieben.</value>
+  </data>
+  <data name="OpenWorkspaceWith" xml:space="preserve">
+    <value>Danach öffnen mit</value>
+  </data>
+  <data name="WindowsExplorer" xml:space="preserve">
+    <value>Windows-Explorer</value>
+  </data>
+  <data name="DoNotOpen" xml:space="preserve">
+    <value>Nicht öffnen</value>
+  </data>
+  <data name="WorkspacePlaintextNote" xml:space="preserve">
+    <value>Solange der Workspace besteht, liegen seine Dateien unverschlüsselt auf der Festplatte. Nur dein Windows-Konto kann den Ordner öffnen, und die Windows-Suche indexiert ihn nicht. Sperrt der Tresor, werden offene Änderungen übernommen und der Abgleich pausiert; die Dateien bleiben.</value>
+  </data>
+  <data name="UseAnyway" xml:space="preserve">
+    <value>Trotzdem verwenden</value>
+  </data>
+  <data name="WorkspaceLocationCloud" xml:space="preserve">
+    <value>Dieser Ordner wird mit der Cloud (OneDrive) synchronisiert. Die entschlüsselten Dateien würden dorthin hochgeladen.</value>
+  </data>
+  <data name="WorkspaceLocationNetwork" xml:space="preserve">
+    <value>Dieser Ordner liegt auf einem Netzlaufwerk. Die entschlüsselten Dateien lägen auf einem anderen Computer.</value>
+  </data>
+  <data name="WorkspaceLocationRemovable" xml:space="preserve">
+    <value>Dieser Ordner liegt auf einem Wechseldatenträger. Die entschlüsselten Dateien gehen mit dem Laufwerk mit.</value>
+  </data>
+  <data name="WorkspaceExists" xml:space="preserve">
+    <value>Für {0} gibt es bereits einen Workspace.</value>
+  </data>
+  <data name="WorkspaceOverlaps" xml:space="preserve">
+    <value>Dieser Ordner überschneidet sich mit dem Workspace von {0} ({1}). Ein Ordner kann nur zu einem Workspace gehören.</value>
+  </data>
+  <data name="WorkspacesDescription" xml:space="preserve">
+    <value>Workspaces dieses Tresors. Sie werden abgeglichen, solange der Tresor geöffnet ist, und pausieren, solange er gesperrt ist.</value>
+  </data>
+  <data name="NoWorkspaces" xml:space="preserve">
+    <value>Für diesen Tresor ist kein Workspace geöffnet. Klicke einen Ordner mit der rechten Maustaste an und wähle „Als Workspace öffnen …“.</value>
+  </data>
+  <data name="SelectWorkspace" xml:space="preserve">
+    <value>Wähle einen Workspace.</value>
+  </data>
+  <data name="Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="ShowInExplorer" xml:space="preserve">
+    <value>Im Explorer zeigen</value>
+  </data>
+  <data name="SyncNow" xml:space="preserve">
+    <value>Jetzt synchronisieren</value>
+  </data>
+  <data name="EndWorkspace" xml:space="preserve">
+    <value>Workspace beenden</value>
+  </data>
+  <data name="EndWorkspaceConfirm" xml:space="preserve">
+    <value>Noch einmal abgleichen und dann den Ordner {0} sicher löschen?</value>
+  </data>
+  <data name="WorkspaceUnsyncedChanges" xml:space="preserve">
+    <value>Nicht alle Änderungen in {0} konnten übernommen werden (eine Datei ist vielleicht in einem Programm geöffnet). Den Ordner trotzdem löschen? Die nicht übernommenen Änderungen gehen verloren.</value>
+  </data>
+  <data name="DeleteAnyway" xml:space="preserve">
+    <value>Trotzdem löschen</value>
+  </data>
+  <data name="DiscardWorkspace" xml:space="preserve">
+    <value>Verwerfen</value>
+  </data>
+  <data name="DiscardWorkspaceConfirm" xml:space="preserve">
+    <value>Den Ordner {0} ohne Abgleich sicher löschen? Noch nicht übernommene Änderungen gehen verloren.</value>
+  </data>
+  <data name="WorkspaceSyncing" xml:space="preserve">
+    <value>wird abgeglichen …</value>
+  </data>
+  <data name="WorkspaceError" xml:space="preserve">
+    <value>Fehler: {0}</value>
+  </data>
+  <data name="WorkspaceDeletionsWaiting" xml:space="preserve">
+    <value>{0} Löschungen warten auf Bestätigung</value>
+  </data>
+  <data name="WorkspaceConflicts" xml:space="preserve">
+    <value>{0} Konflikte (beide Versionen behalten)</value>
+  </data>
+  <data name="WorkspaceSyncedAt" xml:space="preserve">
+    <value>abgeglichen {0}</value>
+  </data>
+  <data name="WorkspaceWaiting" xml:space="preserve">
+    <value>wartet auf den ersten Abgleich</value>
+  </data>
+  <data name="WorkspaceStatusOne" xml:space="preserve">
+    <value>Workspace: {0}</value>
+  </data>
+  <data name="WorkspaceStatusMany" xml:space="preserve">
+    <value>{0} Workspaces: {1}</value>
+  </data>
+  <data name="WorkspaceAllSynced" xml:space="preserve">
+    <value>abgeglichen</value>
+  </data>
+  <data name="WorkspaceNeedsAttention" xml:space="preserve">
+    <value>Aufmerksamkeit nötig</value>
+  </data>
+  <data name="WorkspaceMarker" xml:space="preserve">
+    <value>Als Workspace geöffnet</value>
+  </data>
+  <data name="WorkspaceConflictCopy" xml:space="preserve">
+    <value>Konflikt</value>
+  </data>
+  <data name="WorkspaceConflictNotice" xml:space="preserve">
+    <value>{0} wurde im Tresor und hier geändert. Die Tresorversion liegt unter {0}; deine Version wurde als {1} behalten.</value>
+  </data>
+  <data name="WorkspaceNoticeHeader" xml:space="preserve">
+    <value>Workspace {0}:</value>
+  </data>
+  <data name="WorkspaceDeletions" xml:space="preserve">
+    <value>Viele Dateien gelöscht</value>
+  </data>
+  <data name="WorkspaceDeletionsText" xml:space="preserve">
+    <value>Im Workspace {1} wurden auf einmal {0} Dateien gelöscht. Im Tresor sind sie noch vorhanden.{2}{2}{3}</value>
+  </data>
+  <data name="DeleteInVaultToo" xml:space="preserve">
+    <value>Im Tresor auch löschen</value>
+  </data>
+  <data name="RestoreLocally" xml:space="preserve">
+    <value>Lokal wiederherstellen</value>
+  </data>
+  <data name="EndWorkspacesAndWipe" xml:space="preserve">
+    <value>Beenden und sicher löschen</value>
+  </data>
+  <data name="KeepWorkspaces" xml:space="preserve">
+    <value>Behalten</value>
+  </data>
+  <data name="WorkspacesOnExit" xml:space="preserve">
+    <value>Diese Workspaces enthalten entschlüsselte Dateien:{0}{1}{0}{0}Beenden und die Ordner sicher löschen, oder behalten? Behaltene Workspaces laufen weiter, wenn der Tresor wieder geöffnet wird; bis dahin liegen ihre Dateien unverschlüsselt auf der Festplatte.</value>
+  </data>
+  <data name="WorkspacesUnsyncedOnExit" xml:space="preserve">
+    <value>Einige Änderungen konnten nicht übernommen werden. Beenden löscht sie.</value>
+  </data>
+  <data name="LeftoverWorkspaces" xml:space="preserve">
+    <value>Workspaces aus einer früheren Sitzung</value>
+  </data>
+  <data name="LeftoverWorkspacesText" xml:space="preserve">
+    <value>Die App wurde beendet, ohne diese Workspaces zu beenden. Ihre Dateien liegen unverschlüsselt auf der Festplatte. Behaltene Workspaces werden weiter abgeglichen, sobald ihr Tresor geöffnet wird.{0}{0}{1}</value>
+  </data>
+  <data name="WorkspaceHasChanges" xml:space="preserve">
+    <value>(enthält Änderungen, die noch nicht im Tresor sind)</value>
+  </data>
+  <data name="WipeWorkspaces" xml:space="preserve">
+    <value>Sicher löschen</value>
+  </data>
+  <data name="WorkspaceFilesBusy" xml:space="preserve">
+    <value>Einige Dateien sind noch in einem Programm geöffnet und wurden nicht gelöscht:{0}{1}</value>
+  </data>
 </root>

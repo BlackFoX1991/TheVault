@@ -35,7 +35,7 @@ public partial class MainWindow
         Add("VaultSettings", VaultSettingsAsync, () => Browsing);
         Add("Users", ShowUsersAsync, () => Browsing);
         Add("Verify", () => RunAsync(T("CheckingIntegrity"), options => VerifyCoreAsync(options.CancellationToken, showReport: true)), () => Browsing);
-        AddAction("Lock", Lock, () => Browsing);
+        AddAction("Lock", () => Lock(), () => Browsing);
         Add("Unlock", UnlockAsync, () => IsLocked && _running is null && !_dialogOpen && _sessionDialogs.Count == 0);
         AddAction("GenerateKey", () => VaultDialogs.GenerateKey(this, _toolkit, _session?.Overview.CryptoProfile ?? VaultCryptoProfile.Rsa));
         AddAction("ProtectKey", () => VaultDialogs.ProtectKey(this, _toolkit));
@@ -68,6 +68,8 @@ public partial class MainWindow
         AddAction("Cut", () => CaptureClipboard(move: true), CanDeleteSelection);
         AddAction("Copy", () => CaptureClipboard(move: false), CanCopySelection);
         Add("Paste", () => PasteAsync(_currentPath), () => CanCreate() && CanPasteTo(_currentPath));
+        Add("OpenWorkspace", () => OpenWorkspaceAsync(WorkspaceTarget()!), () => WorkspaceTarget() is not null);
+        AddAction("Workspaces", () => VaultDialogs.ManageWorkspaces(this, _workspaces), () => Browsing);
         Add("Properties", () => ShowPropertiesAsync(SingleSelected()!.Path, permissions: false), HasSelection);
         Add("Permissions", () => ShowPropertiesAsync(SingleSelected()!.Path, permissions: true), HasSelection);
 
@@ -79,6 +81,7 @@ public partial class MainWindow
         AddFolderCommand("TreeImportFiles", ChooseFilesAsync, folder => folder.CanCreate);
         AddFolderCommand("TreeImportFolder", ChooseFolderAsync, folder => folder.CanCreate);
         AddFolderCommand("TreePaste", PasteAsync, folder => folder.CanCreate && CanPasteTo(folder.Path));
+        AddFolderCommand("TreeOpenWorkspace", OpenWorkspaceAsync);
         AddFolderCommand("TreeProperties", path => ShowPropertiesAsync(path, permissions: false));
         AddFolderCommand("TreePermissions", path => ShowPropertiesAsync(path, permissions: true));
 
@@ -171,6 +174,8 @@ public partial class MainWindow
         ClearFileTiming();
         // Running transfers to Windows stop, and the clipboard no longer offers this session's files.
         VirtualFileTransfer.RevokeAll();
+        // Workspaces stop syncing (their files stay); a lock has already run their last round.
+        _workspaces.Pause();
         // Zeroes the session's cached vault key and releases its private key.
         _session?.Client.Dispose();
         _session = null;

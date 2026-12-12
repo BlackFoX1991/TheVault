@@ -1657,4 +1657,202 @@
   <data name="ThemeDark" xml:space="preserve">
     <value>Тёмная</value>
   </data>
+  <data name="Workspace" xml:space="preserve">
+    <value>Рабочая папка</value>
+  </data>
+  <data name="Workspaces" xml:space="preserve">
+    <value>Рабочие папки</value>
+  </data>
+  <data name="WorkspacesAction" xml:space="preserve">
+    <value>Рабочие папки…</value>
+  </data>
+  <data name="OpenAsWorkspace" xml:space="preserve">
+    <value>Открыть как рабочую папку</value>
+  </data>
+  <data name="OpenAsWorkspaceAction" xml:space="preserve">
+    <value>Открыть как рабочую папку…</value>
+  </data>
+  <data name="OpenFolderAsWorkspaceAction" xml:space="preserve">
+    <value>Открыть эту папку как рабочую…</value>
+  </data>
+  <data name="OpenAsWorkspaceRibbon" xml:space="preserve">
+    <value>Как рабочую папку</value>
+  </data>
+  <data name="TooltipOpenWorkspace" xml:space="preserve">
+    <value>Расшифровать выбранную папку со всеми подпапками в папку на диске, чтобы работать с ней в любых программах. Изменения синхронизируются обратно.</value>
+  </data>
+  <data name="TooltipWorkspaces" xml:space="preserve">
+    <value>Показать рабочие папки этого хранилища, синхронизировать или завершить их.</value>
+  </data>
+  <data name="CreateWorkspace" xml:space="preserve">
+    <value>Создать</value>
+  </data>
+  <data name="CreatingWorkspace" xml:space="preserve">
+    <value>Рабочая папка расшифровывается…</value>
+  </data>
+  <data name="WorkspaceDescription" xml:space="preserve">
+    <value>Папка со всеми подпапками расшифровывается в папку на диске. Откройте её в Visual Studio, VS Code или другой программе; изменения, новые и удалённые файлы автоматически синхронизируются с хранилищем.</value>
+  </data>
+  <data name="WorkspaceFolder" xml:space="preserve">
+    <value>Папка на диске</value>
+  </data>
+  <data name="WorkspaceFolderRequired" xml:space="preserve">
+    <value>Выберите папку на диске.</value>
+  </data>
+  <data name="WorkspaceFolderNotEmpty" xml:space="preserve">
+    <value>Папка на диске должна быть пустой или ещё не существовать.</value>
+  </data>
+  <data name="WorkspaceIgnore" xml:space="preserve">
+    <value>Не синхронизировать (по шаблону в строке)</value>
+  </data>
+  <data name="WorkspaceIgnoreHint" xml:space="preserve">
+    <value>«bin/» — папка с именем bin на любой глубине; * и ? — подстановочные знаки. Эти элементы не расшифровываются и не отправляются обратно.</value>
+  </data>
+  <data name="OpenWorkspaceWith" xml:space="preserve">
+    <value>Затем открыть в</value>
+  </data>
+  <data name="WindowsExplorer" xml:space="preserve">
+    <value>Проводник Windows</value>
+  </data>
+  <data name="DoNotOpen" xml:space="preserve">
+    <value>Не открывать</value>
+  </data>
+  <data name="WorkspacePlaintextNote" xml:space="preserve">
+    <value>Пока рабочая папка существует, её файлы лежат на диске в незашифрованном виде. Открыть папку может только ваша учётная запись Windows, и поиск Windows её не индексирует. При блокировке хранилища изменения синхронизируются, а синхронизация приостанавливается; файлы остаются.</value>
+  </data>
+  <data name="UseAnyway" xml:space="preserve">
+    <value>Всё равно использовать</value>
+  </data>
+  <data name="WorkspaceLocationCloud" xml:space="preserve">
+    <value>Эта папка синхронизируется с облаком (OneDrive). Расшифрованные файлы будут туда загружены.</value>
+  </data>
+  <data name="WorkspaceLocationNetwork" xml:space="preserve">
+    <value>Эта папка находится на сетевом диске. Расшифрованные файлы будут храниться на другом компьютере.</value>
+  </data>
+  <data name="WorkspaceLocationRemovable" xml:space="preserve">
+    <value>Эта папка находится на съёмном диске. Расшифрованные файлы уйдут вместе с ним.</value>
+  </data>
+  <data name="WorkspaceExists" xml:space="preserve">
+    <value>Для {0} уже есть рабочая папка.</value>
+  </data>
+  <data name="WorkspaceOverlaps" xml:space="preserve">
+    <value>Эта папка пересекается с рабочей папкой {0} ({1}). Папка может принадлежать только одной рабочей папке.</value>
+  </data>
+  <data name="WorkspacesDescription" xml:space="preserve">
+    <value>Рабочие папки этого хранилища. Они синхронизируются, пока хранилище открыто, и приостанавливаются, пока оно заблокировано.</value>
+  </data>
+  <data name="NoWorkspaces" xml:space="preserve">
+    <value>Для этого хранилища нет рабочих папок. Щёлкните папку правой кнопкой и выберите «Открыть как рабочую папку…».</value>
+  </data>
+  <data name="SelectWorkspace" xml:space="preserve">
+    <value>Выберите рабочую папку.</value>
+  </data>
+  <data name="Status" xml:space="preserve">
+    <value>Состояние</value>
+  </data>
+  <data name="ShowInExplorer" xml:space="preserve">
+    <value>Показать в проводнике</value>
+  </data>
+  <data name="SyncNow" xml:space="preserve">
+    <value>Синхронизировать</value>
+  </data>
+  <data name="EndWorkspace" xml:space="preserve">
+    <value>Завершить</value>
+  </data>
+  <data name="EndWorkspaceConfirm" xml:space="preserve">
+    <value>Синхронизировать ещё раз и затем надёжно удалить папку {0}?</value>
+  </data>
+  <data name="WorkspaceUnsyncedChanges" xml:space="preserve">
+    <value>Не все изменения в {0} удалось синхронизировать (возможно, файл открыт в программе). Всё равно удалить папку? Несинхронизированные изменения будут потеряны.</value>
+  </data>
+  <data name="DeleteAnyway" xml:space="preserve">
+    <value>Всё равно удалить</value>
+  </data>
+  <data name="DiscardWorkspace" xml:space="preserve">
+    <value>Отбросить</value>
+  </data>
+  <data name="DiscardWorkspaceConfirm" xml:space="preserve">
+    <value>Надёжно удалить папку {0} без синхронизации? Несинхронизированные изменения будут потеряны.</value>
+  </data>
+  <data name="WorkspaceSyncing" xml:space="preserve">
+    <value>синхронизация…</value>
+  </data>
+  <data name="WorkspaceError" xml:space="preserve">
+    <value>ошибка: {0}</value>
+  </data>
+  <data name="WorkspaceDeletionsWaiting" xml:space="preserve">
+    <value>{0} удалений ждут подтверждения</value>
+  </data>
+  <data name="WorkspaceConflicts" xml:space="preserve">
+    <value>{0} конфликтов (обе версии сохранены)</value>
+  </data>
+  <data name="WorkspaceSyncedAt" xml:space="preserve">
+    <value>синхронизировано в {0}</value>
+  </data>
+  <data name="WorkspaceWaiting" xml:space="preserve">
+    <value>ожидает первой синхронизации</value>
+  </data>
+  <data name="WorkspaceStatusOne" xml:space="preserve">
+    <value>Рабочая папка: {0}</value>
+  </data>
+  <data name="WorkspaceStatusMany" xml:space="preserve">
+    <value>Рабочих папок: {0}: {1}</value>
+  </data>
+  <data name="WorkspaceAllSynced" xml:space="preserve">
+    <value>синхронизированы</value>
+  </data>
+  <data name="WorkspaceNeedsAttention" xml:space="preserve">
+    <value>требуется внимание</value>
+  </data>
+  <data name="WorkspaceMarker" xml:space="preserve">
+    <value>Открыта как рабочая папка</value>
+  </data>
+  <data name="WorkspaceConflictCopy" xml:space="preserve">
+    <value>конфликт</value>
+  </data>
+  <data name="WorkspaceConflictNotice" xml:space="preserve">
+    <value>{0} изменён и в хранилище, и здесь. Версия из хранилища лежит в {0}; ваша версия сохранена как {1}.</value>
+  </data>
+  <data name="WorkspaceNoticeHeader" xml:space="preserve">
+    <value>Рабочая папка {0}:</value>
+  </data>
+  <data name="WorkspaceDeletions" xml:space="preserve">
+    <value>Удалено много файлов</value>
+  </data>
+  <data name="WorkspaceDeletionsText" xml:space="preserve">
+    <value>В рабочей папке {1} одновременно удалено файлов: {0}. В хранилище они ещё есть.{2}{2}{3}</value>
+  </data>
+  <data name="DeleteInVaultToo" xml:space="preserve">
+    <value>Удалить и в хранилище</value>
+  </data>
+  <data name="RestoreLocally" xml:space="preserve">
+    <value>Восстановить локально</value>
+  </data>
+  <data name="EndWorkspacesAndWipe" xml:space="preserve">
+    <value>Завершить и надёжно удалить</value>
+  </data>
+  <data name="KeepWorkspaces" xml:space="preserve">
+    <value>Оставить</value>
+  </data>
+  <data name="WorkspacesOnExit" xml:space="preserve">
+    <value>Эти рабочие папки содержат расшифрованные файлы:{0}{1}{0}{0}Завершить их и надёжно удалить папки или оставить? Оставленные папки продолжат работу при следующем открытии хранилища; до этого их файлы лежат на диске незашифрованными.</value>
+  </data>
+  <data name="WorkspacesUnsyncedOnExit" xml:space="preserve">
+    <value>Некоторые изменения не удалось синхронизировать. Завершение их удалит.</value>
+  </data>
+  <data name="LeftoverWorkspaces" xml:space="preserve">
+    <value>Рабочие папки из прошлого сеанса</value>
+  </data>
+  <data name="LeftoverWorkspacesText" xml:space="preserve">
+    <value>Приложение закрылось, не завершив эти рабочие папки. Их файлы лежат на диске незашифрованными. Оставленные папки продолжат синхронизацию при открытии их хранилища.{0}{0}{1}</value>
+  </data>
+  <data name="WorkspaceHasChanges" xml:space="preserve">
+    <value>(есть изменения, которых ещё нет в хранилище)</value>
+  </data>
+  <data name="WipeWorkspaces" xml:space="preserve">
+    <value>Надёжно удалить</value>
+  </data>
+  <data name="WorkspaceFilesBusy" xml:space="preserve">
+    <value>Некоторые файлы ещё открыты в программе и не были удалены:{0}{1}</value>
+  </data>
 </root>

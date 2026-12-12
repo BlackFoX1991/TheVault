@@ -23,6 +23,9 @@ public sealed class WorkspaceState
     public List<string> Ignore { get; set; } = new();
     /// <summary>Free-form choice of the program that opens the workspace (kept for the GUI).</summary>
     public string? OpenWith { get; set; }
+    /// <summary>The user chose to keep the workspace when the app closed (it continues when the vault is
+    /// opened again). A workspace left without this mark was left behind by a crash.</summary>
+    public bool Kept { get; set; }
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastSyncUtc { get; set; }
     /// <summary>Baseline per relative path (<c>/</c>-separated, as named in the vault).</summary>

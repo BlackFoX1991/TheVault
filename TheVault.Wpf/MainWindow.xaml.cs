@@ -77,16 +77,24 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         PreviewTextInput += RecordInput;
         SourceInitialized += (_, _) => StartSessionMonitoring();
         Activated += (_, _) => CheckIdle();
-        _idleTimer.Tick += (_, _) => CheckIdle();
+        _idleTimer.Tick += (_, _) =>
+        {
+            // While a workspace is open the user works in other programs: input anywhere counts as activity.
+            if (_workspaces.HasActive && SystemInput.SinceLastInput < TimeSpan.FromSeconds(1.5))
+                _deadline?.RecordActivity();
+            CheckIdle();
+        };
         _idleTimer.Start();
         _fileTimer.Tick += (_, _) => Changed(nameof(FileTimingText));
         Loaded += (_, _) =>
         {
             RestoreWindowLayout();
             Dispatcher.BeginInvoke(ReportLeftoverCopies, DispatcherPriority.ApplicationIdle);
+            Dispatcher.BeginInvoke(ReportStoredWorkspaces, DispatcherPriority.ApplicationIdle);
         };
         VaultWarnings.Raised += OnVaultWarning;
         ThemeManager.Changed += ThemeChanged;
+        InitializeWorkspaces();
     }
 
     /// <summary>Decrypted working copies an earlier run left in %TEMP% (crash, exit with unsaved edits).</summary>
@@ -165,6 +173,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             while (_pendingWarnings.TryDequeue(out string? message))
                 ExplorerDialog.Message(this, T("SecurityWarning"), message, warning: true);
+            ShowWorkspaceQuestions();
         }
         finally { _showingWarnings = false; }
     }
@@ -481,6 +490,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_session is { } previous && !ReferenceEquals(previous.Client, session.Client))
         {
             VirtualFileTransfer.RevokeAll();
+            _workspaces.FlushAndPause(TimeSpan.FromSeconds(10));
             previous.Client.Dispose();
         }
         _session = session;
@@ -489,6 +499,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _deadline = deadline;
         if (CheckIdle())
             return;
+        _workspaces.Attach(session);
         _clipboard = null;
         _integrity = IntegrityState.Unchecked;
         _directories.Clear();
@@ -655,7 +666,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         try
         {
             _entries.Clear();
-            _entries.AddRange(entries.Select(entry => new ExplorerEntry(entry, EntryIcon(entry), _searchTerm is not null)));
+            _entries.AddRange(entries.Select(entry => new ExplorerEntry(entry, EntryIcon(entry), _searchTerm is not null)
+            {
+                IsWorkspace = entry.Type == "dir" && _workspaces.IsWorkspaceFolder(entry.Path)
+            }));
             EntriesView.Refresh();
         }
         finally { _changingView = false; }
@@ -839,6 +853,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             e.Cancel = true;
         if (!e.Cancel && _editorWindow?.ConfirmCloseWindow() == false)
             e.Cancel = true;
+        if (!e.Cancel)
+            CloseWorkspaces();
         if (!e.Cancel && UiStateStore.Instance.RememberWindowLayout)
         {
             Rect bounds = RestoreBounds;
@@ -864,6 +880,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CancelSizes();
         // Take vault files off the clipboard: a paste after exit must not reach a dead session.
         VirtualFileTransfer.RevokeAll();
+        _workspaces.Dispose();
         _externalDocuments.Dispose();
         base.OnClosed(e);
     }
