@@ -12,6 +12,10 @@ or in **File**. To change the display language, open **File → Settings… → 
 (United States) is the default. **Apply** switches the interface immediately and saves the choice
 for future launches. German (Germany) and Russian (Russia) are also available.
 
+**File → Settings… → General → Theme** chooses **Light**, **Dark** or **Use Windows setting** (the
+default, which follows the Windows app mode and its changes). **Apply** repaints all open windows,
+including the text editor, whose syntax colors are lightened on the dark background.
+
 - Use **Home** to organize files, import or export data, and access item properties.
 - Use **Vault** to check integrity, lock the session, manage permissions, or work with keys.
   The **Vault and security** panel shows the active crypto profile and the latest integrity check.
@@ -37,6 +41,14 @@ for future launches. German (Germany) and Russian (Russia) are also available.
 - Use the breadcrumb or **Alt+Left**, **Alt+Right**, and **Alt+Up** to navigate. Drop files or
   folders from Windows into the listing to import them. Drag entries within the vault to copy
   them. Hold **Shift** to move entries when your permissions allow it.
+- Drag files or folders from the listing onto Explorer, the desktop or another program that accepts
+  files from Explorer (Outlook, for example) to export them. **Ctrl+C** in the vault and **Ctrl+V**
+  in Explorer does the same. Windows asks for each file's content while it writes the copy, and
+  TheVault decrypts straight into that transfer: no decrypted copy is written to a temporary folder.
+  Folders keep their subfolders; files you may not read are left out. Programs that accept only
+  real file paths (a browser upload, VS Code) cannot take vault files this way; use **Export** or a
+  workspace there. Locking or closing the vault stops running transfers and takes vault files off the
+  clipboard. **Ctrl+V** in the vault imports files copied in Explorer.
 
 The WPF Explorer and its dialogs use the selected display language. Standard Windows file and
 folder pickers and **Open with…** use the Windows display language.
@@ -100,6 +112,51 @@ them. Copies that an application still holds open are checked again on the next 
 stay in place. When
 TheVault starts and finds decrypted copies left by an earlier run (for example after a crash), it
 lists them and offers to open their folder, delete them securely, or decide later.
+
+## Workspaces: working on a folder with other programs
+
+A workspace turns a vault folder, with all its subfolders, into a real folder on disk so you can
+work on it with Visual Studio, VS Code or any other program. Right-click a folder and choose **Open
+as workspace…**, or use **Home → Workspace → Open as workspace**:
+
+- **Folder on disk** defaults to `%LOCALAPPDATA%\TheVault\Workspaces\<vault>\<folder>`. TheVault
+  creates it so that only your Windows account can open it and Windows Search does not index it. It
+  warns if you choose a folder synced to OneDrive, a network share or a removable drive.
+- **Do not sync** lists names that are neither decrypted nor sent back, one pattern per line:
+  `bin/` is a folder named `bin` at any depth, `*` and `?` are wildcards. The defaults leave out
+  build output and IDE folders (`.vs/`, `bin/`, `obj/`, `node_modules/`) and temporary files.
+- **Then open with** offers VS Code and Visual Studio when installed (Visual Studio opens a solution
+  it finds in the folder), Explorer, or nothing.
+
+While the vault is open, TheVault watches the folder and syncs two seconds after the last change,
+and once a minute to pick up changes made in the vault:
+
+- Changed, new and deleted files and folders go to the vault in one batch. A file deleted here and
+  created elsewhere with the same content is moved in the vault, so its direct grants stay.
+- Changes in the vault (by you elsewhere or by other users) reach the folder.
+- When a file changed on both sides, the vault version stays at its path and your version is kept
+  beside it as `name (conflict <date> <time>).ext`, in the folder and in the vault. TheVault shows a
+  message.
+- Files you may not read stay out of the folder and are never deleted because they are missing.
+  Files you may read but not change are read-only; a change to one is reported and not sent.
+- If many files disappear at once (more than 20, and more than a quarter of the workspace),
+  TheVault asks before deleting them in the vault: delete them there too, restore them locally, or
+  decide later.
+
+The status bar shows the workspace state; click it for **Workspaces**, which lists the workspaces
+of the open vault with **Open with…**, **Show in Explorer**, **Sync now**, **End workspace** (a
+last sync, then the folder is wiped) and **Discard** (wipe without syncing). Folders open as a
+workspace carry a marker in the listing.
+
+When the vault locks, pending changes are synced and syncing pauses. The files stay, so your
+editor keeps working; changes made meanwhile are synced after you unlock. While a workspace is
+open, typing or clicking in other programs counts as activity for the idle lock; the maximum
+session time still applies. When you close TheVault it asks whether to end the workspaces (wipe
+their folders) or keep them; kept workspaces continue when you open the vault again. Workspaces left
+behind by a crash are listed at start, with the choice to keep or wipe them.
+
+The files of a workspace lie unencrypted on disk for as long as it exists. Wiping overwrites
+each file before deleting it, but an SSD or a file system snapshot may still hold old copies.
 
 ## Sharing, keys, and application information
 

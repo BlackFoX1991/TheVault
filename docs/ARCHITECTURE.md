@@ -9,7 +9,7 @@ at developers and security reviewers.
 | Project | Target | Role |
 |---|---|---|
 | `TheVault` | `net10.0` | Core engine + CLI. Contains all cryptography, storage, and the VFS. |
-| `TheVault.Api` | `net10.0` | Thin client/toolkit facade (`IVaultClient`, `IVaultToolkit`) over the engine. |
+| `TheVault.Api` | `net10.0` | Thin client/toolkit facade (`IVaultClient`, `IVaultToolkit`) over the engine, plus the workspace sync engine (`Workspace/`). |
 | `TheVault.Wpf` | `net10.0-windows` | Windows desktop application. Uses `TheVault.Api` for vault operations. |
 | `TheVault.Tests` | `net10.0` | xUnit test suite. |
 
@@ -242,6 +242,18 @@ So multiple in-process readers run concurrently, writers are serialized, and a s
 - Files opened in external applications exist as decrypted copies in a folder of `%TEMP%` that only
   the current Windows user can access. The GUI wipes unchanged copies on lock and exit; changed ones
   stay until they are imported or deleted, and leftovers are reported at the next start.
+- **Workspaces** are decrypted copies of whole folders, by design, for as long as they exist. They
+  live in folders only the current Windows user can open, excluded from Windows Search indexing, and
+  they stay on disk while the vault is locked (syncing pauses) and, if the user chooses so, after the
+  app closes. Anyone who can act as that Windows user (or read the disk without Windows, unless it
+  is encrypted with BitLocker or similar) can read them. Ending a workspace overwrites each file
+  before deleting it; on SSDs and with file system snapshots or backups, old copies may survive.
+  The sync itself cannot weaken the vault: every change goes through the normal permission checks,
+  is guarded by the file's revision, and is signed in the journal like any other write.
+- Drag and drop and clipboard copies to Windows hand files over as virtual files: Windows asks for
+  the content while it writes the destination file, and the content is decrypted straight into that
+  transfer, never into a temporary file. What the destination program does with the copy is outside
+  TheVault.
 - The vault password is the root of trust: a weak password is the weakest link - use a strong one
   and a high Argon2 strength for sensitive vaults.
 - Compression-before-encryption can leak information about plaintext via ciphertext length, so it is

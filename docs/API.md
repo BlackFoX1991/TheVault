@@ -93,6 +93,16 @@ IReadOnlyList<VaultUserView> users = await client.GetUsersAsync();
 directory; each `VaultEntryView` carries its own per-entry permission flags. `VaultNodeDetails`
 includes direct and inherited permission lists.
 
+```csharp
+VaultSnapshot snapshot = await client.GetSnapshotAsync("/root/project");  // whole subtree, one read
+foreach (VaultSnapshotEntry entry in snapshot.Entries)
+    Console.WriteLine($"{entry.Path} {entry.Revision} read={entry.CanRead} write={entry.CanWrite}");
+```
+
+`GetSnapshotAsync` reads a directory subtree under one lock, with the caller's rights per entry and a
+`Revision`: an opaque version that changes whenever a file is written and stays the same when it is
+moved, renamed or shared. Directories the caller may not list are reported but not descended into.
+
 ### Writing & importing
 
 ```csharp
@@ -106,6 +116,25 @@ ImportResult imp = await client.ImportAsync(@"C:\Temp\photos", "/root/archive");
 await client.ImportManyAsync(new[] { @"C:\a.txt", @"C:\b.txt" }, "/root/docs");    // batch (parallel)
 ```
 
+Several changes can go in as one batch with one commit:
+
+```csharp
+IReadOnlyList<VaultChangeResult> results = await client.ApplyChangesAsync(new[]
+{
+    VaultChange.CreateDirectory("/root/project/docs"),
+    VaultChange.WriteFile("/root/project/docs/notes.md", @"C:\Work\notes.md", expectedRevision: null), // new file
+    VaultChange.WriteFile("/root/project/readme.md", @"C:\Work\readme.md", knownRevision),           // overwrite
+    VaultChange.Move("/root/project/old.txt", "/root/project/docs/old.txt", oldRevision),
+    VaultChange.Delete("/root/project/tmp.txt", tmpRevision),
+});
+```
+
+Each change is checked before anything is written: a revision that no longer matches, a taken path
+or a non-empty folder to delete gives `Conflict`, a missing right `Denied`, an invalid name or a
+missing source file `Failed`. Those changes are skipped and the others are committed together. A
+`null` revision for `WriteFile` means the file must not exist yet. `VaultChangeResult.Revision` is
+the entry's revision after the change.
+
 ### Exporting
 
 ```csharp
@@ -116,6 +145,17 @@ await client.ExportManyAsync(new[]
     new VaultExportRequest("/root/b.txt", @"C:\Out\b.txt"),
 });
 ```
+
+`ExportToStreamAsync` decrypts a file into any writable stream (left open) without a file on disk,
+with the same read right and length checks as an export. The GUI uses it to hand files to Explorer.
+
+```csharp
+await using var pipe = ...;  // any Stream
+await client.ExportToStreamAsync("/root/docs/report.pdf", pipe);
+```
+
+`VaultExportPlan.CreateAsync(client, entries)` expands a selection of files and folders into the flat
+list a drop target needs (parents first, Windows-safe and unique names, unreadable entries left out).
 
 ### Reorganizing
 
@@ -184,6 +224,37 @@ is `ManifestRebuilt`: the freshness manifest is recomputed from the files on dis
 after a crash. `RepairVaultAsync` does the same and returns the status lines.
 
 ---
+
+## Workspaces (`TheVault.Api.Workspace`)
+
+`VaultWorkspace` mirrors a vault folder with all its subfolders into a local folder and syncs both
+ways. It is UI-independent; the GUI adds the file watcher, the timing and the dialogs.
+
+```csharp
+var (workspace, created) = await VaultWorkspace.CreateAsync(client, new WorkspaceOptions
+{
+    VaultId = overview.VaultId, ActorId = session.ActorId, VaultLocation = overview.VaultPath,
+    VaultFolder = "/root/project",
+    LocalPath = @"C:\Work\project",            // empty or missing
+    StatePath = @"C:\Work\.project.state.json", // outside LocalPath
+});
+
+WorkspaceSyncReport report = await workspace.SyncAsync(client);      // one round
+if (report.DeletionApprovalNeeded)
+    await workspace.SyncAsync(client, approveDeletions: true);       // or RestorePendingDeletionsAsync
+var again = VaultWorkspace.Load(@"C:\Work\.project.state.json");    // later, e.g. after a restart
+```
+
+Each round compares the folder and the vault with the state after the previous round (kept as JSON in
+`StatePath`): local changes, new files, deletions and renames (sent as moves) go to the vault in one
+`ApplyChangesAsync` batch; vault changes are downloaded. A file changed on both sides stays at its
+path in the vault version and the local version is kept beside it as a conflict copy
+(`ConflictName`). Unreadable entries and names Windows cannot use stay out of the folder and are never
+deleted for being absent; read-only entries are read-only locally. More local deletions than
+max(20, 25 %) in one round are held back in `PendingDeletions`. `WorkspaceIgnore.Defaults` leaves out
+build output and IDE folders. A missing folder is never taken as "everything deleted", and a lost
+state is rebuilt from content hashes without conflicts. `HasUnsyncedLocalChanges()` tells, without
+vault access, whether the folder holds changes not sent yet.
 
 ## Progress & cancellation
 

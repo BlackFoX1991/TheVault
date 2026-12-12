@@ -76,6 +76,9 @@ A complete, categorized list of what TheVault does.
 
 ## GUI (WPF desktop)
 - Explorer-style window with folder tree + file list, breadcrumb, drag-and-drop import/export/move
+- Light and dark theme (or following Windows), switched live
+- Drag files and folders onto Explorer or the desktop, or copy them with Ctrl+C for Ctrl+V in Explorer: handed over as virtual files and decrypted straight into the transfer, without temporary plaintext copies
+- Workspaces: a vault folder with all subfolders as a real folder for Visual Studio, VS Code or any other program, synced both ways automatically (conflict copies, rename detection, read-only files without write access, mass-delete guard, pause on lock, resume on reopen)
 - Create-new-vault dialog (all options) and open-existing-vault dialog, both launched from the main window (no startup wizard)
 - Recent-vaults list, vault settings, and app-wide settings for language, icons, verify-on-open, and defaults
 - Auto-lock with password re-entry; session info panel

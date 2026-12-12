@@ -62,8 +62,11 @@ cryptographic container: **confidentiality, integrity, authenticity, and freshne
   commits each change, so a crash leaves the old or the new state. Password rotation is atomic too.
   Vaults from v0.8 are moved to the new layout on their first write.
 - **Three ways to use it** - a full **CLI** (plus an interactive REPL), a **programmatic API**,
-  and an **Explorer-style GUI** with drag-and-drop, auto-lock, and a Notepad-style text editor
-  that detects and preserves file encodings.
+  and an **Explorer-style GUI** with drag-and-drop, auto-lock, light and dark theme, and a
+  Notepad-style text editor that detects and preserves file encodings.
+- **Work with your tools** - drag files out to Explorer or copy them with Ctrl+C/Ctrl+V without a
+  temporary plaintext copy, or open a folder as a **workspace**: a real folder for Visual Studio,
+  VS Code or any program, synced back into the vault automatically.
 
 ---
 
