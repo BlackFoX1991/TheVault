@@ -4,6 +4,9 @@ internal sealed class AppUiState
 {
     public WindowLayoutSettings? WpfWindow { get; set; }
     public string? WpfLanguage { get; set; }
+
+    /// <summary>Color theme: "System" (follow Windows), "Light" or "Dark".</summary>
+    public string? Theme { get; set; }
     public int? FileWorkerCount { get; set; }
 
     /// <summary>Whether the main window size and position are remembered.</summary>

@@ -85,6 +85,12 @@ internal sealed class UiStateStore
         set { lock (_sync) { _state.DefaultPreferExternalKey = value; PersistState(); } }
     }
 
+    public string? Theme
+    {
+        get { lock (_sync) { return _state.Theme; } }
+        set { lock (_sync) { _state.Theme = value; PersistState(); } }
+    }
+
     public bool VerifyOnOpen
     {
         get { lock (_sync) { return _state.VerifyOnOpen; } }

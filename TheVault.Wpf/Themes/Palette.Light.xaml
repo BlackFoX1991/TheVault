@@ -1,0 +1,36 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Light palette. Both palettes define the same keys; reference them with DynamicResource. -->
+    <SolidColorBrush x:Key="CanvasBrush" Color="#EFF3F8"/>
+    <SolidColorBrush x:Key="PanelBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="HeaderBrush" Color="#F3F6FB"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="#CFDAE8"/>
+    <SolidColorBrush x:Key="TextBrush" Color="#182B45"/>
+    <SolidColorBrush x:Key="MutedBrush" Color="#435974"/>
+    <SolidColorBrush x:Key="PrimaryBrush" Color="#225AAC"/>
+    <SolidColorBrush x:Key="AccentWash" Color="#DFEBFC"/>
+    <SolidColorBrush x:Key="TitleBrush" Color="#152D51"/>
+    <SolidColorBrush x:Key="TitleHoverBrush" Color="#29466D"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="#146450"/>
+    <SolidColorBrush x:Key="SuccessWash" Color="#E3F3EB"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#824B0A"/>
+    <SolidColorBrush x:Key="WarningWash" Color="#FFF1D8"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#9F2939"/>
+    <SolidColorBrush x:Key="DangerWash" Color="#FCE8EC"/>
+    <SolidColorBrush x:Key="InputBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="PressedBrush" Color="#C9DEF9"/>
+    <SolidColorBrush x:Key="HoverBrush" Color="#ECF3FD"/>
+    <SolidColorBrush x:Key="TooltipBrush" Color="#F5F9FBFF"/>
+    <SolidColorBrush x:Key="TitleAccentBrush" Color="#294D79"/>
+    <SolidColorBrush x:Key="TitleMutedTextBrush" Color="#D6E4F6"/>
+    <SolidColorBrush x:Key="CaptionPressedBrush" Color="#3A5C87"/>
+    <SolidColorBrush x:Key="RowSeparatorBrush" Color="#E5EBF3"/>
+    <SolidColorBrush x:Key="RowBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="AlternateRowBrush" Color="#F5F8FC"/>
+    <SolidColorBrush x:Key="ScrollTrackBrush" Color="#00FFFFFF"/>
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#C3CEDC"/>
+    <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#9DAEC4"/>
+    <Color x:Key="ShadowColor">#142944</Color>
+    <Color x:Key="SelectionColor">#DCEBFE</Color>
+    <Color x:Key="SelectionTextColor">#182B45</Color>
+</ResourceDictionary>

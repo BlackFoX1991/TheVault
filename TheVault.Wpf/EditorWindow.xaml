@@ -5,7 +5,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Width="1120" Height="750" MinWidth="610" MinHeight="385" WindowStartupLocation="CenterOwner"
         FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True"
-        Background="{StaticResource CanvasBrush}" Foreground="{StaticResource TextBrush}">
+        Background="{DynamicResource CanvasBrush}" Foreground="{DynamicResource TextBrush}">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0,1,0,0"
                             NonClientFrameEdges="Left,Right,Bottom" CornerRadius="0" UseAeroCaptionButtons="False"/>
@@ -22,8 +22,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Surface" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,1,1,0"
-                                Background="{StaticResource HeaderBrush}" CornerRadius="6,6,0,0">
+                        <Border x:Name="Surface" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,1,1,0"
+                                Background="{DynamicResource HeaderBrush}" CornerRadius="6,6,0,0">
                             <DockPanel>
                                 <Border x:Name="Accent" DockPanel.Dock="Top" Height="3" Background="Transparent" CornerRadius="5,5,0,0"/>
                                 <ContentPresenter Margin="{TemplateBinding Padding}"/>
@@ -31,14 +31,14 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="{StaticResource AccentWash}"/>
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource AccentWash}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="{StaticResource PanelBrush}"/>
-                                <Setter TargetName="Accent" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource PanelBrush}"/>
+                                <Setter TargetName="Accent" Property="Background" Value="{DynamicResource PrimaryBrush}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -47,8 +47,8 @@
             <Setter Property="ToolTip" Value="{Binding DisplayPath}"/>
         </Style>
     </Window.Resources>
-    <DockPanel Background="{StaticResource CanvasBrush}">
-        <DockPanel DockPanel.Dock="Top" Height="40" Background="{StaticResource TitleBrush}" TextElement.Foreground="White">
+    <DockPanel Background="{DynamicResource CanvasBrush}">
+        <DockPanel DockPanel.Dock="Top" Height="40" Background="{DynamicResource TitleBrush}" TextElement.Foreground="White">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                 <Button Style="{StaticResource CaptionButton}" Content="−" FontSize="17" Click="Minimize_Click"
                         AutomationProperties.Name="{local:Tr Minimize}" ToolTip="{local:Tr Minimize}"/>
@@ -56,25 +56,25 @@
                 <Button Style="{StaticResource CaptionButton}" Content="×" FontSize="19" Click="CloseWindow_Click"
                         AutomationProperties.Name="{local:Tr Close}" ToolTip="{local:Tr Close}"/>
             </StackPanel>
-            <Image DockPanel.Dock="Left" Source="{StaticResource FileIcon}" Width="20" Height="20" Margin="12,0,9,0"/>
+            <Image DockPanel.Dock="Left" Source="{DynamicResource FileIcon}" Width="20" Height="20" Margin="12,0,9,0"/>
             <TextBlock DockPanel.Dock="Left" Text="{local:Tr EditorWindowTitle}" FontWeight="SemiBold" FontSize="16"
                        VerticalAlignment="Center" Margin="0,0,12,0"/>
             <TextBlock x:Name="CaptionPath" VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"
                        ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </DockPanel>
-        <Border DockPanel.Dock="Top" Background="{StaticResource AccentWash}" BorderBrush="{StaticResource BorderBrush}"
+        <Border DockPanel.Dock="Top" Background="{DynamicResource AccentWash}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1" Padding="11,6">
             <DockPanel>
                 <TextBlock x:Name="OpenCount" DockPanel.Dock="Right" Margin="8,0,0,0"/>
-                <Image Source="{StaticResource LockIcon}" DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,8,0"/>
+                <Image Source="{DynamicResource LockIcon}" DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,8,0"/>
                 <TextBlock x:Name="VaultCaption" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
         </Border>
-        <Border DockPanel.Dock="Top" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource BorderBrush}"
+        <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1">
             <Menu x:Name="EditorMenu" Background="Transparent" Padding="5,2" AutomationProperties.Name="{local:Tr EditorMenu}"/>
         </Border>
-        <Border DockPanel.Dock="Top" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource BorderBrush}"
+        <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1" Padding="5,2">
             <StackPanel x:Name="Toolbar" Orientation="Horizontal" KeyboardNavigation.TabNavigation="Once"
                         KeyboardNavigation.DirectionalNavigation="Cycle"/>
@@ -91,8 +91,8 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal">
-                            <Image Source="{StaticResource FileIcon}" Width="15" Height="15" Margin="0,0,5,0"/>
-                            <Ellipse Width="7" Height="7" Fill="{StaticResource PrimaryBrush}" Margin="0,0,5,0" VerticalAlignment="Center"
+                            <Image Source="{DynamicResource FileIcon}" Width="15" Height="15" Margin="0,0,5,0"/>
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource PrimaryBrush}" Margin="0,0,5,0" VerticalAlignment="Center"
                                      ToolTip="{local:Tr EditorUnsaved}">
                                 <Ellipse.Style>
                                     <Style TargetType="Ellipse">
@@ -112,10 +112,10 @@
                 </ListBox.ItemTemplate>
             </ListBox>
         </DockPanel>
-        <Border DockPanel.Dock="Bottom" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource BorderBrush}"
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,1,0,0" Padding="11,7">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Text="{local:Tr EditorSessionActive}" Foreground="{StaticResource SuccessBrush}"
+                <TextBlock DockPanel.Dock="Right" Text="{local:Tr EditorSessionActive}" Foreground="{DynamicResource SuccessBrush}"
                            ToolTip="{local:Tr SessionEditorDiscard}" Margin="10,0,0,0"/>
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>

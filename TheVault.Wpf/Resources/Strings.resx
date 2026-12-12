@@ -1645,4 +1645,16 @@ Anything {0} could read so far may already have been copied. Versions written fr
     <value>The key password does not match the key file, or the file is damaged. Key file used:
 {0}</value>
   </data>
+  <data name="Theme" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>Use Windows setting</value>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
 </root>

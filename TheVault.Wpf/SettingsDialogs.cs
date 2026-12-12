@@ -212,6 +212,9 @@ internal static partial class VaultDialogs
         var languages = UiLanguage.Options.ToArray();
         int selectedLanguage = Array.FindIndex(languages, choice => choice.Tag == Culture.Name);
         var language = dialog.Choice(T("Language"), languages.Select(choice => choice.Label), selectedLanguage, general);
+        ThemeMode[] themes = [ThemeMode.System, ThemeMode.Light, ThemeMode.Dark];
+        var theme = dialog.Choice(T("Theme"), [T("ThemeSystem"), T("ThemeLight"), T("ThemeDark")],
+            Array.IndexOf(themes, ThemeManager.Parse(store.Theme)), general);
         var verify = ExplorerDialog.Check(general, T("VerifyOnOpen"), store.VerifyOnOpen);
         var layout = ExplorerDialog.Check(general, T("RememberLayout"), store.RememberWindowLayout);
         var compress = ExplorerDialog.Check(general, T("DefaultCompression"), store.DefaultCompressContent);
@@ -351,6 +354,8 @@ internal static partial class VaultDialogs
             {
                 throw new InvalidOperationException(T("LanguageSaveFailed"), ex);
             }
+            store.Theme = themes[Math.Max(0, theme.SelectedIndex)].ToString();
+            ThemeManager.SetMode(themes[Math.Max(0, theme.SelectedIndex)]);
             store.VerifyOnOpen = verify.IsChecked == true;
             store.RememberWindowLayout = layout.IsChecked == true;
             store.DefaultCompressContent = compress.IsChecked == true;

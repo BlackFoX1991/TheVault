@@ -81,6 +81,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Dispatcher.BeginInvoke(ReportLeftoverCopies, DispatcherPriority.ApplicationIdle);
         };
         VaultWarnings.Raised += OnVaultWarning;
+        ThemeManager.Changed += ThemeChanged;
     }
 
     /// <summary>Decrypted working copies an earlier run left in %TEMP% (crash, exit with unsaved edits).</summary>
@@ -258,6 +259,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
     private ImageSource IconResource(string name) => (ImageSource)FindResource(name + "Icon");
+
+    /// <summary>Colors and icons picked in code (status, list icons) are re-read after the theme changed;
+    /// everything declared with DynamicResource follows by itself.</summary>
+    private void ThemeChanged()
+    {
+        foreach (ExplorerEntry entry in _entries)
+            entry.RefreshPresentation(EntryIcon(entry.Source));
+        Changed(nameof(StatusIcon));
+        Changed(nameof(SecurityBackground));
+        Changed(nameof(SecurityForeground));
+        Changed(nameof(FileTimingIcon));
+    }
     private Brush ResourceBrush(string name) => (Brush)FindResource(name);
 
     private void NotifyState()
@@ -835,6 +848,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         _closed = true;
         VaultWarnings.Raised -= OnVaultWarning;
+        ThemeManager.Changed -= ThemeChanged;
         CloseTextEditor();
         StopSessionMonitoring();
         _idleTimer.Stop();

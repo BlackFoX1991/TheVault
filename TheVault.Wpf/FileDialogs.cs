@@ -184,9 +184,11 @@ internal static partial class VaultDialogs
         var table = new DataGrid { Height = height, AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false,
             SelectionMode = DataGridSelectionMode.Single, SelectionUnit = DataGridSelectionUnit.FullRow,
             HeadersVisibility = DataGridHeadersVisibility.Column, GridLinesVisibility = DataGridGridLinesVisibility.None,
-            Background = Brushes.White,
-            RowBackground = Brushes.White, AlternatingRowBackground = new SolidColorBrush(Color.FromRgb(245, 248, 252)), AlternationCount = 2 };
+            AlternationCount = 2 };
         table.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
+        table.SetResourceReference(Control.BackgroundProperty, "RowBrush");
+        table.SetResourceReference(DataGrid.RowBackgroundProperty, "RowBrush");
+        table.SetResourceReference(DataGrid.AlternatingRowBackgroundProperty, "AlternateRowBrush");
         table.SetResourceReference(DataGrid.RowStyleProperty, "FileRow");
         table.SetResourceReference(DataGrid.CellStyleProperty, "FileCell");
         table.SetResourceReference(DataGrid.ColumnHeaderStyleProperty, "FileColumn");

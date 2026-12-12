@@ -1645,4 +1645,16 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
     <value>Das Schlüsselpasswort passt nicht zur Schlüsseldatei, oder die Datei ist beschädigt. Verwendete Schlüsseldatei:
 {0}</value>
   </data>
+  <data name="Theme" xml:space="preserve">
+    <value>Design</value>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>Systemeinstellung</value>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>Hell</value>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>Dunkel</value>
+  </data>
 </root>

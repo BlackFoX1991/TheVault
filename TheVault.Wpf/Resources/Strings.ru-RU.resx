@@ -1645,4 +1645,16 @@
     <value>Пароль ключа не подходит к файлу ключа, или файл повреждён. Использованный файл ключа:
 {0}</value>
   </data>
+  <data name="Theme" xml:space="preserve">
+    <value>Тема</value>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>Как в Windows</value>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>Светлая</value>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>Тёмная</value>
+  </data>
 </root>

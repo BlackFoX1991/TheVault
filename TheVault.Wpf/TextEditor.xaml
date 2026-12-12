@@ -6,8 +6,8 @@
              xmlns:editing="clr-namespace:ICSharpCode.AvalonEdit.Editing;assembly=ICSharpCode.AvalonEdit">
     <UserControl.Resources>
         <Style x:Key="EditorBar" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource HeaderBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource HeaderBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
         </Style>
         <Style x:Key="EditorToolButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
             <Setter Property="Width" Value="34"/>
@@ -15,7 +15,7 @@
             <Setter Property="Padding" Value="0"/>
         </Style>
         <Style x:Key="EditorSearchButton" TargetType="Button" BasedOn="{StaticResource DialogSecondaryButton}">
-            <Setter Property="Background" Value="{StaticResource PanelBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
             <Setter Property="MinHeight" Value="32"/>
             <Setter Property="Padding" Value="9,4"/>
             <Setter Property="Margin" Value="6,0,0,0"/>
@@ -24,7 +24,7 @@
             <Setter Property="Margin" Value="6,0,8,0"/>
         </Style>
     </UserControl.Resources>
-    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="{StaticResource PanelBrush}">
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource PanelBrush}">
             <DockPanel>
                 <Border x:Name="SearchBar" DockPanel.Dock="Top" Style="{StaticResource EditorBar}" BorderThickness="0,0,0,1"
                         Padding="7" Visibility="Collapsed">
@@ -51,7 +51,7 @@
                             <TextBox x:Name="Replacement" Style="{StaticResource DialogTextBox}" IsUndoEnabled="False"
                                      AutomationProperties.Name="{local:Tr EditorReplaceWith}"/>
                         </DockPanel>
-                        <TextBlock x:Name="SearchFeedback" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                        <TextBlock x:Name="SearchFeedback" Foreground="{DynamicResource MutedBrush}" FontSize="12"
                                    TextWrapping="Wrap" Visibility="Collapsed" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                 </Border>
@@ -68,12 +68,12 @@
                             <TextBox x:Name="LineInput" Style="{StaticResource DialogTextBox}" IsUndoEnabled="False"
                                      AutomationProperties.Name="{local:Tr EditorGoTo}" PreviewKeyDown="LineInput_PreviewKeyDown"/>
                         </DockPanel>
-                        <TextBlock x:Name="LineFeedback" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                        <TextBlock x:Name="LineFeedback" Foreground="{DynamicResource MutedBrush}" FontSize="12"
                                    TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                 </Border>
-                <avalon:TextEditor x:Name="Document" FontFamily="Consolas" Foreground="{StaticResource TextBrush}"
-                                   Background="{StaticResource PanelBrush}" LineNumbersForeground="{StaticResource MutedBrush}"
+                <local:ThemedCodeEditor x:Name="Document" FontFamily="Consolas" Foreground="{DynamicResource TextBrush}"
+                                   Background="{DynamicResource PanelBrush}" LineNumbersForeground="{DynamicResource MutedBrush}"
                                    ShowLineNumbers="True" Margin="4,6,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                    AutomationProperties.Name="{local:Tr FileContent}"/>
             </DockPanel>

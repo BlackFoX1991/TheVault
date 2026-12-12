@@ -9,7 +9,7 @@
         mc:Ignorable="d" d:DesignWidth="1320" d:DesignHeight="830"
         Title="{Binding WindowTitle}" Width="1320" Height="830" MinWidth="860" MinHeight="570"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
-        Background="{StaticResource CanvasBrush}" Foreground="{StaticResource TextBrush}"
+        Background="{DynamicResource CanvasBrush}" Foreground="{DynamicResource TextBrush}"
         FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="43" ResizeBorderThickness="6" GlassFrameThickness="0"
@@ -23,7 +23,7 @@
         </Style>
         <HierarchicalDataTemplate DataType="{x:Type local:ExplorerFolder}" ItemsSource="{Binding Children}">
             <StackPanel Orientation="Horizontal" Margin="2,3">
-                <Image Source="{StaticResource FolderIcon}" Width="20" Height="18" Margin="0,0,7,0"/>
+                <Image Source="{DynamicResource FolderIcon}" Width="20" Height="18" Margin="0,0,7,0"/>
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
             </StackPanel>
         </HierarchicalDataTemplate>
@@ -34,25 +34,25 @@
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="TileEntry">
-            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="7" Width="192" Padding="10,9" Margin="1">
+            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="7" Width="192" Padding="10,9" Margin="1">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="37"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Image Source="{Binding Icon}" Height="27" Width="27" HorizontalAlignment="Left"/>
                     <StackPanel Grid.Column="1">
                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
-                        <TextBlock Text="{Binding SizeLabel}" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                        <TextBlock Text="{Binding SizeLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
                     </StackPanel>
                 </Grid>
             </Border>
         </DataTemplate>
         <ContextMenu x:Key="ExplorerMenu" x:Shared="False" Style="{StaticResource ExplorerContextMenu}"/>
     </Window.Resources>
-    <Grid Background="{StaticResource CanvasBrush}">
+    <Grid Background="{DynamicResource CanvasBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="43"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Background="{StaticResource TitleBrush}">
+        <Border Background="{DynamicResource TitleBrush}">
             <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button Style="{StaticResource CaptionButton}" Click="MinimizeWindow" ToolTip="{local:Tr Minimize}" AutomationProperties.Name="{local:Tr Minimize}">
@@ -66,130 +66,130 @@
                     </Button>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="16,0,10,0" VerticalAlignment="Center">
-                    <Border Background="#294D79" CornerRadius="5" Width="25" Height="25">
+                    <Border Background="{DynamicResource TitleAccentBrush}" CornerRadius="5" Width="25" Height="25">
                         <Path Data="M4,7 V5 A4,4 0 0 1 12,5 V7 M2,7 H14 V15 H2 Z M8,10 V12"
                               Stroke="White" StrokeThickness="1.25" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="TheVault" Foreground="White" FontSize="15" FontWeight="SemiBold" Margin="9,0,14,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding TitleDetail}" Foreground="#D6E4F6" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding TitleDetail}" Foreground="{DynamicResource TitleMutedTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 </StackPanel>
             </DockPanel>
         </Border>
         <r:Ribbon Grid.Row="1" x:Name="CommandRibbon" SelectedIndex="1" FontSize="13"
-                  Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}"
-                  BorderThickness="0,0,0,1" Foreground="{StaticResource TextBrush}"
-                  MouseOverBackground="{StaticResource AccentWash}" PressedBackground="#C9DEF9">
+                  Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="0,0,0,1" Foreground="{DynamicResource TextBrush}"
+                  MouseOverBackground="{DynamicResource AccentWash}" PressedBackground="{DynamicResource PressedBrush}">
             <r:Ribbon.ApplicationMenu>
                 <r:RibbonApplicationMenu Visibility="Collapsed"/>
             </r:Ribbon.ApplicationMenu>
             <r:Ribbon.QuickAccessToolBar>
                 <r:RibbonQuickAccessToolBar>
-                    <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" SmallImageSource="{StaticResource FolderAddIcon}" ToolTip="{local:Tr NewVaultShortcut}"/>
-                    <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" SmallImageSource="{StaticResource FolderOpenIcon}" ToolTip="{local:Tr OpenVaultShortcut}"/>
-                    <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" SmallImageSource="{StaticResource RefreshIcon}" ToolTip="{local:Tr RefreshShortcut}"/>
+                    <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" SmallImageSource="{DynamicResource FolderAddIcon}" ToolTip="{local:Tr NewVaultShortcut}"/>
+                    <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" SmallImageSource="{DynamicResource FolderOpenIcon}" ToolTip="{local:Tr OpenVaultShortcut}"/>
+                    <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" SmallImageSource="{DynamicResource RefreshIcon}" ToolTip="{local:Tr RefreshShortcut}"/>
                     <r:RibbonButton x:Name="AboutButton" Label="{local:Tr AboutTheVault}" Command="{Binding Commands[About]}"
-                                    SmallImageSource="{StaticResource InfoIcon}" ToolTip="{local:Tr AboutTheVault}" AutomationProperties.Name="{local:Tr AboutTheVault}"/>
+                                    SmallImageSource="{DynamicResource InfoIcon}" ToolTip="{local:Tr AboutTheVault}" AutomationProperties.Name="{local:Tr AboutTheVault}"/>
                 </r:RibbonQuickAccessToolBar>
             </r:Ribbon.QuickAccessToolBar>
             <r:RibbonTab Header="{local:Tr File}" KeyTip="{local:Tr FileKeyTip}">
                 <r:RibbonGroup Header="{local:Tr Vaults}">
-                    <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" LargeImageSource="{StaticResource FolderAddIcon}" SmallImageSource="{StaticResource FolderAddIcon}"
+                    <r:RibbonButton Label="{local:Tr NewVaultAction}" Command="{Binding Commands[NewVault]}" LargeImageSource="{DynamicResource FolderAddIcon}" SmallImageSource="{DynamicResource FolderAddIcon}"
                                     ToolTip="{local:Tr NewVaultShortcut}"/>
-                    <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" LargeImageSource="{StaticResource FolderOpenIcon}" SmallImageSource="{StaticResource FolderOpenIcon}"
+                    <r:RibbonButton Label="{local:Tr OpenVaultAction}" Command="{Binding Commands[OpenVault]}" LargeImageSource="{DynamicResource FolderOpenIcon}" SmallImageSource="{DynamicResource FolderOpenIcon}"
                                     ToolTip="{local:Tr OpenVaultShortcut}"/>
-                    <r:RibbonButton Label="{local:Tr RecentVaultsAction}" Command="{Binding Commands[Recent]}" LargeImageSource="{StaticResource ListIcon}" SmallImageSource="{StaticResource ListIcon}"
+                    <r:RibbonButton Label="{local:Tr RecentVaultsAction}" Command="{Binding Commands[Recent]}" LargeImageSource="{DynamicResource ListIcon}" SmallImageSource="{DynamicResource ListIcon}"
                                     ToolTip="{local:Tr TooltipRecent}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Application}">
-                    <r:RibbonButton Label="{local:Tr SettingsAction}" Command="{Binding Commands[AppSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"
+                    <r:RibbonButton Label="{local:Tr SettingsAction}" Command="{Binding Commands[AppSettings]}" LargeImageSource="{DynamicResource SettingsIcon}" SmallImageSource="{DynamicResource SettingsIcon}"
                                     ToolTip="{local:Tr TooltipAppSettings}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr Home}">
                 <r:RibbonGroup Header="{local:Tr New}">
-                    <r:RibbonButton Label="{local:Tr Folder}" Command="{Binding Commands[NewFolder]}" LargeImageSource="{StaticResource FolderAddIcon}" SmallImageSource="{StaticResource FolderAddIcon}"
+                    <r:RibbonButton Label="{local:Tr Folder}" Command="{Binding Commands[NewFolder]}" LargeImageSource="{DynamicResource FolderAddIcon}" SmallImageSource="{DynamicResource FolderAddIcon}"
                                     ToolTip="{local:Tr TooltipNewFolder}"/>
-                    <r:RibbonButton Label="{local:Tr TextFile}" Command="{Binding Commands[NewText]}" LargeImageSource="{StaticResource FileAddIcon}" SmallImageSource="{StaticResource FileAddIcon}"
+                    <r:RibbonButton Label="{local:Tr TextFile}" Command="{Binding Commands[NewText]}" LargeImageSource="{DynamicResource FileAddIcon}" SmallImageSource="{DynamicResource FileAddIcon}"
                                     ToolTip="{local:Tr TooltipNewText}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Clipboard}">
-                    <r:RibbonButton Label="{local:Tr Cut}" Command="{Binding Commands[Cut]}" LargeImageSource="{StaticResource CutIcon}" SmallImageSource="{StaticResource CutIcon}"
+                    <r:RibbonButton Label="{local:Tr Cut}" Command="{Binding Commands[Cut]}" LargeImageSource="{DynamicResource CutIcon}" SmallImageSource="{DynamicResource CutIcon}"
                                     ToolTip="{local:Tr TooltipCut}"/>
-                    <r:RibbonButton Label="{local:Tr Copy}" Command="{Binding Commands[Copy]}" LargeImageSource="{StaticResource CopyIcon}" SmallImageSource="{StaticResource CopyIcon}"
+                    <r:RibbonButton Label="{local:Tr Copy}" Command="{Binding Commands[Copy]}" LargeImageSource="{DynamicResource CopyIcon}" SmallImageSource="{DynamicResource CopyIcon}"
                                     ToolTip="{local:Tr TooltipCopy}"/>
-                    <r:RibbonButton Label="{local:Tr Paste}" Command="{Binding Commands[Paste]}" LargeImageSource="{StaticResource PasteIcon}" SmallImageSource="{StaticResource PasteIcon}"
+                    <r:RibbonButton Label="{local:Tr Paste}" Command="{Binding Commands[Paste]}" LargeImageSource="{DynamicResource PasteIcon}" SmallImageSource="{DynamicResource PasteIcon}"
                                     ToolTip="{local:Tr TooltipPaste}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Organize}">
-                    <r:RibbonButton Label="{local:Tr Rename}" Command="{Binding Commands[Rename]}" LargeImageSource="{StaticResource EditIcon}" SmallImageSource="{StaticResource EditIcon}"
+                    <r:RibbonButton Label="{local:Tr Rename}" Command="{Binding Commands[Rename]}" LargeImageSource="{DynamicResource EditIcon}" SmallImageSource="{DynamicResource EditIcon}"
                                     ToolTip="{local:Tr TooltipRename}"/>
-                    <r:RibbonButton Label="{local:Tr Move}" Command="{Binding Commands[MoveTo]}" LargeImageSource="{StaticResource MoveIcon}" SmallImageSource="{StaticResource MoveIcon}"
+                    <r:RibbonButton Label="{local:Tr Move}" Command="{Binding Commands[MoveTo]}" LargeImageSource="{DynamicResource MoveIcon}" SmallImageSource="{DynamicResource MoveIcon}"
                                     ToolTip="{local:Tr TooltipMoveTo}"/>
-                    <r:RibbonButton Label="{local:Tr CopyTo}" Command="{Binding Commands[CopyTo]}" LargeImageSource="{StaticResource CopyIcon}" SmallImageSource="{StaticResource CopyIcon}"
+                    <r:RibbonButton Label="{local:Tr CopyTo}" Command="{Binding Commands[CopyTo]}" LargeImageSource="{DynamicResource CopyIcon}" SmallImageSource="{DynamicResource CopyIcon}"
                                     ToolTip="{local:Tr TooltipCopyTo}"/>
-                    <r:RibbonButton Label="{local:Tr Delete}" Command="{Binding Commands[Delete]}" LargeImageSource="{StaticResource DeleteIcon}" SmallImageSource="{StaticResource DeleteIcon}"
+                    <r:RibbonButton Label="{local:Tr Delete}" Command="{Binding Commands[Delete]}" LargeImageSource="{DynamicResource DeleteIcon}" SmallImageSource="{DynamicResource DeleteIcon}"
                                     ToolTip="{local:Tr TooltipDelete}"/>
-                    <r:RibbonButton Label="{local:Tr Properties}" Command="{Binding Commands[Properties]}" LargeImageSource="{StaticResource InfoIcon}" SmallImageSource="{StaticResource InfoIcon}"
+                    <r:RibbonButton Label="{local:Tr Properties}" Command="{Binding Commands[Properties]}" LargeImageSource="{DynamicResource InfoIcon}" SmallImageSource="{DynamicResource InfoIcon}"
                                     ToolTip="{local:Tr TooltipProperties}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Files}">
-                    <r:RibbonButton Label="{local:Tr Import}" Command="{Binding Commands[ImportFiles]}" LargeImageSource="{StaticResource ImportIcon}" SmallImageSource="{StaticResource ImportIcon}"
+                    <r:RibbonButton Label="{local:Tr Import}" Command="{Binding Commands[ImportFiles]}" LargeImageSource="{DynamicResource ImportIcon}" SmallImageSource="{DynamicResource ImportIcon}"
                                     ToolTip="{local:Tr TooltipImportFiles}"/>
-                    <r:RibbonButton Label="{local:Tr ImportFolderRibbon}" Command="{Binding Commands[ImportFolder]}" LargeImageSource="{StaticResource FolderImportIcon}" SmallImageSource="{StaticResource FolderImportIcon}"
+                    <r:RibbonButton Label="{local:Tr ImportFolderRibbon}" Command="{Binding Commands[ImportFolder]}" LargeImageSource="{DynamicResource FolderImportIcon}" SmallImageSource="{DynamicResource FolderImportIcon}"
                                     ToolTip="{local:Tr TooltipImportFolder}"/>
-                    <r:RibbonButton Label="{local:Tr Export}" Command="{Binding Commands[Export]}" LargeImageSource="{StaticResource ExportIcon}" SmallImageSource="{StaticResource ExportIcon}"
+                    <r:RibbonButton Label="{local:Tr Export}" Command="{Binding Commands[Export]}" LargeImageSource="{DynamicResource ExportIcon}" SmallImageSource="{DynamicResource ExportIcon}"
                                     ToolTip="{local:Tr TooltipExport}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr Vault}">
                 <r:RibbonGroup Header="{local:Tr Security}">
-                    <r:RibbonButton Label="{local:Tr VerifyIntegrity}" Command="{Binding Commands[Verify]}" LargeImageSource="{StaticResource ShieldIcon}" SmallImageSource="{StaticResource ShieldIcon}"
+                    <r:RibbonButton Label="{local:Tr VerifyIntegrity}" Command="{Binding Commands[Verify]}" LargeImageSource="{DynamicResource ShieldIcon}" SmallImageSource="{DynamicResource ShieldIcon}"
                                     ToolTip="{local:Tr TooltipVerify}"/>
-                    <r:RibbonButton Label="{local:Tr Lock}" Command="{Binding Commands[Lock]}" LargeImageSource="{StaticResource LockIcon}" SmallImageSource="{StaticResource LockIcon}"
+                    <r:RibbonButton Label="{local:Tr Lock}" Command="{Binding Commands[Lock]}" LargeImageSource="{DynamicResource LockIcon}" SmallImageSource="{DynamicResource LockIcon}"
                                     ToolTip="{local:Tr TooltipLock}"/>
-                    <r:RibbonButton Label="{local:Tr VaultSettings}" Command="{Binding Commands[VaultSettings]}" LargeImageSource="{StaticResource SettingsIcon}" SmallImageSource="{StaticResource SettingsIcon}"
+                    <r:RibbonButton Label="{local:Tr VaultSettings}" Command="{Binding Commands[VaultSettings]}" LargeImageSource="{DynamicResource SettingsIcon}" SmallImageSource="{DynamicResource SettingsIcon}"
                                     ToolTip="{local:Tr TooltipVaultSettings}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Sharing}">
-                    <r:RibbonButton Label="{local:Tr Permissions}" Command="{Binding Commands[Permissions]}" LargeImageSource="{StaticResource KeyIcon}" SmallImageSource="{StaticResource KeyIcon}"
+                    <r:RibbonButton Label="{local:Tr Permissions}" Command="{Binding Commands[Permissions]}" LargeImageSource="{DynamicResource KeyIcon}" SmallImageSource="{DynamicResource KeyIcon}"
                                     ToolTip="{local:Tr TooltipPermissions}"/>
-                    <r:RibbonButton Label="{local:Tr Users}" Command="{Binding Commands[Users]}" LargeImageSource="{StaticResource UsersIcon}" SmallImageSource="{StaticResource UsersIcon}"
+                    <r:RibbonButton Label="{local:Tr Users}" Command="{Binding Commands[Users]}" LargeImageSource="{DynamicResource UsersIcon}" SmallImageSource="{DynamicResource UsersIcon}"
                                     ToolTip="{local:Tr TooltipUsers}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Keys}">
-                    <r:RibbonButton Label="{local:Tr Generate}" Command="{Binding Commands[GenerateKey]}" LargeImageSource="{StaticResource KeyIcon}" SmallImageSource="{StaticResource KeyIcon}"
+                    <r:RibbonButton Label="{local:Tr Generate}" Command="{Binding Commands[GenerateKey]}" LargeImageSource="{DynamicResource KeyIcon}" SmallImageSource="{DynamicResource KeyIcon}"
                                     ToolTip="{local:Tr TooltipGenerateKey}"/>
-                    <r:RibbonButton Label="{local:Tr Protect}" Command="{Binding Commands[ProtectKey]}" LargeImageSource="{StaticResource LockIcon}" SmallImageSource="{StaticResource LockIcon}"
+                    <r:RibbonButton Label="{local:Tr Protect}" Command="{Binding Commands[ProtectKey]}" LargeImageSource="{DynamicResource LockIcon}" SmallImageSource="{DynamicResource LockIcon}"
                                     ToolTip="{local:Tr TooltipProtectKey}"/>
-                    <r:RibbonButton Label="{local:Tr ExportPublicRibbon}" Command="{Binding Commands[PublicKey]}" LargeImageSource="{StaticResource ExportIcon}" SmallImageSource="{StaticResource ExportIcon}"
+                    <r:RibbonButton Label="{local:Tr ExportPublicRibbon}" Command="{Binding Commands[PublicKey]}" LargeImageSource="{DynamicResource ExportIcon}" SmallImageSource="{DynamicResource ExportIcon}"
                                     ToolTip="{local:Tr TooltipPublicKey}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr View}">
                 <r:RibbonGroup Header="{local:Tr Layout}">
-                    <r:RibbonToggleButton Label="{local:Tr Details}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" LargeImageSource="{StaticResource DetailsIcon}" SmallImageSource="{StaticResource DetailsIcon}"
+                    <r:RibbonToggleButton Label="{local:Tr Details}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" LargeImageSource="{DynamicResource DetailsIcon}" SmallImageSource="{DynamicResource DetailsIcon}"
                                     ToolTip="{local:Tr TooltipDetails}"/>
-                    <r:RibbonToggleButton Label="{local:Tr List}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" LargeImageSource="{StaticResource ListIcon}" SmallImageSource="{StaticResource ListIcon}"
+                    <r:RibbonToggleButton Label="{local:Tr List}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" LargeImageSource="{DynamicResource ListIcon}" SmallImageSource="{DynamicResource ListIcon}"
                                     ToolTip="{local:Tr TooltipList}"/>
-                    <r:RibbonToggleButton Label="{local:Tr Tiles}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" LargeImageSource="{StaticResource TilesIcon}" SmallImageSource="{StaticResource TilesIcon}"
+                    <r:RibbonToggleButton Label="{local:Tr Tiles}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" LargeImageSource="{DynamicResource TilesIcon}" SmallImageSource="{DynamicResource TilesIcon}"
                                     ToolTip="{local:Tr TooltipTiles}"/>
                 </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Navigation}">
-                    <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" LargeImageSource="{StaticResource RefreshIcon}" SmallImageSource="{StaticResource RefreshIcon}"
+                    <r:RibbonButton Label="{local:Tr Refresh}" Command="{Binding Commands[Refresh]}" LargeImageSource="{DynamicResource RefreshIcon}" SmallImageSource="{DynamicResource RefreshIcon}"
                                     ToolTip="{local:Tr RefreshShortcut}"/>
-                    <r:RibbonButton Label="{local:Tr ClearFilter}" Command="{Binding Commands[ClearFilter]}" LargeImageSource="{StaticResource FilterIcon}" SmallImageSource="{StaticResource FilterIcon}"
+                    <r:RibbonButton Label="{local:Tr ClearFilter}" Command="{Binding Commands[ClearFilter]}" LargeImageSource="{DynamicResource FilterIcon}" SmallImageSource="{DynamicResource FilterIcon}"
                                     ToolTip="{local:Tr TooltipClearFilter}"/>
-                    <r:RibbonButton Label="{local:Tr Search}" Command="{Binding Commands[Search]}" LargeImageSource="{StaticResource SearchIcon}" SmallImageSource="{StaticResource SearchIcon}"
+                    <r:RibbonButton Label="{local:Tr Search}" Command="{Binding Commands[Search]}" LargeImageSource="{DynamicResource SearchIcon}" SmallImageSource="{DynamicResource SearchIcon}"
                                     ToolTip="{local:Tr TooltipSearch}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
             <r:RibbonTab Header="{local:Tr FileTabOpen}">
                 <r:RibbonGroup Header="{local:Tr Edit}">
-                    <r:RibbonButton Label="{local:Tr Open}" Command="{Binding Commands[OpenItem]}" LargeImageSource="{StaticResource FolderOpenIcon}" SmallImageSource="{StaticResource FolderOpenIcon}"
+                    <r:RibbonButton Label="{local:Tr Open}" Command="{Binding Commands[OpenItem]}" LargeImageSource="{DynamicResource FolderOpenIcon}" SmallImageSource="{DynamicResource FolderOpenIcon}"
                                     ToolTip="{local:Tr TooltipOpenItem}"/>
-                    <r:RibbonButton Label="{local:Tr OpenWith}" Command="{Binding Commands[OpenWith]}" LargeImageSource="{StaticResource ExternalIcon}" SmallImageSource="{StaticResource ExternalIcon}"
+                    <r:RibbonButton Label="{local:Tr OpenWith}" Command="{Binding Commands[OpenWith]}" LargeImageSource="{DynamicResource ExternalIcon}" SmallImageSource="{DynamicResource ExternalIcon}"
                                     ToolTip="{local:Tr TooltipOpenWith}"/>
-                    <r:RibbonButton Label="{local:Tr EditText}" Command="{Binding Commands[EditText]}" LargeImageSource="{StaticResource EditIcon}" SmallImageSource="{StaticResource EditIcon}"
+                    <r:RibbonButton Label="{local:Tr EditText}" Command="{Binding Commands[EditText]}" LargeImageSource="{DynamicResource EditIcon}" SmallImageSource="{DynamicResource EditIcon}"
                                     ToolTip="{local:Tr TooltipEditText}"/>
                 </r:RibbonGroup>
             </r:RibbonTab>
@@ -199,21 +199,21 @@
                 <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="282"/>
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center">
-                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Back]}" ToolTip="{local:Tr TooltipBack}" AutomationProperties.Name="{local:Tr Back}"><Image Source="{StaticResource BackIcon}" Width="18" Height="18"/></Button>
-                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Forward]}" ToolTip="{local:Tr TooltipForward}" AutomationProperties.Name="{local:Tr Forward}"><Image Source="{StaticResource ForwardIcon}" Width="18" Height="18"/></Button>
-                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Up]}" ToolTip="{local:Tr TooltipParentFolder}" AutomationProperties.Name="{local:Tr ParentFolder}"><Image Source="{StaticResource UpIcon}" Width="18" Height="18"/></Button>
-                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Refresh]}" ToolTip="{local:Tr RefreshShortcut}" AutomationProperties.Name="{local:Tr Refresh}"><Image Source="{StaticResource RefreshIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Back]}" ToolTip="{local:Tr TooltipBack}" AutomationProperties.Name="{local:Tr Back}"><Image Source="{DynamicResource BackIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Forward]}" ToolTip="{local:Tr TooltipForward}" AutomationProperties.Name="{local:Tr Forward}"><Image Source="{DynamicResource ForwardIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Up]}" ToolTip="{local:Tr TooltipParentFolder}" AutomationProperties.Name="{local:Tr ParentFolder}"><Image Source="{DynamicResource UpIcon}" Width="18" Height="18"/></Button>
+                <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Refresh]}" ToolTip="{local:Tr RefreshShortcut}" AutomationProperties.Name="{local:Tr Refresh}"><Image Source="{DynamicResource RefreshIcon}" Width="18" Height="18"/></Button>
             </StackPanel>
             <Border Grid.Column="1" Style="{StaticResource Panel}" Margin="0,0,10,0" Height="37" Padding="8,0">
                 <DockPanel LastChildFill="True">
-                    <Image DockPanel.Dock="Left" Source="{StaticResource FolderIcon}" Width="18" Height="18" Margin="1,0,4,0"/>
+                    <Image DockPanel.Dock="Left" Source="{DynamicResource FolderIcon}" Width="18" Height="18" Margin="1,0,4,0"/>
                     <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                         <ItemsControl ItemsSource="{Binding Breadcrumbs}" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="›" Foreground="{StaticResource MutedBrush}" Margin="1,0" VerticalAlignment="Center" Visibility="{Binding HasSeparator, Converter={StaticResource VisibleWhen}}"/>
+                                        <TextBlock Text="›" Foreground="{DynamicResource MutedBrush}" Margin="1,0" VerticalAlignment="Center" Visibility="{Binding HasSeparator, Converter={StaticResource VisibleWhen}}"/>
                                         <Button Style="{StaticResource FlatButton}" Content="{Binding Name}" CommandParameter="{Binding Path}" ToolTip="{Binding Path}"
                                                 Command="{Binding DataContext.Commands[GoTo], RelativeSource={RelativeSource AncestorType=Window}}"/>
                                     </StackPanel>
@@ -226,11 +226,11 @@
             <Border Grid.Column="2" Style="{StaticResource Panel}" Height="37">
                 <DockPanel LastChildFill="True">
                     <Button DockPanel.Dock="Left" Style="{StaticResource FlatButton}" Command="{Binding Commands[Search]}" ToolTip="{local:Tr TooltipSearch}" AutomationProperties.Name="{local:Tr SearchVault}">
-                        <Image Source="{StaticResource SearchIcon}" Width="18" Height="18"/>
+                        <Image Source="{DynamicResource SearchIcon}" Width="18" Height="18"/>
                     </Button>
                     <Grid VerticalAlignment="Center">
                         <TextBlock Text="{local:Tr SearchPlaceholder}" IsHitTestVisible="False" FontSize="12"
-                                   Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="2,0">
+                                   Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="2,0">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -243,7 +243,8 @@
                         <TextBox x:Name="SearchBox" Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
                                  ToolTip="{local:Tr TooltipFilter}"
                                  AutomationProperties.Name="{local:Tr SearchAccessibility}" BorderThickness="0" Background="Transparent"
-                                 IsEnabled="{Binding HasSession}" Padding="1,3" KeyDown="SearchBoxKeyDown" Foreground="{StaticResource TextBrush}"/>
+                                 IsEnabled="{Binding HasSession}" Padding="1,3" KeyDown="SearchBoxKeyDown" Foreground="{DynamicResource TextBrush}"
+                                 CaretBrush="{DynamicResource TextBrush}"/>
                     </Grid>
                 </DockPanel>
             </Border>
@@ -281,7 +282,7 @@
                 </Grid.RowDefinitions>
                 <Expander x:Name="FoldersPanel" Style="{StaticResource ExplorerSidePanel}" AutomationProperties.Name="{local:Tr FoldersPanel}">
                         <Expander.Header>
-                            <StackPanel Orientation="Horizontal"><Image Source="{StaticResource FolderIcon}" Width="19" Height="18" Margin="0,0,8,0"/><TextBlock Text="{local:Tr FoldersPanel}" Style="{StaticResource HeaderText}"/></StackPanel>
+                            <StackPanel Orientation="Horizontal"><Image Source="{DynamicResource FolderIcon}" Width="19" Height="18" Margin="0,0,8,0"/><TextBlock Text="{local:Tr FoldersPanel}" Style="{StaticResource HeaderText}"/></StackPanel>
                         </Expander.Header>
                         <TreeView ItemsSource="{Binding Folders}" ItemContainerStyle="{StaticResource FolderNode}" x:Name="FolderTree"
                                   Background="Transparent" BorderThickness="0" Padding="8"
@@ -290,15 +291,15 @@
                                   ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="FolderMenuOpening"
                                   AutomationProperties.Name="{local:Tr VaultTree}">
                             <TreeView.Resources>
-                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#DCEBFE"/>
-                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#182B45"/>
-                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#DCEBFE"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{DynamicResource SelectionColor}"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{DynamicResource SelectionTextColor}"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{DynamicResource SelectionColor}"/>
                             </TreeView.Resources>
                         </TreeView>
                 </Expander>
                 <Expander Grid.Row="2" x:Name="SessionPanel" Style="{StaticResource ExplorerSidePanel}" AutomationProperties.Name="{local:Tr VaultAndSecurity}">
                         <Expander.Header>
-                            <StackPanel Orientation="Horizontal"><Image Source="{StaticResource ShieldIcon}" Width="19" Height="18" Margin="0,0,8,0"/><TextBlock Text="{local:Tr VaultAndSecurity}" Style="{StaticResource HeaderText}"/></StackPanel>
+                            <StackPanel Orientation="Horizontal"><Image Source="{DynamicResource ShieldIcon}" Width="19" Height="18" Margin="0,0,8,0"/><TextBlock Text="{local:Tr VaultAndSecurity}" Style="{StaticResource HeaderText}"/></StackPanel>
                         </Expander.Header>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="12,10,12,10" TextElement.FontSize="13">
@@ -308,10 +309,10 @@
                             <ItemsControl ItemsSource="{Binding InfoRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="#E5EBF3" BorderThickness="0,0,0,1" Padding="1,5">
+                                        <Border BorderBrush="{DynamicResource RowSeparatorBrush}" BorderThickness="0,0,0,1" Padding="1,5">
                                             <Grid>
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.15*"/></Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding Label}" Foreground="{StaticResource MutedBrush}" Margin="0,0,8,0"
+                                                <TextBlock Text="{Binding Label}" Foreground="{DynamicResource MutedBrush}" Margin="0,0,8,0"
                                                            TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/>
                                                 <TextBlock Grid.Column="1" Text="{Binding Value}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/>
                                             </Grid>
@@ -329,15 +330,15 @@
                           Background="Transparent" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"/>
             <Border Grid.Column="2" Style="{StaticResource Panel}" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
                 <DockPanel>
-                    <Border DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" Padding="13,9" CornerRadius="7,7,0,0">
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource PanelBrush}" Padding="13,9" CornerRadius="7,7,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock Text="{Binding ListingTitle}" Style="{StaticResource HeaderText}" FontSize="14"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding ListingTitle}"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" ToolTip="{local:Tr TooltipDetails}" AutomationProperties.Name="{local:Tr DetailView}"><Image Source="{StaticResource DetailsIcon}" Width="17" Height="17"/></RadioButton>
-                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" ToolTip="{local:Tr TooltipList}" AutomationProperties.Name="{local:Tr ListView}"><Image Source="{StaticResource ListIcon}" Width="17" Height="17"/></RadioButton>
-                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" ToolTip="{local:Tr TooltipTiles}" AutomationProperties.Name="{local:Tr TileView}"><Image Source="{StaticResource TilesIcon}" Width="17" Height="17"/></RadioButton>
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsDetailsView, Mode=OneWay}" Command="{Binding Commands[Details]}" ToolTip="{local:Tr TooltipDetails}" AutomationProperties.Name="{local:Tr DetailView}"><Image Source="{DynamicResource DetailsIcon}" Width="17" Height="17"/></RadioButton>
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding Commands[List]}" ToolTip="{local:Tr TooltipList}" AutomationProperties.Name="{local:Tr ListView}"><Image Source="{DynamicResource ListIcon}" Width="17" Height="17"/></RadioButton>
+                                <RadioButton GroupName="Dateiansicht" Style="{StaticResource LayoutChoice}" IsChecked="{Binding IsTilesView, Mode=OneWay}" Command="{Binding Commands[Tiles]}" ToolTip="{local:Tr TooltipTiles}" AutomationProperties.Name="{local:Tr TileView}"><Image Source="{DynamicResource TilesIcon}" Width="17" Height="17"/></RadioButton>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -371,8 +372,8 @@
                         <DataGrid x:Name="DetailsList" ItemsSource="{Binding EntriesView}" AutoGenerateColumns="False" IsReadOnly="True"
                                   SelectionMode="Extended" SelectionUnit="FullRow" HeadersVisibility="Column" GridLinesVisibility="None"
                                   RowStyle="{StaticResource FileRow}" CellStyle="{StaticResource FileCell}" ColumnHeaderStyle="{StaticResource FileColumn}"
-                                  RowBackground="White" AlternatingRowBackground="#F5F8FC" AlternationCount="2" BorderThickness="0"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="White"
+                                  RowBackground="{DynamicResource RowBrush}" AlternatingRowBackground="{DynamicResource AlternateRowBrush}" AlternationCount="2" BorderThickness="0"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="{DynamicResource RowBrush}"
                                   SelectionChanged="SelectionChanged" MouseDoubleClick="OpenDoubleClick"
                                   PreviewMouseLeftButtonDown="TrackDragStart" PreviewMouseMove="StartEntryDrag"
                                   ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="ListingMenuOpening"
@@ -386,16 +387,16 @@
                             </DataGrid.Columns>
                         </DataGrid>
                         <ListBox x:Name="CompactList" Visibility="Collapsed" ItemsSource="{Binding EntriesView}" SelectionMode="Extended"
-                                 BorderThickness="0" Background="White" Padding="8" ItemTemplate="{StaticResource EntryName}"
+                                 BorderThickness="0" Background="{DynamicResource RowBrush}" Padding="8" ItemTemplate="{StaticResource EntryName}"
                                  ItemContainerStyle="{StaticResource CompactFileRow}"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectionChanged" MouseDoubleClick="OpenDoubleClick"
                                  PreviewMouseLeftButtonDown="TrackDragStart" PreviewMouseMove="StartEntryDrag"
                                  ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="ListingMenuOpening"
                                  PreviewKeyDown="ListingPreviewKeyDown" AutomationProperties.Name="{local:Tr FileList}"/>
-                        <Border x:Name="EmptyFolderPanel" Grid.Row="1" Background="{StaticResource PanelBrush}" Focusable="True"
+                        <Border x:Name="EmptyFolderPanel" Grid.Row="1" Background="{DynamicResource PanelBrush}" Focusable="True"
                                 Visibility="{Binding ShowEmptyFolder, Converter={StaticResource VisibleWhen}}"
                                 ContextMenu="{StaticResource ExplorerMenu}" ContextMenuOpening="ListingMenuOpening">
-                            <TextBlock Text="{Binding EmptyFolderText}" Foreground="{StaticResource MutedBrush}"
+                            <TextBlock Text="{Binding EmptyFolderText}" Foreground="{DynamicResource MutedBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                                        TextWrapping="Wrap" Margin="18"/>
                         </Border>
@@ -403,17 +404,17 @@
                 </DockPanel>
             </Border>
         </Grid>
-        <Border Grid.Row="3" Margin="12,0,12,10" Style="{StaticResource Panel}" Background="{StaticResource CanvasBrush}"
+        <Border Grid.Row="3" Margin="12,0,12,10" Style="{StaticResource Panel}" Background="{DynamicResource CanvasBrush}"
                 Visibility="{Binding ShowWelcome, Converter={StaticResource VisibleWhen}}">
             <Border Style="{StaticResource Panel}" Padding="32,28" HorizontalAlignment="Center" VerticalAlignment="Center" Width="440">
                 <StackPanel HorizontalAlignment="Stretch">
-                    <Border Width="52" Height="52" CornerRadius="10" Background="{StaticResource AccentWash}" HorizontalAlignment="Left" Margin="0,0,0,16">
-                        <Image Source="{StaticResource LockIcon}" Width="28" Height="28"/>
+                    <Border Width="52" Height="52" CornerRadius="10" Background="{DynamicResource AccentWash}" HorizontalAlignment="Left" Margin="0,0,0,16">
+                        <Image Source="{DynamicResource LockIcon}" Width="28" Height="28"/>
                     </Border>
                     <TextBlock Text="{local:Tr OpenVault}" FontWeight="SemiBold" FontSize="25"/>
-                    <TextBlock Text="{local:Tr WelcomeDescription}" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,14"/>
+                    <TextBlock Text="{local:Tr WelcomeDescription}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,14"/>
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="{local:Tr OpenVaultAction}" Style="{StaticResource FlatButton}" Background="{StaticResource AccentWash}"
+                        <Button Content="{local:Tr OpenVaultAction}" Style="{StaticResource FlatButton}" Background="{DynamicResource AccentWash}"
                                 Command="{Binding Commands[OpenVault]}" ToolTip="{local:Tr OpenVaultShortcut}" Padding="14,8"/>
                         <Button Content="{local:Tr NewVaultAction}" Style="{StaticResource FlatButton}" Command="{Binding Commands[NewVault]}"
                                 ToolTip="{local:Tr NewVaultShortcut}" Margin="6,0,0,0"/>
@@ -421,20 +422,20 @@
                 </StackPanel>
             </Border>
         </Border>
-        <Border Grid.Row="3" Margin="12,0,12,10" Style="{StaticResource Panel}" Background="{StaticResource CanvasBrush}"
+        <Border Grid.Row="3" Margin="12,0,12,10" Style="{StaticResource Panel}" Background="{DynamicResource CanvasBrush}"
                 Visibility="{Binding IsLocked, Converter={StaticResource VisibleWhen}}">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Image Source="{StaticResource LockIcon}" Width="36" Height="36" Margin="0,0,0,10"/>
+                <Image Source="{DynamicResource LockIcon}" Width="36" Height="36" Margin="0,0,0,10"/>
                 <TextBlock Text="{local:Tr VaultLocked}" FontSize="23" FontWeight="SemiBold"/>
-                <Button Content="{local:Tr UnlockAction}" Style="{StaticResource FlatButton}" Background="{StaticResource AccentWash}"
+                <Button Content="{local:Tr UnlockAction}" Style="{StaticResource FlatButton}" Background="{DynamicResource AccentWash}"
                         Margin="0,12,0,0" Command="{Binding Commands[Unlock]}" ToolTip="{local:Tr TooltipUnlock}"/>
             </StackPanel>
         </Border>
-        <StatusBar Grid.Row="4" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource BorderBrush}"
-                   BorderThickness="0,1,0,0" Padding="0" Foreground="{StaticResource TextBrush}">
+        <StatusBar Grid.Row="4" Background="{DynamicResource HeaderBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                   BorderThickness="0,1,0,0" Padding="0" Foreground="{DynamicResource TextBrush}">
             <StatusBarItem HorizontalContentAlignment="Stretch" Padding="0">
                 <StackPanel>
-                    <Border Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+                    <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
                             Padding="15,5" Visibility="{Binding HasFileTiming, Converter={StaticResource VisibleWhen}}">
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -445,31 +446,31 @@
                             </DockPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
                                 <TextBlock Text="{Binding FilePercentText}" VerticalAlignment="Center" FontWeight="SemiBold"
-                                           Foreground="{StaticResource PrimaryBrush}" Margin="0,0,12,0"/>
-                                <Image Source="{StaticResource TimerIcon}" Width="16" Height="16" Margin="0,0,6,0"/>
-                                <TextBlock Text="{Binding FileTimingText}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,12,0"/>
+                                <Image Source="{DynamicResource TimerIcon}" Width="16" Height="16" Margin="0,0,6,0"/>
+                                <TextBlock Text="{Binding FileTimingText}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Grid>
                     </Border>
                     <Grid Margin="15,2" MinHeight="33">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" MaxWidth="350">
-                            <Image Source="{StaticResource SelectionIcon}" Width="16" Height="16" Margin="0,0,7,0"/>
-                            <TextBlock Text="{Binding ItemStatus}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"
+                            <Image Source="{DynamicResource SelectionIcon}" Width="16" Height="16" Margin="0,0,7,0"/>
+                            <TextBlock Text="{Binding ItemStatus}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding ItemStatus}"/>
                         </StackPanel>
-                        <TextBlock Grid.Column="1" Text="{Binding OperationStatus}" Foreground="{StaticResource MutedBrush}"
+                        <TextBlock Grid.Column="1" Text="{Binding OperationStatus}" Foreground="{DynamicResource MutedBrush}"
                                    Margin="14,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding OperationStatus}"/>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <ProgressBar Width="100" Height="5" Margin="0,0,8,0" Foreground="{StaticResource PrimaryBrush}"
-                                         Background="{StaticResource AccentWash}" BorderBrush="{StaticResource BorderBrush}"
+                            <ProgressBar Width="100" Height="5" Margin="0,0,8,0" Foreground="{DynamicResource PrimaryBrush}"
+                                         Background="{DynamicResource AccentWash}" BorderBrush="{DynamicResource BorderBrush}"
                                          IsIndeterminate="{Binding ProgressIndeterminate}" Maximum="100"
                                          Value="{Binding ProgressValue, Mode=OneWay}" Visibility="{Binding ShowOperationProgress, Converter={StaticResource VisibleWhen}}"
                                          AutomationProperties.Name="{local:Tr ProgressAccessibility}"/>
                             <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Cancel]}"
                                     ToolTip="{local:Tr CancelOperation}" Visibility="{Binding CanCancel, Converter={StaticResource VisibleWhen}}" Margin="0,0,12,0">
                                 <StackPanel Orientation="Horizontal">
-                                    <Image Source="{StaticResource CancelIcon}" Width="15" Height="15" Margin="0,0,5,0"/>
+                                    <Image Source="{DynamicResource CancelIcon}" Width="15" Height="15" Margin="0,0,5,0"/>
                                     <TextBlock Text="{local:Tr Cancel}"/>
                                 </StackPanel>
                             </Button>
