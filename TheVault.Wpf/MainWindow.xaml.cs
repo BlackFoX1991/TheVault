@@ -60,6 +60,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Commands = CreateCommands();
 
         InitializeComponent();
+        // The data grid has its own Ctrl+C binding (copy cell text) that swallows the key even when it is
+        // off; route it to the vault copy, which also offers the files to Windows.
+        DetailsList.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy,
+            (_, e) => { if (Commands["Copy"].CanExecute(null)) Commands["Copy"].Execute(null); e.Handled = true; },
+            (_, e) => { e.CanExecute = Commands["Copy"].CanExecute(null); e.Handled = true; }));
         MaximizedWindowBounds.Attach(this);
         SetBinding(LanguageProperty, new Binding(nameof(UiLanguage.Language)) { Source = UiLanguage.Instance });
         DataContext = this;
@@ -474,7 +479,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CancelSizes();
         ClearFileTiming();
         if (_session is { } previous && !ReferenceEquals(previous.Client, session.Client))
+        {
+            VirtualFileTransfer.RevokeAll();
             previous.Client.Dispose();
+        }
         _session = session;
         _lockedVault = null;
         _sessionPolicy = policy;
@@ -854,6 +862,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _idleTimer.Stop();
         _fileTimer.Stop();
         CancelSizes();
+        // Take vault files off the clipboard: a paste after exit must not reach a dead session.
+        VirtualFileTransfer.RevokeAll();
         _externalDocuments.Dispose();
         base.OnClosed(e);
     }

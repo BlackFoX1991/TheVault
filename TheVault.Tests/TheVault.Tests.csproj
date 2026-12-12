@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\TheVault\TheVault.csproj" />
+    <ProjectReference Include="..\TheVault.Api\TheVault.Api.csproj" />
   </ItemGroup>
 
   <ItemGroup>

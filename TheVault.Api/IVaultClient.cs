@@ -23,6 +23,9 @@ public interface IVaultClient : IDisposable
     Task<IReadOnlyDictionary<string, VaultDirectoryStats>> GetChildDirectoryStatsAsync(string vpath = "/", CancellationToken cancellationToken = default);
     VaultTreeNode GetTree(string vpath = "/");
     Task<VaultTreeNode> GetTreeAsync(string vpath = "/", CancellationToken cancellationToken = default);
+    /// <summary>The subtree below the directory <paramref name="vpath"/> in one consistent read, with the
+    /// caller's rights and a revision per entry. Directories the caller may not list are not descended into.</summary>
+    Task<VaultSnapshot> GetSnapshotAsync(string vpath = "/", CancellationToken cancellationToken = default);
     VaultNodeDetails GetNodeDetails(string vpath);
     Task<VaultNodeDetails> GetNodeDetailsAsync(string vpath, CancellationToken cancellationToken = default);
     VaultFileContent ReadFileContent(string vpath);
@@ -50,6 +53,9 @@ public interface IVaultClient : IDisposable
     FileExportResult ExportFile(string vpath, string outputPath, VaultExecutionOptions? options = null);
     Task<FileExportResult> ExportFileAsync(string vpath, string outputPath, VaultExecutionOptions? options = null);
     Task ExportManyAsync(IReadOnlyList<VaultExportRequest> requests, VaultExecutionOptions? options = null);
+    /// <summary>Decrypts a file into <paramref name="destination"/> without a file on disk; the stream is
+    /// left open. Needs the read right, like an export.</summary>
+    Task ExportToStreamAsync(string vpath, Stream destination, VaultExecutionOptions? options = null);
     VaultNodeDetails Copy(string from, string to, VaultExecutionOptions? options = null);
     Task<VaultNodeDetails> CopyAsync(string from, string to, VaultExecutionOptions? options = null);
     async Task CopyManyAsync(IReadOnlyList<VaultCopyRequest> requests, VaultExecutionOptions? options = null)

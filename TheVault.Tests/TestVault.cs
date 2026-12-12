@@ -201,6 +201,10 @@ internal sealed class TestVault : IDisposable
         return new UserKey(name, keyPath, TheVault.Security.CryptoService.GetPublicKeySidecarPath(keyPath), password);
     }
 
+    /// <summary>An API client on this vault, as the owner or as <paramref name="user"/>.</summary>
+    public TheVault.Api.VaultClient Client(UserKey? user = null) =>
+        new(new TheVault.Api.VaultConnectionOptions(VaultPath, VaultPassword, user?.KeyPath ?? KeyPath, user?.Password ?? VaultPassword));
+
     /// <summary>Command line that opens the vault as <paramref name="user"/> (vault password + that user's key).</summary>
     public CommandLine CliAs(UserKey user, string command, params (string Key, string Value)[] options)
     {

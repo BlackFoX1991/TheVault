@@ -91,6 +91,11 @@ public sealed class VaultClient : IVaultClient
         return BuildTreeAsync(VfsPath.Normalize(vpath), cancellationToken);
     }
 
+    public Task<VaultSnapshot> GetSnapshotAsync(string vpath = "/", CancellationToken cancellationToken = default)
+    {
+        return _service.GetSnapshotAsync(BuildCli("ls", ("vpath", VfsPath.Normalize(vpath))), cancellationToken);
+    }
+
     public VaultNodeDetails GetNodeDetails(string vpath)
     {
         return _service.GetNodeDetails(BuildCli("info", ("vpath", vpath)));
@@ -222,6 +227,12 @@ public sealed class VaultClient : IVaultClient
     public Task ExportManyAsync(IReadOnlyList<VaultExportRequest> requests, VaultExecutionOptions? options = null)
     {
         return ExportManyInternalAsync(requests, options);
+    }
+
+    public Task ExportToStreamAsync(string vpath, Stream destination, VaultExecutionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        return _service.ExportToStreamAsync(BuildCli("export", ("vpath", VfsPath.Normalize(vpath))), destination, options);
     }
 
     public VaultNodeDetails Copy(string from, string to, VaultExecutionOptions? options = null)

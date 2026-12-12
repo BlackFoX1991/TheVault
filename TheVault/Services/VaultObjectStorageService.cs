@@ -186,6 +186,29 @@ internal static class VaultObjectStorageService
         }
     }
 
+    /// <summary>Decrypts an object into <paramref name="destination"/> (left open), after checking its
+    /// size against <paramref name="expectedSize"/> from the vault metadata.</summary>
+    public static async Task ReadObjectToStreamAsync(
+        string objectPath,
+        Stream destination,
+        string bindingId,
+        byte[] fileKey,
+        long expectedSize,
+        CancellationToken cancellationToken,
+        Action<long, long>? reportProgress = null,
+        int? maxWorkers = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
+        ArgumentNullException.ThrowIfNull(fileKey);
+
+        await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
+        EnsureExpectedSize(header, expectedSize);
+        await ReadObjectToStreamCoreAsync(sourceStream, destination, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers);
+    }
+
     public static async Task ReadObjectToFileAsync(
         string objectPath,
         string outputPath,

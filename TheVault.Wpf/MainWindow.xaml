@@ -371,6 +371,7 @@
                         </Grid.RowDefinitions>
                         <DataGrid x:Name="DetailsList" ItemsSource="{Binding EntriesView}" AutoGenerateColumns="False" IsReadOnly="True"
                                   SelectionMode="Extended" SelectionUnit="FullRow" HeadersVisibility="Column" GridLinesVisibility="None"
+                                  ClipboardCopyMode="None"
                                   RowStyle="{StaticResource FileRow}" CellStyle="{StaticResource FileCell}" ColumnHeaderStyle="{StaticResource FileColumn}"
                                   RowBackground="{DynamicResource RowBrush}" AlternatingRowBackground="{DynamicResource AlternateRowBrush}" AlternationCount="2" BorderThickness="0"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="{DynamicResource RowBrush}"

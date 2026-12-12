@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows.Controls.Primitives;
 using Microsoft.Win32;
@@ -168,6 +169,8 @@ public partial class MainWindow
         CloseTextEditor();
         CancelSizes();
         ClearFileTiming();
+        // Running transfers to Windows stop, and the clipboard no longer offers this session's files.
+        VirtualFileTransfer.RevokeAll();
         // Zeroes the session's cached vault key and releases its private key.
         _session?.Client.Dispose();
         _session = null;
@@ -401,19 +404,51 @@ public partial class MainWindow
 
     private void CaptureClipboard(bool move)
     {
-        _clipboard = new ClipboardEntries(_session!, SelectedEntries(), move);
+        var entries = SelectedEntries();
+        _clipboard = new ClipboardEntries(_session!, entries, move);
+        if (!move)
+        {
+            // A copy can also be pasted in Explorer. Cut stays inside the vault: pasting a cut elsewhere
+            // would have to delete vault files.
+            try
+            {
+                VirtualFileTransfer.SetClipboard(new VirtualFileDataObject(Client, entries.Select(entry => entry.Source).ToList(),
+                    null, VirtualFileTransfer.Token));
+            }
+            catch (COMException) { }
+        }
         UpdateProgress(T(move ? "ClipboardMove" : "ClipboardCopy", _clipboard.Items.Count), null);
         CommandManager.InvalidateRequerySuggested();
     }
 
     private async Task PasteAsync(string destination)
     {
+        if (WindowsClipboardFiles() is { } files)
+        {
+            await ImportAsync(files, destination);
+            return;
+        }
         ClipboardEntries clipboard = _clipboard!;
         await TransferAsync(clipboard, destination);
     }
 
-    private bool CanPasteTo(string destination) => _clipboard is { } clipboard &&
+    private bool CanPasteTo(string destination) => WindowsClipboardFiles() is not null || _clipboard is { } clipboard &&
         ReferenceEquals(clipboard.Origin, _session) && IsTransferDestination(clipboard, destination);
+
+    /// <summary>Files copied in Explorer (or another program) since the last copy in the vault; pasting them
+    /// imports them. <c>null</c> while the clipboard holds the vault's own copy or no files.</summary>
+    private static string[]? WindowsClipboardFiles()
+    {
+        if (VirtualFileTransfer.OwnsClipboard)
+            return null;
+        try
+        {
+            if (Clipboard.ContainsFileDropList() && Clipboard.GetFileDropList() is { Count: > 0 } list)
+                return list.Cast<string>().ToArray();
+        }
+        catch (Exception ex) when (ex is COMException or ExternalException) { }
+        return null;
+    }
 
     private static bool IsTransferDestination(ClipboardEntries clipboard, string target) =>
         !clipboard.Items.Any(entry => VaultPathUtility.IsDescendantOrSelf(entry.Path, target) ||
@@ -495,7 +530,11 @@ public partial class MainWindow
             _dragged = new ClipboardEntries(_session!, entries, false);
             try
             {
-                DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(VaultDragFormat, true),
+                // Inside the vault the drag moves or copies entries; dropped on Explorer or the desktop it
+                // hands the files over as virtual files, decrypted only into the stream Windows reads.
+                var data = new VirtualFileDataObject(Client, entries.Select(entry => entry.Source).ToList(), VaultDragFormat,
+                    VirtualFileTransfer.Token);
+                VirtualFileTransfer.DoDragDrop(data,
                     entries.All(entry => entry.Source.CanDelete) ? DragDropEffects.Copy | DragDropEffects.Move : DragDropEffects.Copy);
             }
             finally { _dragged = null; }
