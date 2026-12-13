@@ -20,6 +20,7 @@ public sealed partial class VaultService
         List<VaultChangeResult> results = new(changes.Count);
         HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
         List<string> writtenObjects = new();
+        List<string> batchTrashItems = new();
         bool mutated = false;
         try
         {
@@ -27,7 +28,7 @@ public sealed partial class VaultService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 (VaultChangeResult result, bool changed) = await ApplyChangeAsync(ctx, change, orphanCandidates, writtenObjects,
-                    cancellationToken, options?.MaxDegreeOfParallelism);
+                    batchTrashItems, cancellationToken, options?.MaxDegreeOfParallelism);
                 results.Add(result);
                 mutated |= changed;
             }
@@ -52,7 +53,7 @@ public sealed partial class VaultService
 
     /// <returns>The result, and whether the in-memory index changed.</returns>
     private static async Task<(VaultChangeResult Result, bool Changed)> ApplyChangeAsync(VaultContext ctx, VaultChange change,
-        ISet<string> orphanCandidates, List<string> writtenObjects, CancellationToken cancellationToken, int? maxWorkers)
+        ISet<string> orphanCandidates, List<string> writtenObjects, List<string> batchTrashItems, CancellationToken cancellationToken, int? maxWorkers)
     {
         string path;
         try
@@ -95,8 +96,9 @@ public sealed partial class VaultService
                 {
                     return (Result(change, VaultChangeStatus.Applied, null, "Already deleted."), false);
                 }
-                await DeleteNodeAsync(ctx, path, requireRights: false, cancellationToken, null, orphanCandidates);
-                AddJournal(ctx, "delete", path, new { type = "delete", path });
+                // Deletions go to the trash; a folder deleted after its files becomes one trash entry.
+                if (!await DeleteNodeAsync(ctx, path, requireRights: false, cancellationToken, null, orphanCandidates, batchTrashItems: batchTrashItems))
+                    AddJournal(ctx, "delete", path, new { type = "delete", path });
                 return (Result(change, VaultChangeStatus.Applied, null, null), true);
 
             case VaultChangeKind.Move:

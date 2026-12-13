@@ -254,6 +254,22 @@ public sealed class VaultClient : IVaultClient
         await ConsoleCapture.CaptureAsync(() => _service.DeleteVersionAsync(BuildCli("delete-version", ("vpath", VfsPath.Normalize(vpath)),
             ("version", version.ToString(System.Globalization.CultureInfo.InvariantCulture))), options));
 
+    public async Task DeletePermanentlyAsync(string vpath, VaultExecutionOptions? options = null) =>
+        await ConsoleCapture.CaptureAsync(() => _service.DeleteAsync(BuildCli("delete", ("vpath", VfsPath.Normalize(vpath)), ("permanent", "true")), options));
+
+    public Task<IReadOnlyList<VaultTrashEntry>> GetTrashAsync(CancellationToken cancellationToken = default) =>
+        _service.GetTrashAsync(BuildCli("trash"), cancellationToken);
+
+    public async Task<string> RestoreFromTrashAsync(string id, string? targetFolder = null, CancellationToken cancellationToken = default) =>
+        (await ConsoleCapture.CaptureAsync(() => _service.RestoreFromTrashAsync(
+            BuildCli("trash-restore", ("id", id), ("to", targetFolder is null ? null : VfsPath.Normalize(targetFolder))), cancellationToken))).Result;
+
+    public async Task PurgeFromTrashAsync(string id, CancellationToken cancellationToken = default) =>
+        await ConsoleCapture.CaptureAsync(() => _service.PurgeFromTrashAsync(BuildCli("trash-purge", ("id", id)), cancellationToken));
+
+    public async Task EmptyTrashAsync(CancellationToken cancellationToken = default) =>
+        await ConsoleCapture.CaptureAsync(() => _service.EmptyTrashAsync(BuildCli("trash-empty"), cancellationToken));
+
     public Task<VaultRetentionStatus> GetRetentionAsync(CancellationToken cancellationToken = default) =>
         _service.GetRetentionAsync(BuildCli("retention"), cancellationToken);
 

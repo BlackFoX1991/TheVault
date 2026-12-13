@@ -621,16 +621,19 @@ public sealed partial class VaultService
         OperationProgressTracker tracker = new(options, nodeCount + 1, "items");
         tracker.Report("Preparing delete", path);
         HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
-        await DeleteNodeAsync(ctx, path, requireRights: true, cancellationToken, tracker, orphanCandidates);
-        AddJournal(ctx, "delete", path, new
+        bool trashed = await DeleteNodeAsync(ctx, path, requireRights: true, cancellationToken, tracker, orphanCandidates, permanent: cli.Flag("permanent"));
+        if (!trashed)
         {
-            type = "delete",
-            path = path
-        });
+            AddJournal(ctx, "delete", path, new
+            {
+                type = "delete",
+                path = path
+            });
+        }
         await SaveIndexAsync(ctx, cancellationToken);
         DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphanCandidates);
         tracker.Advance("Saving index", ctx.VaultPath);
-        VaultOutput.Write("Deleted: " + path);
+        VaultOutput.Write((trashed ? "Moved to the trash: " : "Deleted: ") + path);
     }
 
     public async Task<bool> CanEnterDirectoryAsync(CommandLine cli, string vpath, CancellationToken cancellationToken = default)
@@ -1563,6 +1566,8 @@ public sealed partial class VaultService
     private static async Task SaveIndexAsync(VaultContext ctx, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // Expired trash leaves with this commit (catalog, records, journal entry); its objects after it.
+        PurgeExpiredTrash(ctx);
         // A journal that cannot be extended (tampered/truncated) must stop the operation before any state
         // file is written.
         PreparedJournal? journal = await PrepareJournalAsync(ctx, cancellationToken);
@@ -1582,6 +1587,8 @@ public sealed partial class VaultService
         await SaveMetadataAsync(ctx.VaultPath, ctx.Metadata, ctx.VaultKey, CancellationToken.None);
         CommitStep("metadata");
         CollectStateGarbage(ctx.VaultPath, ctx.Metadata);
+        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, ctx.ObjectsToDeleteAfterCommit);
+        ctx.ObjectsToDeleteAfterCommit.Clear();
         CommitStep("gc");
         // Advance the portable anti-rollback anchor next to the key to this freshly committed generation.
         VaultAnchorStore.Record(ctx.KeyPath, ctx.VaultKey, ctx.Metadata);
@@ -2170,7 +2177,13 @@ public sealed partial class VaultService
         }
     }
 
-    private static Task DeleteNodeAsync(VaultContext ctx, string path, bool requireRights, CancellationToken cancellationToken, OperationProgressTracker? tracker = null, ISet<string>? orphanCandidates = null)
+    /// <summary>
+    /// Deletes the subtree at <paramref name="path"/>. Unless <paramref name="permanent"/> (or the vault keeps
+    /// no trash), it goes to the trash with its histories and nothing is deleted on disk. Returns whether it
+    /// went to the trash.
+    /// </summary>
+    private static Task<bool> DeleteNodeAsync(VaultContext ctx, string path, bool requireRights, CancellationToken cancellationToken, OperationProgressTracker? tracker = null,
+        ISet<string>? orphanCandidates = null, bool permanent = false, ICollection<string>? batchTrashItems = null)
     {
         VfsNode existingNode = GetExistingNode(ctx.Index, path);
         if (path == "/")
@@ -2187,6 +2200,12 @@ public sealed partial class VaultService
             }
         }
 
+        if (!permanent && GetRetention(ctx).TrashDays > 0)
+        {
+            MoveToTrash(ctx, path, batchTrashItems);
+            return Task.FromResult(true);
+        }
+
         foreach (VfsNode item in (from n in GetSubtreeSnapshot(ctx.Index, path)
                                   orderby PathDepth(n.Path) descending
                                   select n).ThenByDescending((VfsNode n) => n.Path, StringComparer.Ordinal).ToList())
@@ -2198,7 +2217,7 @@ public sealed partial class VaultService
             tracker?.Advance("Deleting item", item.Path);
         }
 
-        return Task.CompletedTask;
+        return Task.FromResult(false);
     }
 
     private static async Task CopyFileObjectAsync(VaultContext ctx, PreparedFileCopy file, byte[] destinationKey,

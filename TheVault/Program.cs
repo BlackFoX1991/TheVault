@@ -74,6 +74,18 @@ internal static class Program
                 case "retention":
                     vaultService.Retention(commandLine);
                     return;
+                case "trash":
+                    vaultService.Trash(commandLine);
+                    return;
+                case "trash-restore":
+                    vaultService.TrashRestore(commandLine);
+                    return;
+                case "trash-purge":
+                    vaultService.TrashPurge(commandLine);
+                    return;
+                case "trash-empty":
+                    vaultService.TrashEmpty(commandLine);
+                    return;
                 case "copy":
                     vaultService.Copy(commandLine);
                     return;

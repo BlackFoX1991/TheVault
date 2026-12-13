@@ -26,6 +26,10 @@ public sealed class VaultContext : IDisposable
     /// journal log after the index has been persisted.</summary>
     public List<JournalEntry> PendingJournal { get; } = new List<JournalEntry>();
 
+    /// <summary>Objects that stop being referenced by this operation's commit (e.g. expired trash), deleted
+    /// right after it.</summary>
+    internal List<string> ObjectsToDeleteAfterCommit { get; } = new List<string>();
+
     public VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, RSA actorKey, string actorId, byte[] vaultKey)
         : this(vaultPath, metadata, index, new VaultIdentity(actorKey), actorId, vaultKey)
     {

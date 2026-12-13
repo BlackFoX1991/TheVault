@@ -64,6 +64,15 @@ public interface IVaultClient : IDisposable
     /// <summary>Makes an earlier version current again (the current content becomes an earlier version).</summary>
     Task RestoreVersionAsync(string vpath, int version, VaultExecutionOptions? options = null);
     Task DeleteVersionAsync(string vpath, int version, VaultExecutionOptions? options = null);
+    /// <summary>Deletes for good, bypassing the trash.</summary>
+    Task DeletePermanentlyAsync(string vpath, VaultExecutionOptions? options = null);
+    /// <summary>The trash entries the caller may see, newest first.</summary>
+    Task<IReadOnlyList<VaultTrashEntry>> GetTrashAsync(CancellationToken cancellationToken = default);
+    /// <summary>Puts a trash entry back (into <paramref name="targetFolder"/> or where it came from); returns its path.</summary>
+    Task<string> RestoreFromTrashAsync(string id, string? targetFolder = null, CancellationToken cancellationToken = default);
+    Task PurgeFromTrashAsync(string id, CancellationToken cancellationToken = default);
+    /// <summary>Owner only.</summary>
+    Task EmptyTrashAsync(CancellationToken cancellationToken = default);
     /// <summary>How many versions and how long deleted items are kept; only the owner can change it.</summary>
     Task<VaultRetentionStatus> GetRetentionAsync(CancellationToken cancellationToken = default);
     Task SetRetentionAsync(VaultRetentionPolicy policy, CancellationToken cancellationToken = default);
