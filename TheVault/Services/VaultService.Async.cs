@@ -766,6 +766,7 @@ public sealed partial class VaultService
             {
                 node.KeySlots.Remove(userId);
             }
+            ConstrainVersionSlots(ctx, node);
         }
 
         node.ModifiedUtc = UtcNow.ToString("O");
@@ -2009,7 +2010,6 @@ public sealed partial class VaultService
         }
 
         EnsureRight(vaultContext, path, "write");
-        string? oldObjectName = value.ObjectName;
         // Every version gets a fresh file key, wrapped for the current slot holders only, so a revoked
         // user cannot read new content even with a wrapped key or file key saved from before.
         byte[] newFileKey = CryptoService.RandomBytes(32);
@@ -2021,6 +2021,8 @@ public sealed partial class VaultService
             Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(vaultContext, value, newFileKey);
             size = await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, GetObjectFilePath(vaultContext.VaultPath, objectName),
                 bindingId, path, newFileKey, vaultContext.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
+            // The content being replaced becomes an earlier version (or an orphan, see the retention rules).
+            ArchiveCurrentVersion(vaultContext, value, orphanCandidates);
             value.KeySlots = slots;
         }
         finally
@@ -2030,7 +2032,8 @@ public sealed partial class VaultService
         value.ObjectName = objectName;
         value.ObjectBindingId = bindingId;
         value.Size = size;
-        value.ModifiedUtc = UtcNow.ToString("O");
+        value.ModifiedUtc = value.WrittenUtc = UtcNow.ToString("O");
+        value.ModifiedBy = vaultContext.ActorId;
 
         AddJournal(vaultContext, "write", path, new
         {
@@ -2039,7 +2042,6 @@ public sealed partial class VaultService
             objectName,
             size = value.Size
         });
-        TrackOrphanCandidate(orphanCandidates, oldObjectName);
         return false;
     }
 
@@ -2065,7 +2067,6 @@ public sealed partial class VaultService
         }
 
         EnsureRight(vaultContext, path, "write");
-        string? oldObjectName = value.ObjectName;
         // Fresh file key per version (see WriteFileFromSourceAsync).
         byte[] newFileKey = CryptoService.RandomBytes(32);
         string objectName = NewObjectName();
@@ -2075,6 +2076,7 @@ public sealed partial class VaultService
             Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(vaultContext, value, newFileKey);
             await VaultObjectStorageService.WriteObjectFromBytesAsync(content, GetObjectFilePath(vaultContext.VaultPath, objectName),
                 bindingId, path, newFileKey, vaultContext.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
+            ArchiveCurrentVersion(vaultContext, value, orphanCandidates);
             value.KeySlots = slots;
         }
         finally
@@ -2084,7 +2086,8 @@ public sealed partial class VaultService
         value.ObjectName = objectName;
         value.ObjectBindingId = bindingId;
         value.Size = content.LongLength;
-        value.ModifiedUtc = UtcNow.ToString("O");
+        value.ModifiedUtc = value.WrittenUtc = UtcNow.ToString("O");
+        value.ModifiedBy = vaultContext.ActorId;
 
         tracker?.Advance("Encrypting and storing file", path);
         AddJournal(vaultContext, "write", path, new
@@ -2095,7 +2098,6 @@ public sealed partial class VaultService
             size = content.LongLength
         });
         await SaveIndexAsync(vaultContext, cancellationToken);
-        TrackOrphanCandidate(orphanCandidates, oldObjectName);
         tracker?.Advance("Saving index", vaultContext.VaultPath);
         VaultOutput.Write("Written: " + path);
     }
@@ -2191,6 +2193,7 @@ public sealed partial class VaultService
         {
             cancellationToken.ThrowIfCancellationRequested();
             TrackOrphanCandidate(orphanCandidates, item.ObjectName);
+            DropHistory(ctx, item, orphanCandidates);
             ctx.Index.Nodes.Remove(item.Path);
             tracker?.Advance("Deleting item", item.Path);
         }
@@ -2363,6 +2366,8 @@ public sealed partial class VaultService
             ObjectName = objectName,
             ObjectBindingId = objectBindingId,
             Size = size,
+            ModifiedBy = ctx.ActorId,
+            WrittenUtc = UtcNow.ToString("O"),
             KeySlots = BuildInitialFileKeySlots(ctx, vpath, fileKey)
         };
     }

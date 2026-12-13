@@ -56,6 +56,17 @@ public interface IVaultClient : IDisposable
     /// <summary>Decrypts a file into <paramref name="destination"/> without a file on disk; the stream is
     /// left open. Needs the read right, like an export.</summary>
     Task ExportToStreamAsync(string vpath, Stream destination, VaultExecutionOptions? options = null);
+
+    /// <summary>The earlier versions of a file, newest first (number 1 = the version before the current one).</summary>
+    Task<VaultFileHistoryView> GetHistoryAsync(string vpath, CancellationToken cancellationToken = default);
+    Task ExportVersionAsync(string vpath, int version, string outputPath, VaultExecutionOptions? options = null);
+    Task ExportVersionToStreamAsync(string vpath, int version, Stream destination, VaultExecutionOptions? options = null);
+    /// <summary>Makes an earlier version current again (the current content becomes an earlier version).</summary>
+    Task RestoreVersionAsync(string vpath, int version, VaultExecutionOptions? options = null);
+    Task DeleteVersionAsync(string vpath, int version, VaultExecutionOptions? options = null);
+    /// <summary>How many versions and how long deleted items are kept; only the owner can change it.</summary>
+    Task<VaultRetentionStatus> GetRetentionAsync(CancellationToken cancellationToken = default);
+    Task SetRetentionAsync(VaultRetentionPolicy policy, CancellationToken cancellationToken = default);
     /// <summary>Applies a batch of changes with one commit. Changes whose revision, rights or destination do
     /// not fit are reported (Conflict, Denied, Failed) and skipped; the others are applied.</summary>
     Task<IReadOnlyList<VaultChangeResult>> ApplyChangesAsync(IReadOnlyList<VaultChange> changes, VaultExecutionOptions? options = null);

@@ -56,8 +56,23 @@ internal static class Program
                 case "cat":
                     vaultService.Cat(commandLine);
                     return;
+                case "export" when commandLine.Get("version") is not null:
+                    vaultService.ExportVersion(commandLine);
+                    return;
                 case "export":
                     vaultService.ExportFile(commandLine);
+                    return;
+                case "history":
+                    vaultService.History(commandLine);
+                    return;
+                case "restore-version":
+                    vaultService.RestoreVersion(commandLine);
+                    return;
+                case "delete-version":
+                    vaultService.DeleteVersion(commandLine);
+                    return;
+                case "retention":
+                    vaultService.Retention(commandLine);
                     return;
                 case "copy":
                     vaultService.Copy(commandLine);

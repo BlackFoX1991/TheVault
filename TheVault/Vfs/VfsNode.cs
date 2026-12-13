@@ -25,6 +25,10 @@ public sealed class VfsNode
     /// <summary>Who wrote the current content (files), when known.</summary>
     public string? ModifiedBy { get; set; }
 
+    /// <summary>When the current content was written (files). Unlike <see cref="ModifiedUtc"/> it does not
+    /// move on permission changes; it decides whether a save starts a new version.</summary>
+    public string? WrittenUtc { get; set; }
+
     public Dictionary<string, KeySlot> KeySlots { get; set; } = new Dictionary<string, KeySlot>(StringComparer.OrdinalIgnoreCase);
 
     public Dictionary<string, List<string>> Acl { get; set; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);

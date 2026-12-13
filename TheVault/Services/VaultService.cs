@@ -416,6 +416,8 @@ public sealed partial class VaultService : IDisposable
         if (changed)
         {
             file.ModifiedUtc = UtcNow.ToString("O");
+            // Whoever lost the current file also loses its earlier versions.
+            ConstrainVersionSlots(ctx, file);
         }
     }
 

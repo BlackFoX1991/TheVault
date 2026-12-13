@@ -235,6 +235,31 @@ public sealed class VaultClient : IVaultClient
         return _service.ApplyChangesAsync(BuildCli("apply"), changes, options);
     }
 
+    public Task<VaultFileHistoryView> GetHistoryAsync(string vpath, CancellationToken cancellationToken = default) =>
+        _service.GetHistoryAsync(BuildCli("history", ("vpath", VfsPath.Normalize(vpath))), cancellationToken);
+
+    public async Task ExportVersionAsync(string vpath, int version, string outputPath, VaultExecutionOptions? options = null) =>
+        await ConsoleCapture.CaptureAsync(() => _service.ExportVersionAsync(BuildCli("export", ("vpath", VfsPath.Normalize(vpath)),
+            ("version", version.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("out", outputPath)), options));
+
+    public Task ExportVersionToStreamAsync(string vpath, int version, Stream destination, VaultExecutionOptions? options = null) =>
+        _service.ExportVersionToStreamAsync(BuildCli("export", ("vpath", VfsPath.Normalize(vpath)),
+            ("version", version.ToString(System.Globalization.CultureInfo.InvariantCulture))), destination, options);
+
+    public async Task RestoreVersionAsync(string vpath, int version, VaultExecutionOptions? options = null) =>
+        await ConsoleCapture.CaptureAsync(() => _service.RestoreVersionAsync(BuildCli("restore-version", ("vpath", VfsPath.Normalize(vpath)),
+            ("version", version.ToString(System.Globalization.CultureInfo.InvariantCulture))), options));
+
+    public async Task DeleteVersionAsync(string vpath, int version, VaultExecutionOptions? options = null) =>
+        await ConsoleCapture.CaptureAsync(() => _service.DeleteVersionAsync(BuildCli("delete-version", ("vpath", VfsPath.Normalize(vpath)),
+            ("version", version.ToString(System.Globalization.CultureInfo.InvariantCulture))), options));
+
+    public Task<VaultRetentionStatus> GetRetentionAsync(CancellationToken cancellationToken = default) =>
+        _service.GetRetentionAsync(BuildCli("retention"), cancellationToken);
+
+    public async Task SetRetentionAsync(VaultRetentionPolicy policy, CancellationToken cancellationToken = default) =>
+        await ConsoleCapture.CaptureAsync(() => _service.SetRetentionAsync(BuildCli("retention"), policy, cancellationToken));
+
     public Task ExportToStreamAsync(string vpath, Stream destination, VaultExecutionOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(destination);
