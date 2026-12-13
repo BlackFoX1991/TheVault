@@ -44,7 +44,7 @@ public sealed partial class VaultService
         {
             VaultId = Guid.NewGuid().ToString("N"),
             Version = identity.Profile == VaultCryptoProfile.PostQuantum ? VaultMetadata.PostQuantumShadowVersion : VaultMetadata.RsaShadowVersion,
-            CreatedUtc = DateTimeOffset.UtcNow.ToString("O"),
+            CreatedUtc = UtcNow.ToString("O"),
             OwnerId = ownerId,
             OwnerPublicPem = publicPem,
             Name = NormalizeOptionalName(cli.Get("name")),
@@ -79,6 +79,7 @@ public sealed partial class VaultService
             {
                 Nodes = CreateNodeStore(vaultPath, vaultKey, metadata)
             };
+            AttachRecordStores(vaultIndex, vaultPath, vaultKey, metadata);
             vaultIndex.Users[ownerId] = new UserEntry
             {
                 Id = ownerId,
@@ -694,7 +695,7 @@ public sealed partial class VaultService
             RecomputeInheritedSlotsInSubtree(vaultContext, value.Path, addMissing: true, addOnlyUser: userId);
         }
 
-        value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        value.ModifiedUtc = UtcNow.ToString("O");
         AddJournal(vaultContext, "grant", path, new
         {
             type = "grant",
@@ -767,7 +768,7 @@ public sealed partial class VaultService
             }
         }
 
-        node.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        node.ModifiedUtc = UtcNow.ToString("O");
         AddJournal(ctx, "revoke", path, new
         {
             type = "revoke",
@@ -1108,10 +1109,12 @@ public sealed partial class VaultService
         int nodeCount = 0;
         int authenticated = 0;
         int skipped = 0;
+        var nodesById = new Dictionary<string, VfsNode>(StringComparer.Ordinal);
         foreach (VfsNode node in nodes)
         {
             cancellationToken.ThrowIfCancellationRequested();
             nodeCount++;
+            nodesById[node.Id] = node;
             if (node.Type != "file")
             {
                 continue;
@@ -1127,10 +1130,16 @@ public sealed partial class VaultService
             }
         }
 
+        (int versions, int versionsAuthenticated, int trashItems) = await VerifyRecordsAsync(ctx, nodesById, cancellationToken, maxWorkers);
+
         bool manifestChecked = IsStateManifestEnabled(ctx.Metadata);
         if (manifestChecked)
         {
             VaultOutput.Write($"State integrity OK: index + {nodeCount} node(s) match the freshness manifest (generation {ctx.Metadata.Generation}).");
+        }
+        if (versions + trashItems > 0)
+        {
+            VaultOutput.Write($"History OK: {versions} earlier version(s) present, {versionsAuthenticated} authenticated; {trashItems} trash item(s) present.");
         }
 
         VaultOutput.Write($"Journal integrity OK: {verified} entr{(verified == 1 ? "y" : "ies")} verified.");
@@ -1148,8 +1157,73 @@ public sealed partial class VaultService
             NodeCount = nodeCount,
             JournalEntries = verified,
             FilesAuthenticated = authenticated,
-            FilesPresenceOnly = skipped
+            FilesPresenceOnly = skipped,
+            VersionsChecked = versions,
+            VersionsAuthenticated = versionsAuthenticated,
+            TrashItems = trashItems
         };
+    }
+
+    /// <summary>
+    /// Checks the history and trash records (their manifest digests are verified as they load): each
+    /// history belongs to an existing file, catalog and trash records agree, every object they name exists,
+    /// and versions the actor may read are decrypted and authenticated.
+    /// </summary>
+    private static async Task<(int Versions, int Authenticated, int TrashItems)> VerifyRecordsAsync(VaultContext ctx,
+        IReadOnlyDictionary<string, VfsNode> nodesById, CancellationToken cancellationToken, int? maxWorkers)
+    {
+        int versions = 0, authenticated = 0;
+        foreach (FileHistory history in ctx.Index.History.All())
+        {
+            if (!nodesById.TryGetValue(history.NodeId, out VfsNode? node) || node.Type != "file")
+                throw new InvalidDataException("A file history refers to a file that does not exist.");
+            foreach (FileVersion version in history.Versions)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                versions++;
+                if (await VerifyVersionAsync(ctx, node.Path, version, cancellationToken, maxWorkers))
+                    authenticated++;
+            }
+        }
+
+        var catalog = ctx.Index.Trash.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
+        var records = ctx.Index.TrashItems.Keys.ToHashSet(StringComparer.Ordinal);
+        if (!catalog.SetEquals(records))
+            throw new InvalidDataException("The trash catalog and the trash records do not match.");
+        foreach (string id in records)
+        {
+            TrashItem item = ctx.Index.TrashItems.Get(id)!;
+            IEnumerable<string> objects = item.Nodes.Where(node => node.Type == "file" && !string.IsNullOrWhiteSpace(node.ObjectName))
+                .Select(node => node.ObjectName!)
+                .Concat(item.Histories.SelectMany(history => history.Versions.Select(version => version.ObjectName)));
+            foreach (string objectName in objects)
+            {
+                if (!File.Exists(GetObjectFilePath(ctx.VaultPath, objectName)))
+                    throw new InvalidDataException($"An object of the deleted item {item.OriginalPath} is missing.");
+            }
+        }
+        return (versions, authenticated, records.Count);
+    }
+
+    private static async Task<bool> VerifyVersionAsync(VaultContext ctx, string path, FileVersion version, CancellationToken cancellationToken, int? maxWorkers)
+    {
+        string objectPath = GetObjectFilePath(ctx.VaultPath, version.ObjectName);
+        if (!File.Exists(objectPath))
+            throw new InvalidDataException(HasRight(ctx, path, "read")
+                ? $"An object of an earlier version of {path} is missing."
+                : "An object of an earlier version of a file without read permission is missing.");
+        if (!version.KeySlots.TryGetValue(ctx.ActorId, out KeySlot? slot) || !HasRight(ctx, path, "read"))
+            return false;
+        byte[] fileKey = ctx.Identity.UnwrapFileKey(slot);
+        try
+        {
+            await VaultObjectStorageService.VerifyObjectAsync(objectPath, version.ObjectBindingId, fileKey, version.Size, cancellationToken, maxWorkers);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(fileKey);
+        }
+        return true;
     }
 
     private static async Task<bool> VerifyReferencedFileAsync(VaultContext ctx, VfsNode node, CancellationToken cancellationToken, int? maxWorkers)
@@ -1291,10 +1365,7 @@ public sealed partial class VaultService
         }
         else
         {
-            HashSet<string> referenced = nodes
-                .Where(node => node.Type == "file" && !string.IsNullOrWhiteSpace(node.ObjectName))
-                .Select(node => node.ObjectName!)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> referenced = ReferencedObjects(nodes, index);
             string objectsDirectory = Path.Combine(vaultPath, "objects");
             if (Directory.Exists(objectsDirectory))
             {
@@ -1320,6 +1391,32 @@ public sealed partial class VaultService
             RemovedStateFiles = stateFiles,
             RemovedObjects = objects
         };
+    }
+
+    /// <summary>Every object a node, a file history or a trash item refers to.</summary>
+    private static HashSet<string> ReferencedObjects(IEnumerable<VfsNode> nodes, VaultIndex index)
+    {
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddNode(VfsNode node)
+        {
+            if (node.Type == "file" && !string.IsNullOrWhiteSpace(node.ObjectName))
+                referenced.Add(node.ObjectName);
+        }
+        void AddHistory(FileHistory history)
+        {
+            foreach (FileVersion version in history.Versions)
+                referenced.Add(version.ObjectName);
+        }
+        foreach (VfsNode node in nodes)
+            AddNode(node);
+        foreach (FileHistory history in index.History.All())
+            AddHistory(history);
+        foreach (TrashItem item in index.TrashItems.All())
+        {
+            item.Nodes.ForEach(AddNode);
+            item.Histories.ForEach(AddHistory);
+        }
+        return referenced;
     }
 
     private async Task<int> CountJournalEntriesAsync(VaultContext ctx, CancellationToken cancellationToken)
@@ -1431,6 +1528,7 @@ public sealed partial class VaultService
         }
 
         index.Nodes = CreateNodeStore(vaultPath, vaultKey, metadata);
+        AttachRecordStores(index, vaultPath, vaultKey, metadata);
         index.Users = new Dictionary<string, UserEntry>(index.Users, StringComparer.OrdinalIgnoreCase);
         ValidateUserTable(index);
         return index;
@@ -1534,6 +1632,8 @@ public sealed partial class VaultService
 
         CommitStep("index");
         await index.Nodes.SaveDirtyAsync(cancellationToken);
+        await index.History.SaveAsync(cancellationToken);
+        await index.TrashItems.SaveAsync(cancellationToken);
         CommitStep("segments");
 
         // Persist the maintained node count so summary screens never have to load every segment.
@@ -1542,6 +1642,10 @@ public sealed partial class VaultService
         {
             [VaultNodeStore.IndexManifestKey] = indexDigest
         };
+        foreach ((string key, string digest) in index.History.ManifestEntries.Concat(index.TrashItems.ManifestEntries))
+        {
+            metadata.StateDigests[key] = digest;
+        }
         metadata.Generation++;
     }
 
@@ -1586,6 +1690,24 @@ public sealed partial class VaultService
             if (staleIndex || staleTemp)
             {
                 removed += TryDeleteUnreferencedFile(file);
+            }
+        }
+
+        foreach ((string folder, string prefix) in new[] { (HistoryFolder, VaultMetadata.HistoryManifestPrefix), (TrashFolder, VaultMetadata.TrashManifestPrefix) })
+        {
+            string directory = Path.Combine(vaultPath, folder);
+            if (!Directory.Exists(directory))
+            {
+                continue;
+            }
+            HashSet<string> live = VaultRecordStore<object>.LiveFileNames(metadata.StateDigests, prefix);
+            foreach (string file in Directory.EnumerateFiles(directory))
+            {
+                string name = Path.GetFileName(file);
+                if (IsTempFileName(name) || (name.EndsWith(".rec", StringComparison.OrdinalIgnoreCase) && !live.Contains(name)))
+                {
+                    removed += TryDeleteUnreferencedFile(file);
+                }
             }
         }
 
@@ -1908,7 +2030,7 @@ public sealed partial class VaultService
         value.ObjectName = objectName;
         value.ObjectBindingId = bindingId;
         value.Size = size;
-        value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        value.ModifiedUtc = UtcNow.ToString("O");
 
         AddJournal(vaultContext, "write", path, new
         {
@@ -1962,7 +2084,7 @@ public sealed partial class VaultService
         value.ObjectName = objectName;
         value.ObjectBindingId = bindingId;
         value.Size = content.LongLength;
-        value.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        value.ModifiedUtc = UtcNow.ToString("O");
 
         tracker?.Advance("Encrypting and storing file", path);
         AddJournal(vaultContext, "write", path, new
@@ -2226,7 +2348,7 @@ public sealed partial class VaultService
         TrackOrphanCandidate(orphanCandidates, currentObjectName);
         node.ObjectName = newObjectName;
         node.ObjectBindingId = newBindingId;
-        node.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        node.ModifiedUtc = UtcNow.ToString("O");
         return newObjectName;
     }
 
@@ -2264,7 +2386,7 @@ public sealed partial class VaultService
         node.Path = destinationPath;
         node.Name = VfsPath.NameOf(destinationPath);
         node.ParentPath = VfsPath.ParentOf(destinationPath);
-        node.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+        node.ModifiedUtc = UtcNow.ToString("O");
     }
 
     private static void TrackOrphanCandidate(ISet<string>? orphanCandidates, string? objectName)

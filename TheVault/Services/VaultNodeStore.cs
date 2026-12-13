@@ -59,7 +59,8 @@ public sealed class VaultNodeStore
         {
             foreach (KeyValuePair<string, string> entry in expectedDigests)
             {
-                if (entry.Key != IndexManifestKey)
+                // "index" and record entries ("h:…", "t:…") are not node segments.
+                if (entry.Key != IndexManifestKey && !entry.Key.Contains(':'))
                 {
                     _digests[entry.Key] = entry.Value;
                 }

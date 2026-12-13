@@ -15,10 +15,27 @@ public sealed class VaultMetadata
     /// <summary>Layout 2 (shadow paging) of a Post-Quantum vault.</summary>
     internal const int PostQuantumShadowVersion = 8;
 
-    internal const int MaxSupportedVersion = PostQuantumShadowVersion;
+    /// <summary>Layout 2 with records beside the index (file histories, trash). Older readers would take
+    /// those manifest entries for node segments, so they must reject it.</summary>
+    internal const int RsaRecordsVersion = 9;
+
+    /// <summary>Layout 2 with records, Post-Quantum.</summary>
+    internal const int PostQuantumRecordsVersion = 10;
+
+    internal const int MaxSupportedVersion = PostQuantumRecordsVersion;
 
     internal static VaultCryptoProfile GetCryptoProfile(int version) =>
-        version is LegacyPostQuantumVersion or PostQuantumGcmSivVersion or PostQuantumShadowVersion ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa;
+        version is LegacyPostQuantumVersion or PostQuantumGcmSivVersion or PostQuantumShadowVersion or PostQuantumRecordsVersion
+            ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa;
+
+    /// <summary>Manifest key prefixes of the record stores.</summary>
+    internal const string HistoryManifestPrefix = "h:";
+    internal const string TrashManifestPrefix = "t:";
+
+    /// <summary>Whether the manifest names any history or trash record.</summary>
+    [JsonIgnore]
+    internal bool HasRecords => StateDigests.Keys.Any(key => key.StartsWith(HistoryManifestPrefix, StringComparison.Ordinal)
+        || key.StartsWith(TrashManifestPrefix, StringComparison.Ordinal));
 
     internal static bool IsShadowLayoutVersion(int version) => version >= RsaShadowVersion;
 

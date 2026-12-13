@@ -22,6 +22,9 @@ public sealed class VfsNode
 
     public string ModifiedUtc { get; set; } = DateTimeOffset.UtcNow.ToString("O");
 
+    /// <summary>Who wrote the current content (files), when known.</summary>
+    public string? ModifiedBy { get; set; }
+
     public Dictionary<string, KeySlot> KeySlots { get; set; } = new Dictionary<string, KeySlot>(StringComparer.OrdinalIgnoreCase);
 
     public Dictionary<string, List<string>> Acl { get; set; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);

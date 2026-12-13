@@ -151,6 +151,9 @@ public sealed partial class VaultService
             newKey = CryptoService.DeriveKey(newPassword, newKdf);
             newSegmentKey = DeriveSegmentKey(newKey, vaultId);
             index.Nodes = index.Nodes.CreateRekeyedCopy(newSegmentKey);
+            byte[] newRecordKey = DeriveRecordKey(newKey, vaultId);
+            index.History = index.History.CreateRekeyedCopy(newRecordKey);
+            index.TrashItems = index.TrashItems.CreateRekeyedCopy(newRecordKey);
             index.PersistedHash = null;
             if (!metadata.IsShadowLayout)
             {

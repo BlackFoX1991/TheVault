@@ -41,6 +41,15 @@ public sealed record VaultVerificationReport
     /// <summary>Files only checked for presence because the actor has no read permission (Verified).</summary>
     public int FilesPresenceOnly { get; init; }
 
+    /// <summary>Earlier file versions whose objects were checked (Verified).</summary>
+    public int VersionsChecked { get; init; }
+
+    /// <summary>Earlier versions the actor can read, decrypted and authenticated (Verified).</summary>
+    public int VersionsAuthenticated { get; init; }
+
+    /// <summary>Trash items whose record and objects were checked (Verified).</summary>
+    public int TrashItems { get; init; }
+
     /// <summary>Segments re-blessed into the manifest (ManifestRebuilt).</summary>
     public int SegmentCount { get; init; }
 

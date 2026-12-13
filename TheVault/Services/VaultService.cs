@@ -415,7 +415,7 @@ public sealed partial class VaultService : IDisposable
 
         if (changed)
         {
-            file.ModifiedUtc = DateTimeOffset.UtcNow.ToString("O");
+            file.ModifiedUtc = UtcNow.ToString("O");
         }
     }
 
@@ -599,6 +599,29 @@ public sealed partial class VaultService : IDisposable
         byte[] segmentKey = DeriveSegmentKey(vaultKey, metadata.VaultId);
         return new VaultNodeStore(vaultPath, segmentKey, metadata.VaultId, metadata.StateDigests, IsStateManifestEnabled(metadata), metadata.NodeCount, metadata.IsShadowLayout);
     }
+
+    internal const string HistoryFolder = "history";
+    internal const string TrashFolder = "trash";
+
+    /// <summary>Attaches the history and trash record stores of the committed manifest to <paramref name="index"/>.</summary>
+    private static void AttachRecordStores(VaultIndex index, string vaultPath, byte[] vaultKey, VaultMetadata metadata)
+    {
+        byte[] recordKey = DeriveRecordKey(vaultKey, metadata.VaultId);
+        index.History = new VaultRecordStore<FileHistory>(vaultPath, HistoryFolder, VaultMetadata.HistoryManifestPrefix, "history",
+            recordKey, metadata.VaultId, metadata.StateDigests, history => history.NodeId);
+        index.TrashItems = new VaultRecordStore<TrashItem>(vaultPath, TrashFolder, VaultMetadata.TrashManifestPrefix, "trash",
+            recordKey, metadata.VaultId, metadata.StateDigests, item => item.Id);
+    }
+
+    private static byte[] DeriveRecordKey(byte[] vaultKey, string vaultId)
+    {
+        return CryptoService.DeriveSubKey(vaultKey, "TheVault.RecordKey:v1:" + vaultId);
+    }
+
+    /// <summary>Test seam for retention decisions (version interval, trash expiry); flows with the async call.</summary>
+    internal static readonly AsyncLocal<TimeProvider?> ClockOverride = new();
+
+    internal static DateTimeOffset UtcNow => (ClockOverride.Value ?? TimeProvider.System).GetUtcNow();
 
     private static byte[] DeriveSegmentKey(byte[] vaultKey, string vaultId)
     {
@@ -1195,7 +1218,9 @@ public sealed partial class VaultService : IDisposable
     {
         bool postQuantum = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum;
         metadata.Version = metadata.IsShadowLayout
-            ? (postQuantum ? VaultMetadata.PostQuantumShadowVersion : VaultMetadata.RsaShadowVersion)
+            ? metadata.HasRecords
+                ? (postQuantum ? VaultMetadata.PostQuantumRecordsVersion : VaultMetadata.RsaRecordsVersion)
+                : (postQuantum ? VaultMetadata.PostQuantumShadowVersion : VaultMetadata.RsaShadowVersion)
             : (postQuantum ? VaultMetadata.PostQuantumGcmSivVersion : VaultMetadata.RsaGcmSivVersion);
         // Pack the confidential fields into the encrypted blob before they are authenticated by the MAC.
         EncryptConfidentialMetadata(metadata, vaultKey);
