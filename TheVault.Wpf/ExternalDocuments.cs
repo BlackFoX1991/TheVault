@@ -28,11 +28,16 @@ internal sealed class ExternalDocuments : IDisposable
         _timer.Tick += async (_, _) => await ReviewPendingAsync();
     }
 
+    /// <param name="version">An earlier version (1 = the one before the current content): opened read-only,
+    /// never offered for re-import.</param>
     public async Task OpenAsync(VaultSessionContext origin, ExplorerEntry entry, bool usePicker,
-        VaultExecutionOptions options, Action onDecrypted)
+        VaultExecutionOptions options, Action onDecrypted, int? version = null)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"{FolderPrefix}{Guid.NewGuid():N}");
-        string path = Path.Combine(directory, MainWindow.SafeFileName(entry.Source.Name));
+        string name = MainWindow.SafeFileName(entry.Source.Name);
+        if (version is int number)
+            name = MainWindow.SafeFileName($"{Path.GetFileNameWithoutExtension(name)} ({T("VersionNumber", number)}){Path.GetExtension(name)}");
+        string path = Path.Combine(directory, name);
         OpenDocument? document = null;
         FileStream? inUse = null;
         try
@@ -41,7 +46,15 @@ internal sealed class ExternalDocuments : IDisposable
             PlaintextFolders.CreateProtectedDirectory(directory);
             inUse = new FileStream(Path.Combine(directory, InUseMarker), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
 
-            await Task.Run(() => origin.Client.ExportManyAsync([new VaultExportRequest(entry.Path, path)], options), options.CancellationToken);
+            if (version is int exported)
+            {
+                await Task.Run(() => origin.Client.ExportVersionAsync(entry.Path, exported, path, options), options.CancellationToken);
+                File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+            }
+            else
+            {
+                await Task.Run(() => origin.Client.ExportManyAsync([new VaultExportRequest(entry.Path, path)], options), options.CancellationToken);
+            }
             onDecrypted();
             byte[] baseline = await Task.Run(() => ReadHash(path), options.CancellationToken);
             if (!_window.IsCurrentSession(origin.Overview.VaultId, origin.SessionInfo.ActorId))
@@ -50,7 +63,7 @@ internal sealed class ExternalDocuments : IDisposable
                 DeleteCopy(path);
                 return;
             }
-            document = new OpenDocument(origin.Overview.VaultId, origin.SessionInfo.ActorId, entry, path, baseline) { InUse = inUse };
+            document = new OpenDocument(origin.Overview.VaultId, origin.SessionInfo.ActorId, entry, path, baseline) { InUse = inUse, ReadOnly = version is not null };
             inUse = null;
             StartWatching(document);
             _documents.Add(document);
@@ -257,7 +270,7 @@ internal sealed class ExternalDocuments : IDisposable
                     continue;
 
                 Remove(document, wipe: false);
-                bool canReimport = _window.IsCurrentSession(document.VaultId, document.ActorId) && document.Entry.Source.CanWrite;
+                bool canReimport = !document.ReadOnly && _window.IsCurrentSession(document.VaultId, document.ActorId) && document.Entry.Source.CanWrite;
                 if (canReimport && ExplorerDialog.Message(_window, T("ExternalFileChanged"),
                     T("ExternalReimportConfirm", document.Entry.Source.Name), T("Apply"), warning: true) &&
                     await _window.ReimportExternalAsync(document.VaultId, document.ActorId, document.Entry, document.Path))
@@ -328,6 +341,8 @@ internal sealed class ExternalDocuments : IDisposable
     {
         public FileSystemWatcher? Watcher { get; set; }
         public FileStream? InUse { get; set; }
+        /// <summary>An earlier version: changes are never written back.</summary>
+        public bool ReadOnly { get; init; }
         public DateTime? CheckAfter { get; set; }
     }
 }

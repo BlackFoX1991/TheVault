@@ -56,8 +56,12 @@ cryptographic container: **confidentiality, integrity, authenticity, and freshne
 - **Multi-user access control** - grant and revoke fine-grained rights (read, write, create,
   delete, list, admin, owner) to other people by their public key, with directory ACL inheritance.
   Access follows the location when items are moved or copied.
+- **Versions & trash** - saving keeps earlier versions of a file, deleting goes to a trash for 30
+  days; restore either in the GUI, CLI or API. Old versions follow access: whoever loses access to a
+  file loses its old versions too.
 - **Integrity & anti-tampering** - a signed, hash-chained journal, a freshness manifest, and a
   portable anti-rollback anchor detect tampering, truncation, reordering, and snapshot rollback.
+  The journal can be browsed, filtered and exported as CSV.
 - **Crash safety** - shadow paging: state files are never overwritten and one metadata write
   commits each change, so a crash leaves the old or the new state. Password rotation is atomic too.
   Vaults from v0.8 are moved to the new layout on their first write.

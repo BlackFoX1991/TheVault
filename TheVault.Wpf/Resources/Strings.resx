@@ -1285,7 +1285,7 @@ Anything {0} could read so far may already have been copied. Versions written fr
     <value>Cut the selected items for moving within the vault (Ctrl+X).</value>
   </data>
   <data name="TooltipDelete" xml:space="preserve">
-    <value>Delete the selected items from the vault (Delete).</value>
+    <value>Move the selected items to the trash (Del); Shift+Del deletes them for good.</value>
   </data>
   <data name="TooltipDetails" xml:space="preserve">
     <value>Show items with size, date, and access rights.</value>
@@ -2013,5 +2013,200 @@ Anything {0} could read so far may already have been copied. Versions written fr
   </data>
   <data name="JournalDetailMaximum" xml:space="preserve">
     <value>lock after {0} min at the latest</value>
+  </data>
+  <data name="VersionNumber" xml:space="preserve">
+    <value>version {0}</value>
+  </data>
+  <data name="VersionNotReadable" xml:space="preserve">
+    <value>not readable for you</value>
+  </data>
+  <data name="VersionsOf" xml:space="preserve">
+    <value>Versions of {0}</value>
+  </data>
+  <data name="VersionsDescription" xml:space="preserve">
+    <value>Earlier contents of this file. Saving keeps the previous content as a version, at most one per user every few minutes.</value>
+  </data>
+  <data name="Versions" xml:space="preserve">
+    <value>Versions</value>
+  </data>
+  <data name="VersionsMenu" xml:space="preserve">
+    <value>Versions…</value>
+  </data>
+  <data name="VersionColumn" xml:space="preserve">
+    <value>No.</value>
+  </data>
+  <data name="ModifiedBy" xml:space="preserve">
+    <value>Saved by</value>
+  </data>
+  <data name="NoVersions" xml:space="preserve">
+    <value>There are no earlier versions yet.</value>
+  </data>
+  <data name="CurrentVersion" xml:space="preserve">
+    <value>Current content: saved {0} by {1}, {2}.</value>
+  </data>
+  <data name="SelectVersion" xml:space="preserve">
+    <value>Select a version.</value>
+  </data>
+  <data name="VersionNotReadableHint" xml:space="preserve">
+    <value>You cannot read this version: you had no access to the file when it was current, or your access was removed since.</value>
+  </data>
+  <data name="ReadingVersions" xml:space="preserve">
+    <value>Reading versions…</value>
+  </data>
+  <data name="ExportVersion" xml:space="preserve">
+    <value>Export version</value>
+  </data>
+  <data name="AllFilesFilter" xml:space="preserve">
+    <value>All files (*.*)|*.*</value>
+  </data>
+  <data name="ExportingVersion" xml:space="preserve">
+    <value>Exporting the version…</value>
+  </data>
+  <data name="RestoreVersion" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="RestoreVersionConfirm" xml:space="preserve">
+    <value>Make the version from {0} the current content of {1}? The current content is kept as a version.</value>
+  </data>
+  <data name="RestoringVersion" xml:space="preserve">
+    <value>Restoring the version…</value>
+  </data>
+  <data name="DeleteVersion" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="DeleteVersionConfirm" xml:space="preserve">
+    <value>Delete the version from {0} for good?</value>
+  </data>
+  <data name="DeletingVersion" xml:space="preserve">
+    <value>Deleting the version…</value>
+  </data>
+  <data name="Trash" xml:space="preserve">
+    <value>Trash</value>
+  </data>
+  <data name="TrashDescription" xml:space="preserve">
+    <value>Deleted files and folders stay here for {0} days; then they are removed for good.</value>
+  </data>
+  <data name="OriginalLocation" xml:space="preserve">
+    <value>Original location</value>
+  </data>
+  <data name="DeletedOn" xml:space="preserve">
+    <value>Deleted</value>
+  </data>
+  <data name="DeletedBy" xml:space="preserve">
+    <value>Deleted by</value>
+  </data>
+  <data name="TrashEmpty" xml:space="preserve">
+    <value>The trash is empty.</value>
+  </data>
+  <data name="TrashFolderSize" xml:space="preserve">
+    <value>{0} item(s), {1}</value>
+  </data>
+  <data name="SelectTrashItem" xml:space="preserve">
+    <value>Select an item in the trash.</value>
+  </data>
+  <data name="ReadingTrash" xml:space="preserve">
+    <value>Reading the trash…</value>
+  </data>
+  <data name="RestoringFromTrash" xml:space="preserve">
+    <value>Restoring…</value>
+  </data>
+  <data name="RestoredUnderNewName" xml:space="preserve">
+    <value>The original name was taken, so these items were restored under a new name:{0}{1}</value>
+  </data>
+  <data name="RestoreFromTrash" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="RestoreToFolder" xml:space="preserve">
+    <value>Restore to…</value>
+  </data>
+  <data name="DeletePermanentlyAction" xml:space="preserve">
+    <value>Delete permanently…</value>
+  </data>
+  <data name="DeletePermanently" xml:space="preserve">
+    <value>Delete permanently</value>
+  </data>
+  <data name="TrashPurgeDenied" xml:space="preserve">
+    <value>You may only delete items for good that you deleted yourself or that were in a folder where you may delete.</value>
+  </data>
+  <data name="EmptyTrash" xml:space="preserve">
+    <value>Empty trash</value>
+  </data>
+  <data name="EmptyTrashConfirm" xml:space="preserve">
+    <value>Delete all {0} items in the trash for good?</value>
+  </data>
+  <data name="EmptyingTrash" xml:space="preserve">
+    <value>Emptying the trash…</value>
+  </data>
+  <data name="Choose" xml:space="preserve">
+    <value>Choose</value>
+  </data>
+  <data name="TargetVaultFolder" xml:space="preserve">
+    <value>Folder in the vault</value>
+  </data>
+  <data name="RetentionVersions" xml:space="preserve">
+    <value>Versions kept per file</value>
+  </data>
+  <data name="RetentionInterval" xml:space="preserve">
+    <value>New version at most every … minutes (per user)</value>
+  </data>
+  <data name="RetentionTrashDays" xml:space="preserve">
+    <value>Days in the trash (0 = delete at once)</value>
+  </data>
+  <data name="RetentionHint" xml:space="preserve">
+    <value>Applies to everyone who uses this vault. A smaller number of versions removes the oldest ones right away.</value>
+  </data>
+  <data name="RetentionReadOnly" xml:space="preserve">
+    <value>Only the vault owner can change this.</value>
+  </data>
+  <data name="RetentionSave" xml:space="preserve">
+    <value>Save retention</value>
+  </data>
+  <data name="RetentionInvalid" xml:space="preserve">
+    <value>Enter whole numbers: versions 0–1000, minutes 0–1440, days 0–3650.</value>
+  </data>
+  <data name="RetentionShrinkConfirm" xml:space="preserve">
+    <value>From now on files keep at most {0} versions; older ones are deleted right away. Continue?</value>
+  </data>
+  <data name="RetentionSaving" xml:space="preserve">
+    <value>Saving retention…</value>
+  </data>
+  <data name="RetentionSaved" xml:space="preserve">
+    <value>The retention settings were saved.</value>
+  </data>
+  <data name="ReadingSettings" xml:space="preserve">
+    <value>Reading settings…</value>
+  </data>
+  <data name="TrashStatus" xml:space="preserve">
+    <value>Trash ({0})</value>
+  </data>
+  <data name="MoveToTrash" xml:space="preserve">
+    <value>Move to trash</value>
+  </data>
+  <data name="MoveToTrashAction" xml:space="preserve">
+    <value>Move to trash…</value>
+  </data>
+  <data name="TrashSingleConfirm" xml:space="preserve">
+    <value>Move “{0}” to the trash? It can be restored for {1} days.</value>
+  </data>
+  <data name="TrashManyConfirm" xml:space="preserve">
+    <value>Move {0} selected items to the trash? They can be restored for {1} days.</value>
+  </data>
+  <data name="KeyShiftDelete" xml:space="preserve">
+    <value>Shift+Del</value>
+  </data>
+  <data name="TooltipVersions" xml:space="preserve">
+    <value>Show earlier versions of the selected file; open, export or restore one.</value>
+  </data>
+  <data name="TooltipTrash" xml:space="preserve">
+    <value>Show deleted items; restore them or delete them for good.</value>
+  </data>
+  <data name="OtherProgram" xml:space="preserve">
+    <value>Other program…</value>
+  </data>
+  <data name="ChooseProgram" xml:space="preserve">
+    <value>Choose a program</value>
+  </data>
+  <data name="ProgramFilter" xml:space="preserve">
+    <value>Programs (*.exe)|*.exe</value>
   </data>
 </root>

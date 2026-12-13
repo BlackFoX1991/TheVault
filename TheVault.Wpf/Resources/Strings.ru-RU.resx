@@ -1285,7 +1285,7 @@
     <value>Вырезать выбранные объекты для перемещения внутри хранилища (Ctrl+X).</value>
   </data>
   <data name="TooltipDelete" xml:space="preserve">
-    <value>Удалить выбранные объекты из хранилища (Delete).</value>
+    <value>Переместить выбранные элементы в корзину (Del); Shift+Del удаляет навсегда.</value>
   </data>
   <data name="TooltipDetails" xml:space="preserve">
     <value>Показать объекты с размером, датой и правами доступа.</value>
@@ -2013,5 +2013,200 @@
   </data>
   <data name="JournalDetailMaximum" xml:space="preserve">
     <value>блокировка не позднее чем через {0} мин</value>
+  </data>
+  <data name="VersionNumber" xml:space="preserve">
+    <value>версия {0}</value>
+  </data>
+  <data name="VersionNotReadable" xml:space="preserve">
+    <value>недоступна вам</value>
+  </data>
+  <data name="VersionsOf" xml:space="preserve">
+    <value>Версии: {0}</value>
+  </data>
+  <data name="VersionsDescription" xml:space="preserve">
+    <value>Прежнее содержимое файла. При сохранении предыдущее содержимое остаётся версией, не чаще одной на пользователя раз в несколько минут.</value>
+  </data>
+  <data name="Versions" xml:space="preserve">
+    <value>Версии</value>
+  </data>
+  <data name="VersionsMenu" xml:space="preserve">
+    <value>Версии…</value>
+  </data>
+  <data name="VersionColumn" xml:space="preserve">
+    <value>№</value>
+  </data>
+  <data name="ModifiedBy" xml:space="preserve">
+    <value>Сохранил</value>
+  </data>
+  <data name="NoVersions" xml:space="preserve">
+    <value>Прежних версий пока нет.</value>
+  </data>
+  <data name="CurrentVersion" xml:space="preserve">
+    <value>Текущее содержимое: сохранено {0}, {1}, {2}.</value>
+  </data>
+  <data name="SelectVersion" xml:space="preserve">
+    <value>Выберите версию.</value>
+  </data>
+  <data name="VersionNotReadableHint" xml:space="preserve">
+    <value>Эту версию вы прочитать не можете: у вас не было доступа к файлу, когда она была актуальной, или доступ с тех пор отозван.</value>
+  </data>
+  <data name="ReadingVersions" xml:space="preserve">
+    <value>Чтение версий…</value>
+  </data>
+  <data name="ExportVersion" xml:space="preserve">
+    <value>Экспорт версии</value>
+  </data>
+  <data name="AllFilesFilter" xml:space="preserve">
+    <value>Все файлы (*.*)|*.*</value>
+  </data>
+  <data name="ExportingVersion" xml:space="preserve">
+    <value>Экспорт версии…</value>
+  </data>
+  <data name="RestoreVersion" xml:space="preserve">
+    <value>Восстановить</value>
+  </data>
+  <data name="RestoreVersionConfirm" xml:space="preserve">
+    <value>Сделать версию от {0} текущим содержимым {1}? Нынешнее содержимое сохранится как версия.</value>
+  </data>
+  <data name="RestoringVersion" xml:space="preserve">
+    <value>Восстановление версии…</value>
+  </data>
+  <data name="DeleteVersion" xml:space="preserve">
+    <value>Удалить</value>
+  </data>
+  <data name="DeleteVersionConfirm" xml:space="preserve">
+    <value>Удалить версию от {0} навсегда?</value>
+  </data>
+  <data name="DeletingVersion" xml:space="preserve">
+    <value>Удаление версии…</value>
+  </data>
+  <data name="Trash" xml:space="preserve">
+    <value>Корзина</value>
+  </data>
+  <data name="TrashDescription" xml:space="preserve">
+    <value>Удалённые файлы и папки хранятся здесь {0} дн., затем удаляются навсегда.</value>
+  </data>
+  <data name="OriginalLocation" xml:space="preserve">
+    <value>Исходное расположение</value>
+  </data>
+  <data name="DeletedOn" xml:space="preserve">
+    <value>Удалено</value>
+  </data>
+  <data name="DeletedBy" xml:space="preserve">
+    <value>Удалил</value>
+  </data>
+  <data name="TrashEmpty" xml:space="preserve">
+    <value>Корзина пуста.</value>
+  </data>
+  <data name="TrashFolderSize" xml:space="preserve">
+    <value>элементов: {0}, {1}</value>
+  </data>
+  <data name="SelectTrashItem" xml:space="preserve">
+    <value>Выберите элемент в корзине.</value>
+  </data>
+  <data name="ReadingTrash" xml:space="preserve">
+    <value>Чтение корзины…</value>
+  </data>
+  <data name="RestoringFromTrash" xml:space="preserve">
+    <value>Восстановление…</value>
+  </data>
+  <data name="RestoredUnderNewName" xml:space="preserve">
+    <value>Исходное имя было занято, поэтому эти элементы восстановлены под новым именем:{0}{1}</value>
+  </data>
+  <data name="RestoreFromTrash" xml:space="preserve">
+    <value>Восстановить</value>
+  </data>
+  <data name="RestoreToFolder" xml:space="preserve">
+    <value>Восстановить в…</value>
+  </data>
+  <data name="DeletePermanentlyAction" xml:space="preserve">
+    <value>Удалить навсегда…</value>
+  </data>
+  <data name="DeletePermanently" xml:space="preserve">
+    <value>Удалить навсегда</value>
+  </data>
+  <data name="TrashPurgeDenied" xml:space="preserve">
+    <value>Удалить навсегда можно только то, что вы удалили сами или что лежало в папке, где вам разрешено удаление.</value>
+  </data>
+  <data name="EmptyTrash" xml:space="preserve">
+    <value>Очистить корзину</value>
+  </data>
+  <data name="EmptyTrashConfirm" xml:space="preserve">
+    <value>Удалить навсегда все элементы в корзине ({0})?</value>
+  </data>
+  <data name="EmptyingTrash" xml:space="preserve">
+    <value>Очистка корзины…</value>
+  </data>
+  <data name="Choose" xml:space="preserve">
+    <value>Выбрать</value>
+  </data>
+  <data name="TargetVaultFolder" xml:space="preserve">
+    <value>Папка в хранилище</value>
+  </data>
+  <data name="RetentionVersions" xml:space="preserve">
+    <value>Хранимых версий на файл</value>
+  </data>
+  <data name="RetentionInterval" xml:space="preserve">
+    <value>Новая версия не чаще чем раз в … минут (на пользователя)</value>
+  </data>
+  <data name="RetentionTrashDays" xml:space="preserve">
+    <value>Дней в корзине (0 = удалять сразу)</value>
+  </data>
+  <data name="RetentionHint" xml:space="preserve">
+    <value>Действует для всех пользователей хранилища. Меньшее число версий сразу удаляет самые старые.</value>
+  </data>
+  <data name="RetentionReadOnly" xml:space="preserve">
+    <value>Изменить это может только владелец хранилища.</value>
+  </data>
+  <data name="RetentionSave" xml:space="preserve">
+    <value>Сохранить хранение</value>
+  </data>
+  <data name="RetentionInvalid" xml:space="preserve">
+    <value>Введите целые числа: версий 0–1000, минут 0–1440, дней 0–3650.</value>
+  </data>
+  <data name="RetentionShrinkConfirm" xml:space="preserve">
+    <value>Теперь у файлов будет не больше {0} версий; более старые удаляются сразу. Продолжить?</value>
+  </data>
+  <data name="RetentionSaving" xml:space="preserve">
+    <value>Сохранение…</value>
+  </data>
+  <data name="RetentionSaved" xml:space="preserve">
+    <value>Настройки хранения сохранены.</value>
+  </data>
+  <data name="ReadingSettings" xml:space="preserve">
+    <value>Чтение настроек…</value>
+  </data>
+  <data name="TrashStatus" xml:space="preserve">
+    <value>Корзина ({0})</value>
+  </data>
+  <data name="MoveToTrash" xml:space="preserve">
+    <value>В корзину</value>
+  </data>
+  <data name="MoveToTrashAction" xml:space="preserve">
+    <value>В корзину…</value>
+  </data>
+  <data name="TrashSingleConfirm" xml:space="preserve">
+    <value>Переместить «{0}» в корзину? Его можно восстановить в течение {1} дн.</value>
+  </data>
+  <data name="TrashManyConfirm" xml:space="preserve">
+    <value>Переместить выбранные элементы ({0}) в корзину? Их можно восстановить в течение {1} дн.</value>
+  </data>
+  <data name="KeyShiftDelete" xml:space="preserve">
+    <value>Shift+Del</value>
+  </data>
+  <data name="TooltipVersions" xml:space="preserve">
+    <value>Показать прежние версии выбранного файла; открыть, экспортировать или восстановить.</value>
+  </data>
+  <data name="TooltipTrash" xml:space="preserve">
+    <value>Показать удалённые элементы; восстановить их или удалить навсегда.</value>
+  </data>
+  <data name="OtherProgram" xml:space="preserve">
+    <value>Другая программа…</value>
+  </data>
+  <data name="ChooseProgram" xml:space="preserve">
+    <value>Выберите программу</value>
+  </data>
+  <data name="ProgramFilter" xml:space="preserve">
+    <value>Программы (*.exe)|*.exe</value>
   </data>
 </root>

@@ -26,13 +26,17 @@ A complete, categorized list of what TheVault does.
 - Batch import/export with parallel processing and progress reporting
 - Path normalization with traversal protection (`..`/`.` resolution); platform-independent name rules for new entries
 - Byte-for-byte fidelity: any file (ANSI, UTF-16, binary, all 0x00-0xFF) round-trips unchanged through import/export
+- File versions: every save keeps the previous content (one per user per interval, last 10 by default); open, export, restore or delete earlier versions
+- Trash: deleted files and folders are kept 30 days by default with their versions; restore in place or elsewhere, purge, empty (owner); permanent delete on request
+- Owner-signed retention policy (versions per file, version interval, trash days)
 
 ## Access control / multi-user
 - Public-key-based sharing: grant rights to other users by their public key
 - Granular rights: read, write, create, delete, list, admin, owner
 - Directory ACLs with inheritance to descendant files
 - Access follows the location: moves apply the target's inherited rights, copies get a fresh key and the target's rights
-- Revoke on files and folders (owner protected); later versions use new file keys
+- Revoke on files and folders (owner protected); later versions use new file keys, earlier versions lose the revoked user's slots
+- Earlier versions are readable only by users who could read them then and can read the file now
 - Owner has implicit full access; rights checked on every operation
 
 ## Integrity & anti-tampering
@@ -42,6 +46,7 @@ A complete, categorized list of what TheVault does.
 - Portable anti-rollback anchor stored next to the key -> detects full-snapshot rollback (trust-on-first-use, best-effort)
 - MAC-authenticated, encrypted confidential metadata (owner, name, counters, anchors)
 - On-demand `verify` command; full per-segment freshness sweep; structured verification report in the API
+- Journal view (CLI `log`, API, GUI) with filters, per-entry signature status, chain status and CSV export
 - Object format v4: chunk index, count, compression and length bound into the AAD; exact chunk and file lengths enforced on read
 
 ## Crash safety & recovery
@@ -78,7 +83,9 @@ A complete, categorized list of what TheVault does.
 - Explorer-style window with folder tree + file list, breadcrumb, drag-and-drop import/export/move
 - Light and dark theme (or following Windows), switched live
 - Drag files and folders onto Explorer or the desktop, or copy them with Ctrl+C for Ctrl+V in Explorer: handed over as virtual files and decrypted straight into the transfer, without temporary plaintext copies
-- Workspaces: a vault folder with all subfolders as a real folder for Visual Studio, VS Code or any other program, synced both ways automatically (conflict copies, rename detection, read-only files without write access, mass-delete guard, pause on lock, resume on reopen)
+- Workspaces: a vault folder with all subfolders as a real folder for Visual Studio, VS Code or any other program (chosen freely), synced both ways automatically (conflict copies, rename detection, read-only files without write access, mass-delete guard, pause on lock, resume on reopen)
+- Versions dialog (open read-only, export, restore, delete), trash dialog with status-bar button, Shift+Del for permanent delete, retention settings for the owner
+- Journal dialog with filters, signature and chain status, CSV export
 - Create-new-vault dialog (all options) and open-existing-vault dialog, both launched from the main window (no startup wizard)
 - Recent-vaults list, vault settings, and app-wide settings for language, icons, verify-on-open, and defaults
 - Auto-lock with password re-entry; session info panel

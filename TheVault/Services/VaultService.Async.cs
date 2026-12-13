@@ -913,7 +913,8 @@ public sealed partial class VaultService
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         string actorName = ResolveUserName(vaultContext.Index, vaultContext.Metadata, vaultContext.ActorId);
         int journalCount = await CountJournalEntriesAsync(vaultContext, cancellationToken);
-        return new VaultOverview(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)), vaultContext.Metadata.Format, vaultContext.Metadata.Version, DescribeContentCompression(vaultContext.Metadata), vaultContext.Metadata.VaultId, vaultContext.Metadata.CreatedUtc, vaultContext.Index.Nodes.Count, vaultContext.Index.Users.Count, journalCount, vaultContext.Metadata.Name);
+        return new VaultOverview(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)), vaultContext.Metadata.Format, vaultContext.Metadata.Version, DescribeContentCompression(vaultContext.Metadata), vaultContext.Metadata.VaultId, vaultContext.Metadata.CreatedUtc, vaultContext.Index.Nodes.Count, vaultContext.Index.Users.Count, journalCount, vaultContext.Metadata.Name,
+            vaultContext.Index.Trash.Count(entry => CanSeeTrash(vaultContext, entry)), GetRetention(vaultContext).TrashDays);
     }
 
     public async Task<string> GetPreferredStartDirectoryAsync(CommandLine cli, CancellationToken cancellationToken = default)

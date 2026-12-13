@@ -79,6 +79,12 @@ internal sealed class UiStateStore
         }
     }
 
+    public string? WorkspaceProgram
+    {
+        get { lock (_sync) { return _state.WorkspaceProgram; } }
+        set { lock (_sync) { _state.WorkspaceProgram = value; PersistState(); } }
+    }
+
     public bool DefaultPreferExternalKey
     {
         get { lock (_sync) { return _state.DefaultPreferExternalKey; } }

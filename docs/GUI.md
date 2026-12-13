@@ -126,7 +126,9 @@ as workspace…**, or use **Home → Workspace → Open as workspace**:
   `bin/` is a folder named `bin` at any depth, `*` and `?` are wildcards. The defaults leave out
   build output and IDE folders (`.vs/`, `bin/`, `obj/`, `node_modules/`) and temporary files.
 - **Then open with** offers VS Code and Visual Studio when installed (Visual Studio opens a solution
-  it finds in the folder), Explorer, or nothing.
+  it finds in the folder), Explorer, nothing, or **Other program…**, which asks for a program
+  (`.exe`). The program you chose last appears in the list from then on; **Workspaces → Open with…**
+  offers the same choices.
 
 While the vault is open, TheVault watches the folder and syncs two seconds after the last change,
 and once a minute to pick up changes made in the vault:
@@ -157,6 +159,38 @@ behind by a crash are listed at start, with the choice to keep or wipe them.
 
 The files of a workspace lie unencrypted on disk for as long as it exists. Wiping overwrites
 each file before deleting it, but an SSD or a file system snapshot may still hold old copies.
+
+## Versions, trash and journal
+
+**Versions.** Saving a file keeps its previous content as an earlier version: in the editor, from an
+external program, in a workspace or by import. Right-click a file and choose **Versions…** (or
+**Vault → History → Versions**) to see them with time, author and size. **Open** decrypts a version
+into a read-only temporary copy (wiped like other temporary copies), **Export…** saves it, **Restore**
+makes it the current content again (the current content becomes a version itself) and **Delete**
+removes it for good. A user can read an earlier version only if they could read the file when that
+version was current **and** can still read it today: revoking access or moving a file out of a shared
+folder also takes away the old versions, and someone given access later sees only versions written
+after that.
+
+By default each file keeps its last 10 versions, and a user's saves within 15 minutes count as one
+version, so autosave does not fill the list. The owner changes this under **Vault settings →
+History**: versions per file (0 turns versions off), the minimum interval, and the days items stay in
+the trash.
+
+**Trash.** **Delete** (Del) moves files and folders to the trash; **Delete permanently…** (Shift+Del)
+skips it. The status bar shows **Trash (n)** while the trash holds items you may see: your own
+deletions and items from folders you may list. In the trash dialog, **Restore** puts items back where
+they were (a taken name becomes `name (restored).ext`; a deleted parent folder must be restored
+first), **Restore to…** puts them into another vault folder, **Delete permanently…** removes them,
+and the owner can **Empty trash**. Restored files come back with their versions and get the rights
+of the folder they land in. Items leave the trash on their own after 30 days. When a workspace
+deletes a folder, the folder and everything in it is one trash entry.
+
+**Journal.** **Vault → History → Journal** (or **Journal…** in the context menu of a file or folder,
+filtered to that path) lists every change with time, user, action, path and details, and whether its
+signature is valid. Filter by path, user, action and period, and **Export as CSV…** saves the rows
+shown. A line below the list says whether the chain of entries is complete; if the journal is damaged
+it says what is wrong and still lists the entries that can be read.
 
 ## Sharing, keys, and application information
 

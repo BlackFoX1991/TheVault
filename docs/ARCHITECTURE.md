@@ -39,6 +39,10 @@ MyVault/
 |  +- <sha256(dirPath)>-<tag>.seg  # encrypted listing of one directory's children
 +- objects/
 |  +- <guid>.blob             # encrypted, chunked file content (legacy: <guid>.json)
++- history/
+|  +- <hash(nodeId)>-<tag>.rec      # encrypted version list of one file (see Versions and trash)
++- trash/
+|  +- <hash(trashId)>-<tag>.rec     # encrypted trash entry: the deleted subtree and its histories
 +- journal/
 |  +- journal.log             # append-only encrypted JSONL audit log (one AEAD record per line);
 |                             # journal-<guid>.log after a password rotation
@@ -49,7 +53,8 @@ MyVault/
 +- .lock                      # cross-process exclusive lock file (transient)
 ```
 
-This is layout 2 (metadata version 7 for RSA, 8 for Post-quantum). Vaults written by v0.8 and
+This is layout 2 (metadata version 7 for RSA, 8 for Post-quantum; 9 and 10 once the vault holds a
+version history or a trash entry, which v0.10 and older refuse). Vaults written by v0.8 and
 earlier use layout 1: `index.enc`, `segments/<sha256(dirPath)>.seg` and files that are overwritten in
 place. TheVault reads layout 1 as it is and moves a vault to layout 2 on its first write (see
 *Crash safety*). Older TheVault versions refuse layout-2 vaults.
@@ -146,6 +151,36 @@ File bytes are stored in `objects/<guid>.blob`, independent of the node metadata
 - Reading and writing stream chunk-by-chunk; chunk length fields are validated before allocation to
   reject corrupt/tampered objects safely.
 - File content round-trips **byte-for-byte** (any encoding, any binary).
+
+## Versions and trash
+
+Earlier versions and trash entries are **records** beside the index rather than part of the folder
+segments, so listing a folder never loads them:
+
+- A record is one encrypted JSON document (AES-256-GCM-SIV under a record key derived from the vault
+  key; AAD = kind, vault id and record key). History records are keyed by the file's node id, so a
+  move or rename keeps the history; trash records by a random id. Their digests sit in the freshness
+  manifest (`h:<nodeId>`, `t:<id>`), so a record cannot be rolled back, swapped or dropped on its own.
+  Like every state file a changed record is written under a new name and committed by `vault.json`.
+- A **version** keeps the replaced object (nothing is copied), its size, time, author and a copy of
+  the file's key slots at that time. Overwriting archives the current content; a write by the same
+  user within the version interval replaces the newest state instead of adding a version, and beyond
+  the limit the oldest versions go. Their objects are deleted after the commit.
+- **Access to versions only shrinks.** Reading a version needs a key slot in that version **and** the
+  read right on the file today. Revoking a user, or a move or folder change that removes an inherited
+  reader, removes that user's slot from every version too (removing a slot needs no key). New readers
+  get slots only on the current content. The owner always keeps access.
+- Restoring a version re-encrypts its content under a fresh file key for today's readers and
+  archives the current content.
+- **Deleting** moves the subtree (nodes with slots and ACLs, plus the histories of its files) into a
+  trash record and a small catalog in the index; no object is deleted. Restoring puts it back and
+  recomputes rights for the target folder as a move does. Entries older than the trash period are
+  removed before the next commit; their objects are deleted after it.
+- The retention policy (versions, interval, trash days) is stored in the index and **signed by the
+  owner**; an invalid signature is reported and the defaults (10 versions, 15 minutes, 30 days)
+  apply.
+- `verify` checks that every history belongs to an existing file, that catalog and records match,
+  that all version objects exist, and authenticates the versions the caller can read.
 
 ## The audit journal
 

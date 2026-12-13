@@ -170,6 +170,42 @@ those of the new ones (direct grants stay). It throws `UnauthorizedAccessExcepti
 nothing when a user would gain access to a file you cannot read. A copy gets a fresh file key and only
 the rights of its new location.
 
+`DeleteAsync` moves the item to the trash (unless the vault keeps no trash);
+`DeletePermanentlyAsync` deletes it for good.
+
+### Versions, trash & journal
+
+```csharp
+// Earlier versions, newest first. Number 1 is the content before the current one.
+VaultFileHistoryView history = await client.GetHistoryAsync("/root/docs/report.txt");
+foreach (VaultVersionView v in history.Versions)
+    Console.WriteLine($"{v.Number}  {v.WrittenUtc}  {v.WrittenByName}  {v.Size}  readable: {v.CanRead}");
+await client.ExportVersionAsync("/root/docs/report.txt", 1, @"C:\Temp\report.v1.txt");
+await client.RestoreVersionAsync("/root/docs/report.txt", 1);   // current content becomes a version
+await client.DeleteVersionAsync("/root/docs/report.txt", 2);
+
+// Trash
+IReadOnlyList<VaultTrashEntry> trash = await client.GetTrashAsync();
+string restoredPath = await client.RestoreFromTrashAsync(trash[0].Id);          // or (id, "/root/other")
+await client.PurgeFromTrashAsync(trash[1].Id);
+await client.EmptyTrashAsync();                                                // owner only
+
+// Retention (owner changes it; signed by the owner)
+VaultRetentionStatus retention = await client.GetRetentionAsync();             // Policy, CanChange
+await client.SetRetentionAsync(new VaultRetentionPolicy(MaxVersions: 20, VersionIntervalMinutes: 15, TrashDays: 60));
+
+// Journal, with optional filters
+VaultJournalView journal = await client.GetJournalAsync(new VaultJournalQuery(Path: "/root/docs", Limit: 100));
+// journal.Entries (Sequence, TimeUtc, Type, Path, ActorName, Details, Summary, SignatureValid),
+// journal.ChainValid / ChainMessage, journal.ToCsv()
+```
+
+A version is readable only by users who could read it when it was current and can still read the
+file; `CanRead` says whether that holds for the caller, and reading one that does not throws
+`UnauthorizedAccessException`. Restoring needs `write`, deleting a version `delete`. The trash lists
+the caller's own deletions and items below folders they may list. `GetJournalAsync` does not throw
+on a damaged journal: it reports it in `ChainValid`/`ChainMessage` and returns the readable entries.
+
 ### Sharing
 
 ```csharp
@@ -184,13 +220,14 @@ node = await client.RevokeAsync("/root/docs/report.txt", user: "Bob");
 ```
 
 Revoking cannot take back what was already read. Every write of a file uses a fresh file key, so
-later versions are unreadable for revoked users.
+later versions are unreadable for revoked users; their key slots also leave the earlier versions.
 
 ### Verifying
 
 ```csharp
 VaultVerificationReport report = await client.VerifyReportAsync();   // throws if an integrity check fails
 // report.Generation, JournalEntries, FilesAuthenticated, FilesPresenceOnly, IsComplete,
+// report.VersionsChecked, VersionsAuthenticated, TrashItems,
 // report.Warnings (security warnings), report.Messages (the status lines)
 IReadOnlyList<string> messages = await client.VerifyAsync();         // status lines only
 ```

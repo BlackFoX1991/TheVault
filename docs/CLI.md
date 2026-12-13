@@ -121,8 +121,51 @@ gains access through the new location, their key slot is created with the file k
 refused (and nothing changes) if you cannot read every affected file. A copy is a new file: it gets
 a fresh file key and only the rights of its new location (plus you and the owner).
 
-### `delete` - delete a file or directory
-`--path --pass --vpath`
+### `delete` - move a file or directory to the trash
+`--path --pass --vpath [--permanent]`. The item goes to the trash with its earlier versions and can be
+restored for the number of days the vault keeps its trash (30 by default). `--permanent` (or a vault
+whose trash days are 0) deletes it for good.
+
+### `trash`, `trash-restore`, `trash-purge`, `trash-empty` - the trash
+- `trash` lists the entries you may see (your own deletions and items below folders you may list):
+  id, time, user, size, original path.
+- `trash-restore --id <id> [--to <folder>]` puts an entry back where it was or into `--to`; a taken
+  name becomes `name (restored).ext`. Needs `create` in the target folder. Ids may be shortened to
+  their first 8 characters.
+- `trash-purge --id <id>` deletes an entry for good (your own deletions, or with `delete` on the
+  folder it came from).
+- `trash-empty` (owner) empties the trash.
+
+Entries older than the trash period are removed by the next write to the vault.
+
+### `history`, `export --version`, `restore-version`, `delete-version` - earlier versions
+Writing a file keeps its previous content as an earlier version (at most one per user within the
+version interval; the oldest go beyond the limit).
+
+- `history --vpath <file>` lists them, newest first: number (1 = the one before the current
+  content), time, size, author, and whether you can read it.
+- `export --vpath <file> --version <n> --out <file>` decrypts version n.
+- `restore-version --vpath <file> --version <n>` makes it current again (needs `write`); the current
+  content becomes a version.
+- `delete-version --vpath <file> --version <n>` deletes it for good (needs `delete`).
+
+You can read an earlier version only if you could read the file when it was current and still can.
+
+### `retention` - how much is kept
+`retention` shows the policy; the owner changes it with `--versions <n>` (0–1000; 0 = no versions),
+`--interval <minutes>` (0–1440) and `--trash-days <days>` (0–3650; 0 = no trash). The policy is
+signed by the owner. A smaller version count trims existing histories at once.
+
+### `log` - show the audit journal
+`--path --pass [--since <date>] [--until <date>] [--user <name|id>] [--vpath <path>] [--type <action>]
+[--limit <n>] [--format table|csv]`. Lists journal entries newest first with time, user, action, path,
+details and an `[INVALID SIGNATURE]` mark where a signature does not verify, then whether the chain is
+intact. `--vpath` includes everything below the path. CSV output can be redirected to a file; cells
+that a spreadsheet would run as a formula start with an apostrophe.
+
+```
+TheVault -p log --path C:\Vault --pass "secret" --vpath /root/docs --since 2026-12-01 --format csv > journal.csv
+```
 
 ### `ls` - list a directory
 `--path --pass [--vpath]` (defaults to `/`).
@@ -159,7 +202,8 @@ Requires `admin` on the path; the vault owner cannot be revoked.
 | `--user <value>` | the user's key id, a unique user name, or the path of their public key file |
 
 Revoking cannot take back what the user already read or copied. Every later write of a file uses a
-fresh file key, so new versions are unreadable for revoked users.
+fresh file key, so new versions are unreadable for revoked users, and the user's key slots are also
+removed from the file's earlier versions.
 
 ```
 TheVault -p revoke --path C:\Vault --pass "secret" --vpath /root/docs --user Bob

@@ -8,7 +8,8 @@ internal static partial class VaultDialogs
 {
     internal sealed record SettingsResult(VaultConnectionOptions? UpdatedConnection, bool NeedsReload, bool PolicyChanged);
 
-    internal static SettingsResult VaultSettings(Window owner, VaultSessionContext session, VaultSessionPolicyStatus sessionPolicy)
+    internal static SettingsResult VaultSettings(Window owner, VaultSessionContext session, VaultSessionPolicyStatus sessionPolicy,
+        VaultRetentionStatus retention)
     {
         var dialog = new ExplorerDialog(T("VaultSettings"), "Settings", T("Apply"), width: 660);
         var tabs = ExplorerDialog.Tabs();
@@ -16,10 +17,12 @@ internal static partial class VaultDialogs
         var access = new StackPanel { Margin = new Thickness(12) };
         var integrity = new StackPanel { Margin = new Thickness(12) };
         var security = new StackPanel { Margin = new Thickness(12) };
+        var keeping = new StackPanel { Margin = new Thickness(12) };
         tabs.Items.Add(new TabItem { Header = T("General"), Content = general });
         tabs.Items.Add(new TabItem { Header = T("Passwords"), Content = access });
         tabs.Items.Add(new TabItem { Header = T("Integrity"), Content = integrity });
         tabs.Items.Add(new TabItem { Header = T("Security"), Content = security });
+        tabs.Items.Add(new TabItem { Header = T("History"), Content = keeping });
         dialog.Body.Children.Add(tabs);
 
         var store = UiStateStore.Instance;
@@ -66,6 +69,34 @@ internal static partial class VaultDialogs
                 return Task.CompletedTask;
             });
         }
+        // Versions and trash: how much is kept. Owner only; signed by the owner, so every client honors it.
+        var maxVersions = dialog.TextField(T("RetentionVersions"), retention.Policy.MaxVersions.ToString(Culture), readOnly: !retention.CanChange, panel: keeping);
+        var interval = dialog.TextField(T("RetentionInterval"), retention.Policy.VersionIntervalMinutes.ToString(Culture), readOnly: !retention.CanChange, panel: keeping);
+        var trashDays = dialog.TextField(T("RetentionTrashDays"), retention.Policy.TrashDays.ToString(Culture), readOnly: !retention.CanChange, panel: keeping);
+        keeping.Children.Add(ExplorerDialog.Note(T(retention.CanChange ? "RetentionHint" : "RetentionReadOnly")));
+        if (retention.CanChange)
+        {
+            dialog.Action(keeping, T("RetentionSave"), async () =>
+            {
+                if (!int.TryParse(maxVersions.Text, NumberStyles.Integer, Culture, out int versions)
+                    || !int.TryParse(interval.Text, NumberStyles.Integer, Culture, out int minutes)
+                    || !int.TryParse(trashDays.Text, NumberStyles.Integer, Culture, out int days))
+                    throw new ArgumentException(T("RetentionInvalid"));
+                var policy = new VaultRetentionPolicy(versions, minutes, days);
+                if (!policy.IsValid)
+                    throw new ArgumentException(T("RetentionInvalid"));
+                if (policy == retention.Policy)
+                    return;
+                if (policy.MaxVersions < retention.Policy.MaxVersions &&
+                    !ExplorerDialog.Message(dialog, T("RetentionSave"), T("RetentionShrinkConfirm", policy.MaxVersions), T("Apply"), warning: true))
+                    return;
+                await dialog.RunAsync(T("RetentionSaving"), token => Task.Run(() => session.Client.SetRetentionAsync(policy, token), token), canCancel: false);
+                retention = retention with { Policy = policy };
+                needsReload = true;
+                ExplorerDialog.Message(dialog, T("RetentionSave"), T("RetentionSaved"));
+            });
+        }
+
         dialog.Action(access, T("ChangeVaultPasswordAction"), () => ChangePasswordAsync(vault: true));
         access.Children.Add(ExplorerDialog.Note(T("ChangeVaultPasswordHint")));
         dialog.Action(access, T("ChangeKeyPasswordAction"), () => ChangePasswordAsync(vault: false));

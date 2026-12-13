@@ -1285,7 +1285,7 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
     <value>Ausgewählte Elemente ausschneiden und innerhalb des Tresors verschieben (Strg+X).</value>
   </data>
   <data name="TooltipDelete" xml:space="preserve">
-    <value>Ausgewählte Elemente aus dem Tresor löschen (Entf).</value>
+    <value>Ausgewählte Elemente in den Papierkorb verschieben (Entf); Umschalt+Entf löscht endgültig.</value>
   </data>
   <data name="TooltipDetails" xml:space="preserve">
     <value>Elemente mit Größe, Datum und Zugriffsrechten anzeigen.</value>
@@ -2013,5 +2013,200 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
   </data>
   <data name="JournalDetailMaximum" xml:space="preserve">
     <value>Sperre spätestens nach {0} Min.</value>
+  </data>
+  <data name="VersionNumber" xml:space="preserve">
+    <value>Version {0}</value>
+  </data>
+  <data name="VersionNotReadable" xml:space="preserve">
+    <value>für dich nicht lesbar</value>
+  </data>
+  <data name="VersionsOf" xml:space="preserve">
+    <value>Versionen von {0}</value>
+  </data>
+  <data name="VersionsDescription" xml:space="preserve">
+    <value>Frühere Inhalte dieser Datei. Beim Speichern bleibt der vorherige Inhalt als Version erhalten, höchstens eine pro Benutzer alle paar Minuten.</value>
+  </data>
+  <data name="Versions" xml:space="preserve">
+    <value>Versionen</value>
+  </data>
+  <data name="VersionsMenu" xml:space="preserve">
+    <value>Versionen …</value>
+  </data>
+  <data name="VersionColumn" xml:space="preserve">
+    <value>Nr.</value>
+  </data>
+  <data name="ModifiedBy" xml:space="preserve">
+    <value>Gespeichert von</value>
+  </data>
+  <data name="NoVersions" xml:space="preserve">
+    <value>Es gibt noch keine früheren Versionen.</value>
+  </data>
+  <data name="CurrentVersion" xml:space="preserve">
+    <value>Aktueller Inhalt: gespeichert am {0} von {1}, {2}.</value>
+  </data>
+  <data name="SelectVersion" xml:space="preserve">
+    <value>Wähle eine Version aus.</value>
+  </data>
+  <data name="VersionNotReadableHint" xml:space="preserve">
+    <value>Diese Version kannst du nicht lesen: Du hattest keinen Zugriff auf die Datei, als sie aktuell war, oder dein Zugriff wurde seitdem entzogen.</value>
+  </data>
+  <data name="ReadingVersions" xml:space="preserve">
+    <value>Versionen werden gelesen …</value>
+  </data>
+  <data name="ExportVersion" xml:space="preserve">
+    <value>Version exportieren</value>
+  </data>
+  <data name="AllFilesFilter" xml:space="preserve">
+    <value>Alle Dateien (*.*)|*.*</value>
+  </data>
+  <data name="ExportingVersion" xml:space="preserve">
+    <value>Version wird exportiert …</value>
+  </data>
+  <data name="RestoreVersion" xml:space="preserve">
+    <value>Wiederherstellen</value>
+  </data>
+  <data name="RestoreVersionConfirm" xml:space="preserve">
+    <value>Die Version vom {0} zum aktuellen Inhalt von {1} machen? Der jetzige Inhalt bleibt als Version erhalten.</value>
+  </data>
+  <data name="RestoringVersion" xml:space="preserve">
+    <value>Version wird wiederhergestellt …</value>
+  </data>
+  <data name="DeleteVersion" xml:space="preserve">
+    <value>Löschen</value>
+  </data>
+  <data name="DeleteVersionConfirm" xml:space="preserve">
+    <value>Die Version vom {0} endgültig löschen?</value>
+  </data>
+  <data name="DeletingVersion" xml:space="preserve">
+    <value>Version wird gelöscht …</value>
+  </data>
+  <data name="Trash" xml:space="preserve">
+    <value>Papierkorb</value>
+  </data>
+  <data name="TrashDescription" xml:space="preserve">
+    <value>Gelöschte Dateien und Ordner bleiben hier {0} Tage; danach werden sie endgültig entfernt.</value>
+  </data>
+  <data name="OriginalLocation" xml:space="preserve">
+    <value>Ursprünglicher Ort</value>
+  </data>
+  <data name="DeletedOn" xml:space="preserve">
+    <value>Gelöscht am</value>
+  </data>
+  <data name="DeletedBy" xml:space="preserve">
+    <value>Gelöscht von</value>
+  </data>
+  <data name="TrashEmpty" xml:space="preserve">
+    <value>Der Papierkorb ist leer.</value>
+  </data>
+  <data name="TrashFolderSize" xml:space="preserve">
+    <value>{0} Element(e), {1}</value>
+  </data>
+  <data name="SelectTrashItem" xml:space="preserve">
+    <value>Wähle ein Element im Papierkorb aus.</value>
+  </data>
+  <data name="ReadingTrash" xml:space="preserve">
+    <value>Papierkorb wird gelesen …</value>
+  </data>
+  <data name="RestoringFromTrash" xml:space="preserve">
+    <value>Wird wiederhergestellt …</value>
+  </data>
+  <data name="RestoredUnderNewName" xml:space="preserve">
+    <value>Der ursprüngliche Name war vergeben, deshalb wurden diese Elemente unter neuem Namen wiederhergestellt:{0}{1}</value>
+  </data>
+  <data name="RestoreFromTrash" xml:space="preserve">
+    <value>Wiederherstellen</value>
+  </data>
+  <data name="RestoreToFolder" xml:space="preserve">
+    <value>Wiederherstellen in …</value>
+  </data>
+  <data name="DeletePermanentlyAction" xml:space="preserve">
+    <value>Endgültig löschen …</value>
+  </data>
+  <data name="DeletePermanently" xml:space="preserve">
+    <value>Endgültig löschen</value>
+  </data>
+  <data name="TrashPurgeDenied" xml:space="preserve">
+    <value>Endgültig löschen darfst du nur, was du selbst gelöscht hast oder was in einem Ordner lag, in dem du löschen darfst.</value>
+  </data>
+  <data name="EmptyTrash" xml:space="preserve">
+    <value>Papierkorb leeren</value>
+  </data>
+  <data name="EmptyTrashConfirm" xml:space="preserve">
+    <value>Alle {0} Elemente im Papierkorb endgültig löschen?</value>
+  </data>
+  <data name="EmptyingTrash" xml:space="preserve">
+    <value>Papierkorb wird geleert …</value>
+  </data>
+  <data name="Choose" xml:space="preserve">
+    <value>Auswählen</value>
+  </data>
+  <data name="TargetVaultFolder" xml:space="preserve">
+    <value>Ordner im Tresor</value>
+  </data>
+  <data name="RetentionVersions" xml:space="preserve">
+    <value>Aufbewahrte Versionen pro Datei</value>
+  </data>
+  <data name="RetentionInterval" xml:space="preserve">
+    <value>Neue Version höchstens alle … Minuten (pro Benutzer)</value>
+  </data>
+  <data name="RetentionTrashDays" xml:space="preserve">
+    <value>Tage im Papierkorb (0 = sofort endgültig löschen)</value>
+  </data>
+  <data name="RetentionHint" xml:space="preserve">
+    <value>Gilt für alle, die diesen Tresor nutzen. Eine kleinere Versionsanzahl entfernt die ältesten Versionen sofort.</value>
+  </data>
+  <data name="RetentionReadOnly" xml:space="preserve">
+    <value>Nur der Besitzer des Tresors kann das ändern.</value>
+  </data>
+  <data name="RetentionSave" xml:space="preserve">
+    <value>Aufbewahrung speichern</value>
+  </data>
+  <data name="RetentionInvalid" xml:space="preserve">
+    <value>Gib ganze Zahlen ein: Versionen 0–1000, Minuten 0–1440, Tage 0–3650.</value>
+  </data>
+  <data name="RetentionShrinkConfirm" xml:space="preserve">
+    <value>Ab jetzt behalten Dateien höchstens {0} Versionen; ältere werden sofort gelöscht. Fortfahren?</value>
+  </data>
+  <data name="RetentionSaving" xml:space="preserve">
+    <value>Aufbewahrung wird gespeichert …</value>
+  </data>
+  <data name="RetentionSaved" xml:space="preserve">
+    <value>Die Aufbewahrung wurde gespeichert.</value>
+  </data>
+  <data name="ReadingSettings" xml:space="preserve">
+    <value>Einstellungen werden gelesen …</value>
+  </data>
+  <data name="TrashStatus" xml:space="preserve">
+    <value>Papierkorb ({0})</value>
+  </data>
+  <data name="MoveToTrash" xml:space="preserve">
+    <value>In den Papierkorb</value>
+  </data>
+  <data name="MoveToTrashAction" xml:space="preserve">
+    <value>In den Papierkorb …</value>
+  </data>
+  <data name="TrashSingleConfirm" xml:space="preserve">
+    <value>„{0}“ in den Papierkorb verschieben? Du kannst es {1} Tage lang wiederherstellen.</value>
+  </data>
+  <data name="TrashManyConfirm" xml:space="preserve">
+    <value>{0} ausgewählte Elemente in den Papierkorb verschieben? Du kannst sie {1} Tage lang wiederherstellen.</value>
+  </data>
+  <data name="KeyShiftDelete" xml:space="preserve">
+    <value>Umschalt+Entf</value>
+  </data>
+  <data name="TooltipVersions" xml:space="preserve">
+    <value>Frühere Versionen der markierten Datei anzeigen; öffnen, exportieren oder wiederherstellen.</value>
+  </data>
+  <data name="TooltipTrash" xml:space="preserve">
+    <value>Gelöschte Elemente anzeigen; wiederherstellen oder endgültig löschen.</value>
+  </data>
+  <data name="OtherProgram" xml:space="preserve">
+    <value>Anderes Programm …</value>
+  </data>
+  <data name="ChooseProgram" xml:space="preserve">
+    <value>Programm auswählen</value>
+  </data>
+  <data name="ProgramFilter" xml:space="preserve">
+    <value>Programme (*.exe)|*.exe</value>
   </data>
 </root>

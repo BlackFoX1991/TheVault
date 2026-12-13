@@ -26,8 +26,9 @@ internal static partial class VaultDialogs
         ignore.SetResourceReference(FrameworkElement.StyleProperty, "DialogTextBox");
         ExplorerDialog.AddField(dialog.Body, T("WorkspaceIgnore"), ignore);
         dialog.Body.Children.Add(ExplorerDialog.Note(T("WorkspaceIgnoreHint")));
-        IReadOnlyList<WorkspaceLauncher> launchers = WorkspaceLauncher.Available();
-        var openWith = dialog.Choice(T("OpenWorkspaceWith"), launchers.Select(launcher => launcher.Label), 0);
+        List<WorkspaceLauncher> launchers = WorkspaceLauncher.Available();
+        var openWith = dialog.Choice(T("OpenWorkspaceWith"), [], 0);
+        WorkspaceLauncher.Bind(dialog, openWith, launchers, launchers[0].Id);
         dialog.Body.Children.Add(ExplorerDialog.Note(T("WorkspacePlaintextNote")));
 
         WorkspaceRequest? result = null;
@@ -39,9 +40,10 @@ internal static partial class VaultDialogs
             if (PlaintextFolders.LocationWarning(path) is { } warning &&
                 !ExplorerDialog.Message(dialog, T("OpenAsWorkspace"), warning, T("UseAnyway"), warning: true))
                 return Task.FromResult(false);
+            string launcher = launchers[Math.Max(0, openWith.SelectedIndex)].Id;
             result = new WorkspaceRequest(path,
                 ignore.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-                launchers[Math.Max(0, openWith.SelectedIndex)].Id);
+                launcher == WorkspaceLauncher.Other ? WorkspaceLauncher.None : launcher);
             return Task.FromResult(true);
         };
         return ExplorerDialog.Show(owner, dialog) ? result : null;
@@ -72,13 +74,13 @@ internal static partial class VaultDialogs
         dialog.Action(actions, T("OpenWith"), () =>
         {
             ActiveWorkspace workspace = Selected();
-            IReadOnlyList<WorkspaceLauncher> launchers = WorkspaceLauncher.Available().Where(launcher => launcher.Id != WorkspaceLauncher.None).ToList();
+            List<WorkspaceLauncher> launchers = WorkspaceLauncher.Available(workspace.Workspace.State.OpenWith)
+                .Where(launcher => launcher.Id != WorkspaceLauncher.None).ToList();
             var choose = new ExplorerDialog(T("OpenWith"), "External", T("Open"));
-            var choice = choose.Choice(T("OpenWorkspaceWith"), launchers.Select(launcher => launcher.Label),
-                Math.Max(0, launchers.ToList().FindIndex(launcher => launcher.Id == workspace.Workspace.State.OpenWith)));
-            if (ExplorerDialog.Show(dialog, choose))
+            var choice = choose.Choice(T("OpenWorkspaceWith"), [], 0);
+            WorkspaceLauncher.Bind(choose, choice, launchers, workspace.Workspace.State.OpenWith);
+            if (ExplorerDialog.Show(dialog, choose) && launchers[Math.Max(0, choice.SelectedIndex)].Id is var id && id != WorkspaceLauncher.Other)
             {
-                string id = launchers[Math.Max(0, choice.SelectedIndex)].Id;
                 workspace.Workspace.State.OpenWith = id;
                 workspace.Workspace.State.Save(workspace.Workspace.StatePath);
                 WorkspaceLauncher.Open(id, workspace.LocalPath);

@@ -11,18 +11,94 @@ internal sealed record WorkspaceLauncher(string Id, string Label, string? Execut
     public const string VisualStudioCode = "code";
     public const string VisualStudio = "vs";
     public const string ProgramPrefix = "exe:";
+    /// <summary>Not stored: picking it asks for a program, which then becomes an <see cref="ProgramPrefix"/> entry.</summary>
+    public const string Other = "other";
 
-    /// <summary>The choices on this machine: VS Code and Visual Studio when installed, Explorer, nothing.</summary>
-    public static IReadOnlyList<WorkspaceLauncher> Available()
+    /// <summary>
+    /// The choices on this machine: VS Code and Visual Studio when installed, a program chosen earlier
+    /// (<paramref name="current"/> or the last one picked), Explorer, nothing, and "Other program…".
+    /// </summary>
+    public static List<WorkspaceLauncher> Available(string? current = null)
     {
         var list = new List<WorkspaceLauncher>();
         if (FindVisualStudioCode() is { } code)
             list.Add(new(VisualStudioCode, "Visual Studio Code", code));
         if (FindVisualStudio() is { } devenv)
             list.Add(new(VisualStudio, "Visual Studio", devenv));
+        foreach (string? id in new[] { current, UiStateStore.Instance.WorkspaceProgram })
+            if (FromProgram(id) is { } program && list.All(launcher => launcher.Id != program.Id))
+                list.Add(program);
         list.Add(new(Explorer, T("WindowsExplorer"), null));
         list.Add(new(None, T("DoNotOpen"), null));
+        list.Add(new(Other, T("OtherProgram"), null));
+        return Distinct(list);
+    }
+
+    /// <summary>A chosen program named like another entry (explorer.exe is "Windows Explorer") gets its file name added.</summary>
+    private static List<WorkspaceLauncher> Distinct(List<WorkspaceLauncher> list)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            WorkspaceLauncher launcher = list[i];
+            if (launcher.Id.StartsWith(ProgramPrefix, StringComparison.Ordinal) && launcher.Executable is { } path &&
+                list.Any(other => !ReferenceEquals(other, launcher) && string.Equals(other.Label, launcher.Label, StringComparison.CurrentCultureIgnoreCase)))
+                list[i] = launcher with { Label = $"{launcher.Label} ({Path.GetFileName(path)})" };
+        }
         return list;
+    }
+
+    /// <summary>An <c>exe:</c> choice whose program still exists, labelled with the program's name.</summary>
+    private static WorkspaceLauncher? FromProgram(string? id)
+    {
+        if (id is null || !id.StartsWith(ProgramPrefix, StringComparison.Ordinal) || !File.Exists(id[ProgramPrefix.Length..]))
+            return null;
+        string path = id[ProgramPrefix.Length..];
+        string label;
+        try { label = FileVersionInfo.GetVersionInfo(path).FileDescription is { Length: > 0 } description ? description : Path.GetFileNameWithoutExtension(path); }
+        catch (IOException) { label = Path.GetFileNameWithoutExtension(path); }
+        return new(id, label, path);
+    }
+
+    /// <summary>
+    /// Fills <paramref name="combo"/> with <paramref name="launchers"/> and handles "Other program…": a file
+    /// picker for an .exe, which then is added and selected (and remembered); cancelling goes back to the
+    /// previous choice.
+    /// </summary>
+    public static void Bind(Window owner, ComboBox combo, List<WorkspaceLauncher> launchers, string? selectedId)
+    {
+        combo.ItemsSource = launchers.Select(launcher => launcher.Label).ToList();
+        combo.SelectedIndex = Math.Max(0, launchers.FindIndex(launcher => launcher.Id == selectedId));
+        int previous = combo.SelectedIndex;
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedIndex < 0 || launchers[combo.SelectedIndex].Id != Other)
+            {
+                previous = combo.SelectedIndex;
+                return;
+            }
+            // Leave the drop-down before the file dialog opens.
+            combo.Dispatcher.BeginInvoke(() =>
+            {
+                string? path = ExplorerDialog.PickFile(owner, T("ChooseProgram"), T("ProgramFilter"), "");
+                if (path is not null && FromProgram(ProgramPrefix + Path.GetFullPath(path)) is { } program)
+                {
+                    UiStateStore.Instance.WorkspaceProgram = program.Id;
+                    int existing = launchers.FindIndex(launcher => launcher.Id == program.Id);
+                    if (existing < 0)
+                    {
+                        existing = launchers.FindIndex(launcher => launcher.Id == Explorer);
+                        launchers.Insert(existing, program);
+                        Distinct(launchers);
+                        combo.ItemsSource = launchers.Select(launcher => launcher.Label).ToList();
+                    }
+                    combo.SelectedIndex = existing;
+                }
+                else
+                {
+                    combo.SelectedIndex = previous;
+                }
+            });
+        };
     }
 
     /// <summary>Opens <paramref name="folder"/> with the stored choice <paramref name="id"/>.</summary>

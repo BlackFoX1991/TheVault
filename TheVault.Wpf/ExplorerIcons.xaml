@@ -201,6 +201,13 @@
             </GeometryDrawing>
         </DrawingImage.Drawing>
     </DrawingImage>
+    <DrawingImage x:Key="HistoryIcon">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Geometry="M4,12 A8,8 0 1 0 6.4,6.3 M3.5,3.5 V7.5 H7.5 M12,8 V12 L15,14">
+                <GeometryDrawing.Pen><Pen Brush="#2E5EA5" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
     <DrawingImage x:Key="JournalIcon">
         <DrawingImage.Drawing>
             <DrawingGroup>

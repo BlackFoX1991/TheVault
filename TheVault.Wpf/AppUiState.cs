@@ -18,6 +18,9 @@ internal sealed class AppUiState
     /// <summary>Default for the "find private key on external drives" option for new vaults.</summary>
     public bool DefaultPreferExternalKey { get; set; }
 
+    /// <summary>The program last chosen with "Other program…" for opening workspaces.</summary>
+    public string? WorkspaceProgram { get; set; }
+
     /// <summary>Whether the vault integrity is verified automatically right after opening.</summary>
     public bool VerifyOnOpen { get; set; }
 

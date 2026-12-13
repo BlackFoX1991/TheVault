@@ -66,7 +66,10 @@ public partial class MainWindow
         Add("Rename", () => RunPathActionAsync(PathOperationMode.Rename), () => HasSelection() && SingleSelected()!.Source.CanDelete);
         Add("MoveTo", () => RunPathActionAsync(PathOperationMode.Move), () => HasSelection() && SingleSelected()!.Source.CanDelete);
         Add("CopyTo", () => RunPathActionAsync(PathOperationMode.Copy), () => HasSelection() && CanCopy(SingleSelected()!));
-        Add("Delete", DeleteAsync, CanDeleteSelection);
+        Add("Delete", () => DeleteAsync(permanent: false), CanDeleteSelection);
+        Add("DeletePermanently", () => DeleteAsync(permanent: true), CanDeleteSelection);
+        Add("Trash", ShowTrashAsync, () => Browsing);
+        Add("Versions", ShowVersionsAsync, () => Browsing && SingleSelected() is { IsDirectory: false, Source.CanRead: true });
         AddAction("Cut", () => CaptureClipboard(move: true), CanDeleteSelection);
         AddAction("Copy", () => CaptureClipboard(move: false), CanCopySelection);
         Add("Paste", () => PasteAsync(_currentPath), () => CanCreate() && CanPasteTo(_currentPath));
@@ -92,7 +95,7 @@ public partial class MainWindow
         {
             ("NewVault", Key.N, ModifierKeys.Control), ("OpenVault", Key.O, ModifierKeys.Control),
             ("FocusSearch", Key.F, ModifierKeys.Control), ("Refresh", Key.F5, ModifierKeys.None),
-            ("Rename", Key.F2, ModifierKeys.None), ("Delete", Key.Delete, ModifierKeys.None),
+            ("Rename", Key.F2, ModifierKeys.None), ("Delete", Key.Delete, ModifierKeys.None), ("DeletePermanently", Key.Delete, ModifierKeys.Shift),
             ("Copy", Key.C, ModifierKeys.Control), ("Cut", Key.X, ModifierKeys.Control), ("Paste", Key.V, ModifierKeys.Control),
             ("Back", Key.Left, ModifierKeys.Alt), ("Forward", Key.Right, ModifierKeys.Alt), ("Up", Key.Up, ModifierKeys.Alt)
         })
@@ -149,7 +152,12 @@ public partial class MainWindow
 
     private async Task VaultSettingsAsync()
     {
-        var result = VaultDialogs.VaultSettings(this, _session!, _sessionPolicy!);
+        VaultRetentionStatus? retention = null;
+        await RunAsync(T("ReadingSettings"), async options =>
+            retention = await Task.Run(() => Client.GetRetentionAsync(options.CancellationToken), options.CancellationToken));
+        if (retention is null || !HasSession)
+            return;
+        var result = VaultDialogs.VaultSettings(this, _session!, _sessionPolicy!, retention);
         if (!HasSession || CheckIdle())
             return;
         if (result.PolicyChanged)
@@ -390,20 +398,67 @@ public partial class MainWindow
             : Client.MoveAsync(entry.Path, target, options));
     }
 
-    private async Task DeleteAsync()
+    /// <summary>Moves the selection to the trash, or deletes it for good (Shift+Del, or a vault without trash).</summary>
+    private async Task DeleteAsync(bool permanent)
     {
         var items = SelectedEntries();
-        string message = items.Count == 1
-            ? T("DeleteSingleConfirm", items[0].DisplayName)
-            : T("DeleteManyConfirm", items.Count);
-        if (!ExplorerDialog.Message(this, T("DeleteItems"), message, T("PermanentDelete"), warning: true))
-            return;
+        permanent |= _session!.Overview.TrashDays == 0;
+        if (permanent)
+        {
+            string message = items.Count == 1
+                ? T("DeleteSingleConfirm", items[0].DisplayName)
+                : T("DeleteManyConfirm", items.Count);
+            if (!ExplorerDialog.Message(this, T("DeleteItems"), message, T("PermanentDelete"), warning: true))
+                return;
+        }
+        else
+        {
+            string message = items.Count == 1
+                ? T("TrashSingleConfirm", items[0].DisplayName, _session.Overview.TrashDays)
+                : T("TrashManyConfirm", items.Count, _session.Overview.TrashDays);
+            if (!ExplorerDialog.Message(this, T("MoveToTrash"), message, T("MoveToTrash")))
+                return;
+        }
 
         await MutateAsync(T("DeletingItems"), async options =>
         {
             foreach (ExplorerEntry entry in items)
-                await Client.DeleteAsync(entry.Path, options);
+            {
+                if (permanent)
+                    await Client.DeletePermanentlyAsync(entry.Path, options);
+                else
+                    await Client.DeleteAsync(entry.Path, options);
+            }
         });
+    }
+
+    private async Task ShowTrashAsync()
+    {
+        IReadOnlyList<VaultTrashEntry>? entries = null;
+        await RunAsync(T("ReadingTrash"), async options =>
+            entries = await Task.Run(() => Client.GetTrashAsync(options.CancellationToken), options.CancellationToken));
+        if (entries is null || !HasSession)
+            return;
+        VaultSessionContext session = _session!;
+        bool isOwner = string.Equals(session.Overview.ActorId, session.Overview.OwnerId, StringComparison.OrdinalIgnoreCase);
+        if (VaultDialogs.Trash(this, Client, entries, isOwner, session.Overview.TrashDays, _currentPath) && HasSession && !CheckIdle())
+            await RunAsync(T("RefreshingVault"), options => ReloadAsync(options.CancellationToken));
+    }
+
+    private async Task ShowVersionsAsync()
+    {
+        ExplorerEntry entry = SingleSelected()!;
+        VaultFileHistoryView? history = null;
+        await RunAsync(T("ReadingVersions"), async options =>
+            history = await Task.Run(() => Client.GetHistoryAsync(entry.Path, options.CancellationToken), options.CancellationToken));
+        if (history is null || !HasSession)
+            return;
+        VaultSessionContext origin = _session!;
+        // Opening runs while the versions dialog is up, inside the dialog's own busy state.
+        Task OpenVersion(int version, CancellationToken token) => _externalDocuments.OpenAsync(origin, entry, usePicker: false,
+            new VaultExecutionOptions { CancellationToken = token }, () => { }, version);
+        if (VaultDialogs.Versions(this, Client, history, entry.Source.CanWrite, entry.Source.CanDelete, OpenVersion) && HasSession && !CheckIdle())
+            await RunAsync(T("RefreshingVault"), options => ReloadAsync(options.CancellationToken));
     }
 
     private async Task ShowPropertiesAsync(string path, bool permissions)

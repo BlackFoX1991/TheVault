@@ -185,6 +185,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public ObservableCollection<ExplorerBreadcrumb> Breadcrumbs { get; } = new();
     public ObservableCollection<ExplorerInfo> InfoRows { get; } = new();
     public bool HasSession => _session is not null && !IsLocked;
+    /// <summary>The trash button in the status bar: shown while the trash holds something the user may see.</summary>
+    public bool HasTrash => HasSession && _session!.Overview.TrashCount > 0;
+    public string TrashStatus => HasTrash ? T("TrashStatus", _session!.Overview.TrashCount) : "";
     public bool IsLocked => _lockedVault is not null;
     public bool ShowWelcome => _session is null && !IsLocked;
     public bool ShowEmptyFolder => HasSession && _directory is not null && EntriesView.IsEmpty;
@@ -291,7 +294,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         foreach (string property in new[] { nameof(HasSession), nameof(ShowWelcome), nameof(IsLocked), nameof(ShowEmptyFolder),
             nameof(WindowTitle), nameof(TitleDetail), nameof(ListingTitle), nameof(VaultStatus), nameof(StatusIcon), nameof(SecurityStatus),
-            nameof(SecurityBackground), nameof(SecurityForeground), nameof(CanCancel), nameof(ShowOperationProgress), nameof(ItemStatus) })
+            nameof(SecurityBackground), nameof(SecurityForeground), nameof(CanCancel), nameof(ShowOperationProgress), nameof(ItemStatus),
+            nameof(HasTrash), nameof(TrashStatus) })
             Changed(property);
 
         CommandManager.InvalidateRequerySuggested();

@@ -63,6 +63,7 @@ public partial class MainWindow
                 new("OpenItem", T("Open"), selected?.IsDirectory == true ? "FolderOpen" : "File", T("KeyEnter")),
                 new("OpenWith", T("OpenWith"), "External"),
                 new("EditText", editable ? T("EditText") : T("ViewText"), editable ? "Edit" : "File"),
+                new("Versions", T("VersionsMenu"), "History"),
                 new("OpenWorkspace", T("OpenAsWorkspaceAction"), "Workspace")
             ]);
             AddMenuGroup(menu,
@@ -80,7 +81,11 @@ public partial class MainWindow
                 new("Permissions", T("Permissions"), "Key"),
                 new("ItemJournal", T("JournalMenu"), "Journal")
             ]);
-            AddMenuGroup(menu, [new("Delete", T("DeleteAction"), "Delete", T("KeyDelete"))]);
+            AddMenuGroup(menu,
+            [
+                new("Delete", _session?.Overview.TrashDays == 0 ? T("DeleteAction") : T("MoveToTrashAction"), "Delete", T("KeyDelete")),
+                new("DeletePermanently", T("DeletePermanentlyAction"), "Delete", T("KeyShiftDelete"))
+            ]);
         }
         else
         {
