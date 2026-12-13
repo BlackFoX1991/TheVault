@@ -1855,4 +1855,163 @@ Anything {0} could read so far may already have been copied. Versions written fr
   <data name="WorkspaceFilesBusy" xml:space="preserve">
     <value>Some files are still open in a program and were not deleted:{0}{1}</value>
   </data>
+  <data name="All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Signature" xml:space="preserve">
+    <value>Signature</value>
+  </data>
+  <data name="SignatureInvalid" xml:space="preserve">
+    <value>invalid</value>
+  </data>
+  <data name="Journal" xml:space="preserve">
+    <value>Journal</value>
+  </data>
+  <data name="JournalMenu" xml:space="preserve">
+    <value>Journal…</value>
+  </data>
+  <data name="JournalColumnAction" xml:space="preserve">
+    <value>Action</value>
+  </data>
+  <data name="JournalDescription" xml:space="preserve">
+    <value>Every change to the vault is recorded here, signed by the user who made it.</value>
+  </data>
+  <data name="JournalPathFilter" xml:space="preserve">
+    <value>Path (and everything below it)</value>
+  </data>
+  <data name="JournalPeriod" xml:space="preserve">
+    <value>Period</value>
+  </data>
+  <data name="Last24Hours" xml:space="preserve">
+    <value>Last 24 hours</value>
+  </data>
+  <data name="Last7Days" xml:space="preserve">
+    <value>Last 7 days</value>
+  </data>
+  <data name="Last30Days" xml:space="preserve">
+    <value>Last 30 days</value>
+  </data>
+  <data name="JournalTime" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="JournalChainIntact" xml:space="preserve">
+    <value>No entry is missing and every signature is valid.</value>
+  </data>
+  <data name="JournalChainDamaged" xml:space="preserve">
+    <value>The journal is damaged: {0} The entries that can still be read are shown.</value>
+  </data>
+  <data name="JournalBadSignatures" xml:space="preserve">
+    <value>Some entries have an invalid signature; they may have been altered.</value>
+  </data>
+  <data name="JournalCount" xml:space="preserve">
+    <value>{0} of {1} entries</value>
+  </data>
+  <data name="ExportCsv" xml:space="preserve">
+    <value>Export as CSV…</value>
+  </data>
+  <data name="CsvFilter" xml:space="preserve">
+    <value>CSV files (*.csv)|*.csv</value>
+  </data>
+  <data name="CsvExistsConfirm" xml:space="preserve">
+    <value>{0} already exists. Overwrite it?</value>
+  </data>
+  <data name="LoadingJournal" xml:space="preserve">
+    <value>Loading the journal…</value>
+  </data>
+  <data name="TooltipJournal" xml:space="preserve">
+    <value>Show who changed what in this vault and when; filter it and export it as CSV.</value>
+  </data>
+  <data name="JournalAction_mkdir" xml:space="preserve">
+    <value>Folder created</value>
+  </data>
+  <data name="JournalAction_import" xml:space="preserve">
+    <value>File imported</value>
+  </data>
+  <data name="JournalAction_import_dir" xml:space="preserve">
+    <value>Folder imported</value>
+  </data>
+  <data name="JournalAction_write" xml:space="preserve">
+    <value>File changed</value>
+  </data>
+  <data name="JournalAction_write_create" xml:space="preserve">
+    <value>File created</value>
+  </data>
+  <data name="JournalAction_copy" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="JournalAction_move" xml:space="preserve">
+    <value>Moved or renamed</value>
+  </data>
+  <data name="JournalAction_delete" xml:space="preserve">
+    <value>Deleted permanently</value>
+  </data>
+  <data name="JournalAction_grant" xml:space="preserve">
+    <value>Access granted</value>
+  </data>
+  <data name="JournalAction_revoke" xml:space="preserve">
+    <value>Access revoked</value>
+  </data>
+  <data name="JournalAction_trash" xml:space="preserve">
+    <value>Moved to the trash</value>
+  </data>
+  <data name="JournalAction_restore" xml:space="preserve">
+    <value>Restored from the trash</value>
+  </data>
+  <data name="JournalAction_purge" xml:space="preserve">
+    <value>Removed from the trash</value>
+  </data>
+  <data name="JournalAction_restore_version" xml:space="preserve">
+    <value>Version restored</value>
+  </data>
+  <data name="JournalAction_delete_version" xml:space="preserve">
+    <value>Version deleted</value>
+  </data>
+  <data name="JournalAction_retention_policy" xml:space="preserve">
+    <value>Retention changed</value>
+  </data>
+  <data name="JournalAction_session_timeout_policy" xml:space="preserve">
+    <value>Automatic lock changed</value>
+  </data>
+  <data name="JournalDetailVersion" xml:space="preserve">
+    <value>version of {0}</value>
+  </data>
+  <data name="JournalDetailUser" xml:space="preserve">
+    <value>user {0}</value>
+  </data>
+  <data name="JournalDetailRights" xml:space="preserve">
+    <value>rights: {0}</value>
+  </data>
+  <data name="JournalDetailItems" xml:space="preserve">
+    <value>{0} item(s)</value>
+  </data>
+  <data name="JournalDetailFiles" xml:space="preserve">
+    <value>{0} file(s)</value>
+  </data>
+  <data name="JournalDetailFolders" xml:space="preserve">
+    <value>{0} folder(s)</value>
+  </data>
+  <data name="JournalDetailSource" xml:space="preserve">
+    <value>from {0}</value>
+  </data>
+  <data name="JournalDetailExpired" xml:space="preserve">
+    <value>retention period over</value>
+  </data>
+  <data name="JournalDetailEmptied" xml:space="preserve">
+    <value>trash emptied</value>
+  </data>
+  <data name="JournalDetailMaxVersions" xml:space="preserve">
+    <value>{0} versions</value>
+  </data>
+  <data name="JournalDetailInterval" xml:space="preserve">
+    <value>at most every {0} min</value>
+  </data>
+  <data name="JournalDetailTrashDays" xml:space="preserve">
+    <value>trash {0} days</value>
+  </data>
+  <data name="JournalDetailIdle" xml:space="preserve">
+    <value>lock after {0} min idle</value>
+  </data>
+  <data name="JournalDetailMaximum" xml:space="preserve">
+    <value>lock after {0} min at the latest</value>
+  </data>
 </root>

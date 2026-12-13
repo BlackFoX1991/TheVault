@@ -254,6 +254,9 @@ public sealed class VaultClient : IVaultClient
         await ConsoleCapture.CaptureAsync(() => _service.DeleteVersionAsync(BuildCli("delete-version", ("vpath", VfsPath.Normalize(vpath)),
             ("version", version.ToString(System.Globalization.CultureInfo.InvariantCulture))), options));
 
+    public Task<VaultJournalView> GetJournalAsync(VaultJournalQuery? query = null, CancellationToken cancellationToken = default) =>
+        _service.GetJournalAsync(BuildCli("log"), query, cancellationToken);
+
     public async Task DeletePermanentlyAsync(string vpath, VaultExecutionOptions? options = null) =>
         await ConsoleCapture.CaptureAsync(() => _service.DeleteAsync(BuildCli("delete", ("vpath", VfsPath.Normalize(vpath)), ("permanent", "true")), options));
 

@@ -77,6 +77,9 @@ internal static class Program
                 case "trash":
                     vaultService.Trash(commandLine);
                     return;
+                case "log":
+                    vaultService.Log(commandLine);
+                    return;
                 case "trash-restore":
                     vaultService.TrashRestore(commandLine);
                     return;

@@ -1855,4 +1855,163 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
   <data name="WorkspaceFilesBusy" xml:space="preserve">
     <value>Einige Dateien sind noch in einem Programm geöffnet und wurden nicht gelöscht:{0}{1}</value>
   </data>
+  <data name="All" xml:space="preserve">
+    <value>Alle</value>
+  </data>
+  <data name="Signature" xml:space="preserve">
+    <value>Signatur</value>
+  </data>
+  <data name="SignatureInvalid" xml:space="preserve">
+    <value>ungültig</value>
+  </data>
+  <data name="Journal" xml:space="preserve">
+    <value>Protokoll</value>
+  </data>
+  <data name="JournalMenu" xml:space="preserve">
+    <value>Protokoll …</value>
+  </data>
+  <data name="JournalColumnAction" xml:space="preserve">
+    <value>Aktion</value>
+  </data>
+  <data name="JournalDescription" xml:space="preserve">
+    <value>Jede Änderung am Tresor steht hier, signiert von dem Benutzer, der sie vorgenommen hat.</value>
+  </data>
+  <data name="JournalPathFilter" xml:space="preserve">
+    <value>Pfad (samt allem darunter)</value>
+  </data>
+  <data name="JournalPeriod" xml:space="preserve">
+    <value>Zeitraum</value>
+  </data>
+  <data name="Last24Hours" xml:space="preserve">
+    <value>Letzte 24 Stunden</value>
+  </data>
+  <data name="Last7Days" xml:space="preserve">
+    <value>Letzte 7 Tage</value>
+  </data>
+  <data name="Last30Days" xml:space="preserve">
+    <value>Letzte 30 Tage</value>
+  </data>
+  <data name="JournalTime" xml:space="preserve">
+    <value>Zeit</value>
+  </data>
+  <data name="JournalChainIntact" xml:space="preserve">
+    <value>Es fehlt kein Eintrag, und alle Signaturen sind gültig.</value>
+  </data>
+  <data name="JournalChainDamaged" xml:space="preserve">
+    <value>Das Protokoll ist beschädigt: {0} Angezeigt werden die Einträge, die noch lesbar sind.</value>
+  </data>
+  <data name="JournalBadSignatures" xml:space="preserve">
+    <value>Einige Einträge haben eine ungültige Signatur; sie wurden möglicherweise verändert.</value>
+  </data>
+  <data name="JournalCount" xml:space="preserve">
+    <value>{0} von {1} Einträgen</value>
+  </data>
+  <data name="ExportCsv" xml:space="preserve">
+    <value>Als CSV exportieren …</value>
+  </data>
+  <data name="CsvFilter" xml:space="preserve">
+    <value>CSV-Dateien (*.csv)|*.csv</value>
+  </data>
+  <data name="CsvExistsConfirm" xml:space="preserve">
+    <value>{0} gibt es bereits. Überschreiben?</value>
+  </data>
+  <data name="LoadingJournal" xml:space="preserve">
+    <value>Protokoll wird geladen …</value>
+  </data>
+  <data name="TooltipJournal" xml:space="preserve">
+    <value>Anzeigen, wer wann was in diesem Tresor geändert hat; filtern und als CSV exportieren.</value>
+  </data>
+  <data name="JournalAction_mkdir" xml:space="preserve">
+    <value>Ordner angelegt</value>
+  </data>
+  <data name="JournalAction_import" xml:space="preserve">
+    <value>Datei importiert</value>
+  </data>
+  <data name="JournalAction_import_dir" xml:space="preserve">
+    <value>Ordner importiert</value>
+  </data>
+  <data name="JournalAction_write" xml:space="preserve">
+    <value>Datei geändert</value>
+  </data>
+  <data name="JournalAction_write_create" xml:space="preserve">
+    <value>Datei angelegt</value>
+  </data>
+  <data name="JournalAction_copy" xml:space="preserve">
+    <value>Kopiert</value>
+  </data>
+  <data name="JournalAction_move" xml:space="preserve">
+    <value>Verschoben oder umbenannt</value>
+  </data>
+  <data name="JournalAction_delete" xml:space="preserve">
+    <value>Endgültig gelöscht</value>
+  </data>
+  <data name="JournalAction_grant" xml:space="preserve">
+    <value>Zugriff erteilt</value>
+  </data>
+  <data name="JournalAction_revoke" xml:space="preserve">
+    <value>Zugriff entzogen</value>
+  </data>
+  <data name="JournalAction_trash" xml:space="preserve">
+    <value>In den Papierkorb verschoben</value>
+  </data>
+  <data name="JournalAction_restore" xml:space="preserve">
+    <value>Aus dem Papierkorb wiederhergestellt</value>
+  </data>
+  <data name="JournalAction_purge" xml:space="preserve">
+    <value>Aus dem Papierkorb entfernt</value>
+  </data>
+  <data name="JournalAction_restore_version" xml:space="preserve">
+    <value>Version wiederhergestellt</value>
+  </data>
+  <data name="JournalAction_delete_version" xml:space="preserve">
+    <value>Version gelöscht</value>
+  </data>
+  <data name="JournalAction_retention_policy" xml:space="preserve">
+    <value>Aufbewahrung geändert</value>
+  </data>
+  <data name="JournalAction_session_timeout_policy" xml:space="preserve">
+    <value>Automatische Sperre geändert</value>
+  </data>
+  <data name="JournalDetailVersion" xml:space="preserve">
+    <value>Version vom {0}</value>
+  </data>
+  <data name="JournalDetailUser" xml:space="preserve">
+    <value>Benutzer {0}</value>
+  </data>
+  <data name="JournalDetailRights" xml:space="preserve">
+    <value>Rechte: {0}</value>
+  </data>
+  <data name="JournalDetailItems" xml:space="preserve">
+    <value>{0} Element(e)</value>
+  </data>
+  <data name="JournalDetailFiles" xml:space="preserve">
+    <value>{0} Datei(en)</value>
+  </data>
+  <data name="JournalDetailFolders" xml:space="preserve">
+    <value>{0} Ordner</value>
+  </data>
+  <data name="JournalDetailSource" xml:space="preserve">
+    <value>aus {0}</value>
+  </data>
+  <data name="JournalDetailExpired" xml:space="preserve">
+    <value>Aufbewahrungsfrist abgelaufen</value>
+  </data>
+  <data name="JournalDetailEmptied" xml:space="preserve">
+    <value>Papierkorb geleert</value>
+  </data>
+  <data name="JournalDetailMaxVersions" xml:space="preserve">
+    <value>{0} Versionen</value>
+  </data>
+  <data name="JournalDetailInterval" xml:space="preserve">
+    <value>höchstens alle {0} Min.</value>
+  </data>
+  <data name="JournalDetailTrashDays" xml:space="preserve">
+    <value>Papierkorb {0} Tage</value>
+  </data>
+  <data name="JournalDetailIdle" xml:space="preserve">
+    <value>Sperre nach {0} Min. Inaktivität</value>
+  </data>
+  <data name="JournalDetailMaximum" xml:space="preserve">
+    <value>Sperre spätestens nach {0} Min.</value>
+  </data>
 </root>

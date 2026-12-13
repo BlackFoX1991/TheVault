@@ -77,7 +77,8 @@ public partial class MainWindow
             AddMenuGroup(menu,
             [
                 new("Properties", T("Properties"), "Info", T("KeyAltEnter")),
-                new("Permissions", T("Permissions"), "Key")
+                new("Permissions", T("Permissions"), "Key"),
+                new("ItemJournal", T("JournalMenu"), "Journal")
             ]);
             AddMenuGroup(menu, [new("Delete", T("DeleteAction"), "Delete", T("KeyDelete"))]);
         }
@@ -156,7 +157,8 @@ public partial class MainWindow
             AddMenuGroup(menu,
             [
                 new("TreeProperties", T("Properties"), "Info"),
-                new("TreePermissions", T("Permissions"), "Key")
+                new("TreePermissions", T("Permissions"), "Key"),
+                new("TreeJournal", T("JournalMenu"), "Journal")
             ], folder);
         }
         AddMenuGroup(menu, [new("Refresh", T("RefreshTree"), "Refresh", "F5")]);

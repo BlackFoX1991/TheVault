@@ -1855,4 +1855,163 @@
   <data name="WorkspaceFilesBusy" xml:space="preserve">
     <value>Некоторые файлы ещё открыты в программе и не были удалены:{0}{1}</value>
   </data>
+  <data name="All" xml:space="preserve">
+    <value>Все</value>
+  </data>
+  <data name="Signature" xml:space="preserve">
+    <value>Подпись</value>
+  </data>
+  <data name="SignatureInvalid" xml:space="preserve">
+    <value>недействительна</value>
+  </data>
+  <data name="Journal" xml:space="preserve">
+    <value>Журнал</value>
+  </data>
+  <data name="JournalMenu" xml:space="preserve">
+    <value>Журнал…</value>
+  </data>
+  <data name="JournalColumnAction" xml:space="preserve">
+    <value>Действие</value>
+  </data>
+  <data name="JournalDescription" xml:space="preserve">
+    <value>Здесь записано каждое изменение хранилища с подписью пользователя, который его сделал.</value>
+  </data>
+  <data name="JournalPathFilter" xml:space="preserve">
+    <value>Путь (и всё, что в нём)</value>
+  </data>
+  <data name="JournalPeriod" xml:space="preserve">
+    <value>Период</value>
+  </data>
+  <data name="Last24Hours" xml:space="preserve">
+    <value>Последние 24 часа</value>
+  </data>
+  <data name="Last7Days" xml:space="preserve">
+    <value>Последние 7 дней</value>
+  </data>
+  <data name="Last30Days" xml:space="preserve">
+    <value>Последние 30 дней</value>
+  </data>
+  <data name="JournalTime" xml:space="preserve">
+    <value>Время</value>
+  </data>
+  <data name="JournalChainIntact" xml:space="preserve">
+    <value>Ни одна запись не пропущена, все подписи действительны.</value>
+  </data>
+  <data name="JournalChainDamaged" xml:space="preserve">
+    <value>Журнал повреждён: {0} Показаны записи, которые ещё можно прочитать.</value>
+  </data>
+  <data name="JournalBadSignatures" xml:space="preserve">
+    <value>У некоторых записей недействительная подпись; возможно, они были изменены.</value>
+  </data>
+  <data name="JournalCount" xml:space="preserve">
+    <value>Записей: {0} из {1}</value>
+  </data>
+  <data name="ExportCsv" xml:space="preserve">
+    <value>Экспорт в CSV…</value>
+  </data>
+  <data name="CsvFilter" xml:space="preserve">
+    <value>Файлы CSV (*.csv)|*.csv</value>
+  </data>
+  <data name="CsvExistsConfirm" xml:space="preserve">
+    <value>{0} уже существует. Перезаписать?</value>
+  </data>
+  <data name="LoadingJournal" xml:space="preserve">
+    <value>Загрузка журнала…</value>
+  </data>
+  <data name="TooltipJournal" xml:space="preserve">
+    <value>Показать, кто, когда и что изменил в этом хранилище; фильтровать и экспортировать в CSV.</value>
+  </data>
+  <data name="JournalAction_mkdir" xml:space="preserve">
+    <value>Папка создана</value>
+  </data>
+  <data name="JournalAction_import" xml:space="preserve">
+    <value>Файл импортирован</value>
+  </data>
+  <data name="JournalAction_import_dir" xml:space="preserve">
+    <value>Папка импортирована</value>
+  </data>
+  <data name="JournalAction_write" xml:space="preserve">
+    <value>Файл изменён</value>
+  </data>
+  <data name="JournalAction_write_create" xml:space="preserve">
+    <value>Файл создан</value>
+  </data>
+  <data name="JournalAction_copy" xml:space="preserve">
+    <value>Скопировано</value>
+  </data>
+  <data name="JournalAction_move" xml:space="preserve">
+    <value>Перемещено или переименовано</value>
+  </data>
+  <data name="JournalAction_delete" xml:space="preserve">
+    <value>Удалено навсегда</value>
+  </data>
+  <data name="JournalAction_grant" xml:space="preserve">
+    <value>Доступ предоставлен</value>
+  </data>
+  <data name="JournalAction_revoke" xml:space="preserve">
+    <value>Доступ отозван</value>
+  </data>
+  <data name="JournalAction_trash" xml:space="preserve">
+    <value>Перемещено в корзину</value>
+  </data>
+  <data name="JournalAction_restore" xml:space="preserve">
+    <value>Восстановлено из корзины</value>
+  </data>
+  <data name="JournalAction_purge" xml:space="preserve">
+    <value>Удалено из корзины</value>
+  </data>
+  <data name="JournalAction_restore_version" xml:space="preserve">
+    <value>Версия восстановлена</value>
+  </data>
+  <data name="JournalAction_delete_version" xml:space="preserve">
+    <value>Версия удалена</value>
+  </data>
+  <data name="JournalAction_retention_policy" xml:space="preserve">
+    <value>Хранение изменено</value>
+  </data>
+  <data name="JournalAction_session_timeout_policy" xml:space="preserve">
+    <value>Автоблокировка изменена</value>
+  </data>
+  <data name="JournalDetailVersion" xml:space="preserve">
+    <value>версия от {0}</value>
+  </data>
+  <data name="JournalDetailUser" xml:space="preserve">
+    <value>пользователь {0}</value>
+  </data>
+  <data name="JournalDetailRights" xml:space="preserve">
+    <value>права: {0}</value>
+  </data>
+  <data name="JournalDetailItems" xml:space="preserve">
+    <value>элементов: {0}</value>
+  </data>
+  <data name="JournalDetailFiles" xml:space="preserve">
+    <value>файлов: {0}</value>
+  </data>
+  <data name="JournalDetailFolders" xml:space="preserve">
+    <value>папок: {0}</value>
+  </data>
+  <data name="JournalDetailSource" xml:space="preserve">
+    <value>из {0}</value>
+  </data>
+  <data name="JournalDetailExpired" xml:space="preserve">
+    <value>срок хранения истёк</value>
+  </data>
+  <data name="JournalDetailEmptied" xml:space="preserve">
+    <value>корзина очищена</value>
+  </data>
+  <data name="JournalDetailMaxVersions" xml:space="preserve">
+    <value>версий: {0}</value>
+  </data>
+  <data name="JournalDetailInterval" xml:space="preserve">
+    <value>не чаще раза в {0} мин</value>
+  </data>
+  <data name="JournalDetailTrashDays" xml:space="preserve">
+    <value>корзина: {0} дн.</value>
+  </data>
+  <data name="JournalDetailIdle" xml:space="preserve">
+    <value>блокировка после {0} мин бездействия</value>
+  </data>
+  <data name="JournalDetailMaximum" xml:space="preserve">
+    <value>блокировка не позднее чем через {0} мин</value>
+  </data>
 </root>

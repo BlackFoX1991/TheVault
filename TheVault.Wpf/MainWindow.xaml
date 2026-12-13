@@ -164,6 +164,10 @@
                     <r:RibbonButton Label="{local:Tr Users}" Command="{Binding Commands[Users]}" LargeImageSource="{DynamicResource UsersIcon}" SmallImageSource="{DynamicResource UsersIcon}"
                                     ToolTip="{local:Tr TooltipUsers}"/>
                 </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr History}">
+                    <r:RibbonButton Label="{local:Tr Journal}" Command="{Binding Commands[Journal]}" LargeImageSource="{DynamicResource JournalIcon}" SmallImageSource="{DynamicResource JournalIcon}"
+                                    ToolTip="{local:Tr TooltipJournal}"/>
+                </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Keys}">
                     <r:RibbonButton Label="{local:Tr Generate}" Command="{Binding Commands[GenerateKey]}" LargeImageSource="{DynamicResource KeyIcon}" SmallImageSource="{DynamicResource KeyIcon}"
                                     ToolTip="{local:Tr TooltipGenerateKey}"/>

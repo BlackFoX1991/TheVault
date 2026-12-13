@@ -64,6 +64,8 @@ public interface IVaultClient : IDisposable
     /// <summary>Makes an earlier version current again (the current content becomes an earlier version).</summary>
     Task RestoreVersionAsync(string vpath, int version, VaultExecutionOptions? options = null);
     Task DeleteVersionAsync(string vpath, int version, VaultExecutionOptions? options = null);
+    /// <summary>The signed audit journal (newest first), with each entry's signature state and the chain state.</summary>
+    Task<VaultJournalView> GetJournalAsync(VaultJournalQuery? query = null, CancellationToken cancellationToken = default);
     /// <summary>Deletes for good, bypassing the trash.</summary>
     Task DeletePermanentlyAsync(string vpath, VaultExecutionOptions? options = null);
     /// <summary>The trash entries the caller may see, newest first.</summary>

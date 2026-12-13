@@ -34,6 +34,8 @@ public partial class MainWindow
         AddAction("About", () => VaultDialogs.About(this), () => !_closed && _running is null && !_dialogOpen);
         Add("VaultSettings", VaultSettingsAsync, () => Browsing);
         Add("Users", ShowUsersAsync, () => Browsing);
+        Add("Journal", () => ShowJournalAsync(null), () => Browsing);
+        Add("ItemJournal", () => ShowJournalAsync(SingleSelected()!.Path), HasSelection);
         Add("Verify", () => RunAsync(T("CheckingIntegrity"), options => VerifyCoreAsync(options.CancellationToken, showReport: true)), () => Browsing);
         AddAction("Lock", () => Lock(), () => Browsing);
         Add("Unlock", UnlockAsync, () => IsLocked && _running is null && !_dialogOpen && _sessionDialogs.Count == 0);
@@ -84,6 +86,7 @@ public partial class MainWindow
         AddFolderCommand("TreeOpenWorkspace", OpenWorkspaceAsync);
         AddFolderCommand("TreeProperties", path => ShowPropertiesAsync(path, permissions: false));
         AddFolderCommand("TreePermissions", path => ShowPropertiesAsync(path, permissions: true));
+        AddFolderCommand("TreeJournal", path => ShowJournalAsync(path));
 
         foreach (var (name, key, modifier) in new (string, Key, ModifierKeys)[]
         {
@@ -242,6 +245,13 @@ public partial class MainWindow
     {
         var users = await Task.Run(() => Client.GetUsersAsync(options.CancellationToken), options.CancellationToken);
         VaultDialogs.Users(this, users);
+    });
+
+    /// <summary>The vault journal, filtered to <paramref name="path"/> and below when given.</summary>
+    private async Task ShowJournalAsync(string? path) => await RunAsync(T("LoadingJournal"), async options =>
+    {
+        VaultJournalView journal = await Task.Run(() => Client.GetJournalAsync(null, options.CancellationToken), options.CancellationToken);
+        VaultDialogs.Journal(this, journal, path);
     });
 
     private async Task UnlockAsync()

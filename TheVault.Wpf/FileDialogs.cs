@@ -172,12 +172,14 @@ internal static partial class VaultDialogs
     {
         public string Name => Permission.UserName;
         public string Id => Permission.UserId;
-        public string Rights => string.Join(", ", Permission.Rights.Select(right => right switch
-        {
-            "read" => T("Read"), "write" => T("Write"), "create" => T("CreateRight"), "list" => T("ListContents"),
-            "delete" => T("Delete"), "admin" => T("Manage"), "owner" => T("Owner"), _ => right
-        }));
+        public string Rights => string.Join(", ", Permission.Rights.Select(RightName));
     }
+
+    internal static string RightName(string right) => right switch
+    {
+        "read" => T("Read"), "write" => T("Write"), "create" => T("CreateRight"), "list" => T("ListContents"),
+        "delete" => T("Delete"), "admin" => T("Manage"), "owner" => T("Owner"), _ => right
+    };
 
     private static DataGrid Table(string accessibleName, double height, params (string Header, string Member, double Weight)[] columns)
     {
