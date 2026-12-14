@@ -135,11 +135,11 @@ public sealed class RecordStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task VaultWithoutRecords_KeepsItsFormat()
+    public async Task EveryWrite_UsesTheCurrentFormat()
     {
         using TestVault vault = await TestVault.CreateInitializedAsync();
         await vault.ImportTextAsync("/root/a.txt", "a");
 
-        Assert.Equal(7, vault.ReadMetadata().Version);
+        Assert.Equal(VaultMetadata.RsaCurrentVersion, vault.ReadMetadata().Version);
     }
 }

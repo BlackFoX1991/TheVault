@@ -43,7 +43,7 @@ public sealed partial class VaultService
         VaultMetadata metadata = new VaultMetadata
         {
             VaultId = Guid.NewGuid().ToString("N"),
-            Version = identity.Profile == VaultCryptoProfile.PostQuantum ? VaultMetadata.PostQuantumShadowVersion : VaultMetadata.RsaShadowVersion,
+            Version = identity.Profile == VaultCryptoProfile.PostQuantum ? VaultMetadata.PostQuantumCurrentVersion : VaultMetadata.RsaCurrentVersion,
             CreatedUtc = UtcNow.ToString("O"),
             OwnerId = ownerId,
             OwnerPublicPem = publicPem,
@@ -1525,7 +1525,7 @@ public sealed partial class VaultService
         try
         {
             index = JsonSerializer.Deserialize<VaultIndex>(plaintext, JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid decrypted index JSON.");
-            index.PersistedHash = SHA256.HashData(plaintext);
+            index.PersistedHash = SHA256.HashData(plaintext.AsSpan(0, SizePadding.JsonLength(plaintext)));
         }
         finally
         {
@@ -1626,7 +1626,7 @@ public sealed partial class VaultService
             }
             else
             {
-                EncryptedPacket packet = CryptoService.EncryptPacket(vaultKey, plaintext, IndexAad(metadata.VaultId));
+                EncryptedPacket packet = CryptoService.EncryptJsonPacket(vaultKey, plaintext, IndexAad(metadata.VaultId));
                 indexDigest = CryptoService.PacketDigest(packet);
                 string indexFile = "index-" + VaultNodeStore.DigestFileTag(indexDigest) + ".enc";
                 await WriteJsonFileAsync(Path.Combine(vaultPath, indexFile), packet, cancellationToken);

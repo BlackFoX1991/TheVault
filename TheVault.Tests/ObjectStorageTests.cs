@@ -13,11 +13,11 @@ public sealed class ObjectStorageTests : IDisposable
     private readonly byte[] _fileKey = CryptoService.RandomBytes(32);
     private const string BindingId = "binding-under-test";
 
-    // Object layout: "TVOB"(4) + preamble(4) + chunkCount(int32) + uncompressedSize(int64) = 20 byte
-    // header, then per chunk: compAlg(1) + uncompressedLen(int32) + nonceLen(int32) + tagLen(int32) +
-    // cipherLen(int32) + nonce + tag + ciphertext. The ciphertext-length field of chunk 0 is at offset 33.
-    private const int FirstChunkCiphertextLengthOffset = 33;
-    private const int FirstChunkNonceLengthOffset = 25;
+    // Object layout (v5): "TVOB"(4) + preamble(4) + chunkCount(int32) = 12 byte header, then per chunk:
+    // nonceLen(int32) + tagLen(int32) + cipherLen(int32) + nonce + tag + ciphertext. The ciphertext-length
+    // field of chunk 0 is at offset 20.
+    private const int FirstChunkCiphertextLengthOffset = 20;
+    private const int FirstChunkNonceLengthOffset = 12;
 
     public ObjectStorageTests()
     {

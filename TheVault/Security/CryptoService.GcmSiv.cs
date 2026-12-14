@@ -25,6 +25,23 @@ public static partial class CryptoService
         }
     }
 
+    /// <summary>
+    /// <see cref="EncryptPacket"/> for a JSON document, padded to its size class first
+    /// (<see cref="SizePadding.PadJson"/>) so the ciphertext does not reveal the exact document length.
+    /// </summary>
+    internal static EncryptedPacket EncryptJsonPacket(byte[] key, byte[] json, byte[]? aad = null)
+    {
+        byte[] padded = SizePadding.PadJson(json);
+        try
+        {
+            return EncryptPacket(key, padded, aad);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(padded);
+        }
+    }
+
     internal static byte[] DecryptPacket(byte[] key, EncryptedPacket packet, byte[]? aad = null)
     {
         if (packet.Algorithm == GcmAlgorithm)

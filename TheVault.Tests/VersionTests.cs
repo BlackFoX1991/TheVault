@@ -69,7 +69,7 @@ public sealed class VersionTests
             Assert.Equal("v1", await ExportVersion(client, "/root/docs/a.txt", 2));
             Assert.All(history.Versions, version => Assert.True(version.CanRead));
             Assert.Equal("owner", history.Versions[0].WrittenByName);
-            Assert.Equal(9, vault.ReadMetadata().Version);
+            Assert.Equal(VaultMetadata.RsaCurrentVersion, vault.ReadMetadata().Version);
         }
     }
 
@@ -159,7 +159,7 @@ public sealed class VersionTests
 
             Assert.Empty((await client.GetHistoryAsync("/root/docs/a.txt")).Versions);
             Assert.Equal(1, ObjectCount(vault));
-            Assert.Equal(7, vault.ReadMetadata().Version); // no records left
+            Assert.Equal(VaultMetadata.RsaCurrentVersion, vault.ReadMetadata().Version);
         }
     }
 

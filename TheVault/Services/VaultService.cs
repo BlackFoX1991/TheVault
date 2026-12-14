@@ -1219,10 +1219,10 @@ public sealed partial class VaultService : IDisposable
     private static void StampMetadataMac(VaultMetadata metadata, byte[] vaultKey)
     {
         bool postQuantum = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum;
+        // A layout-2 vault written by this version may hold v5 objects, which older readers cannot
+        // decrypt: it always gets the current version, so they refuse it instead of failing on a file.
         metadata.Version = metadata.IsShadowLayout
-            ? metadata.HasRecords
-                ? (postQuantum ? VaultMetadata.PostQuantumRecordsVersion : VaultMetadata.RsaRecordsVersion)
-                : (postQuantum ? VaultMetadata.PostQuantumShadowVersion : VaultMetadata.RsaShadowVersion)
+            ? (postQuantum ? VaultMetadata.PostQuantumCurrentVersion : VaultMetadata.RsaCurrentVersion)
             : (postQuantum ? VaultMetadata.PostQuantumGcmSivVersion : VaultMetadata.RsaGcmSivVersion);
         // Pack the confidential fields into the encrypted blob before they are authenticated by the MAC.
         EncryptConfidentialMetadata(metadata, vaultKey);
@@ -1318,7 +1318,7 @@ public sealed partial class VaultService : IDisposable
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(dto, JsonOptions.Compact);
         try
         {
-            metadata.EncryptedMeta = CryptoService.EncryptPacket(vaultKey, plaintext, MetadataAad(metadata.VaultId));
+            metadata.EncryptedMeta = CryptoService.EncryptJsonPacket(vaultKey, plaintext, MetadataAad(metadata.VaultId));
         }
         finally
         {

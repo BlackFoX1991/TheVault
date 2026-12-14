@@ -109,7 +109,7 @@ public sealed class TrashTests
 
         Assert.Empty(await client.GetTrashAsync());
         Assert.Equal(withTrash - 2 + 1, ObjectCount(vault));
-        Assert.Equal(7, vault.ReadMetadata().Version);
+        Assert.Equal(VaultMetadata.RsaCurrentVersion, vault.ReadMetadata().Version);
         Assert.True((await client.VerifyReportAsync()).IsComplete);
     }
 

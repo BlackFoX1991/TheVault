@@ -67,7 +67,7 @@ internal static class VaultJournalStore
         foreach (JournalEntry entry in entries)
         {
             byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(entry, JsonOptions.Compact);
-            EncryptedPacket packet = CryptoService.EncryptPacket(journalKey, plaintext, aad);
+            EncryptedPacket packet = CryptoService.EncryptJsonPacket(journalKey, plaintext, aad);
             builder.Append(JsonSerializer.Serialize(packet, JsonOptions.Compact));
             builder.Append('\n');
         }
@@ -287,7 +287,7 @@ internal static class VaultJournalStore
         foreach (JournalEntry entry in entries)
         {
             byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(entry, JsonOptions.Compact);
-            EncryptedPacket packet = CryptoService.EncryptPacket(journalKey, plaintext, aad);
+            EncryptedPacket packet = CryptoService.EncryptJsonPacket(journalKey, plaintext, aad);
             builder.Append(JsonSerializer.Serialize(packet, JsonOptions.Compact));
             builder.Append('\n');
         }

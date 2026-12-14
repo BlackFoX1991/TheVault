@@ -74,6 +74,9 @@ internal static class Program
                 case "retention":
                     vaultService.Retention(commandLine);
                     return;
+                case "upgrade-objects":
+                    vaultService.UpgradeObjects(commandLine);
+                    return;
                 case "trash":
                     vaultService.Trash(commandLine);
                     return;

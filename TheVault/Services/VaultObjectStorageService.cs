@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using FastLZMA2Net;
 
 namespace TheVault.Services;
@@ -16,10 +17,18 @@ internal static class VaultObjectStorageService
     // AES-GCM-SIV with a per-object key. v4 also binds each chunk's compression id and plaintext
     // length into the AAD, so the (plaintext) chunk header can no longer be altered at all.
     // Older objects stay readable; their chunk lengths are checked against the authenticated size.
+    // v5 hides the size: the header carries only the chunk count, each chunk keeps its compression id
+    // and lengths inside the ciphertext, and the content is padded to its Padmé size class
+    // (SizePadding.PadObjectLength), so the object file reveals only that class.
     private const byte LegacyFormatVersion = 1;
     private const byte GcmFormatVersion = 2;
     private const byte SivFormatVersion = 3;
-    private const byte CurrentFormatVersion = 4;
+    private const byte LengthBoundFormatVersion = 4;
+    private const byte CurrentFormatVersion = 5;
+
+    /// <summary>v5 chunk plaintext: compression id (1) + content length (int32) + payload length (int32), then
+    /// the payload and zero padding up to the chunk's capacity.</summary>
+    private const int PaddedChunkHeaderBytes = 9;
     private const byte CompressionNone = 0;
     private const byte CompressionLzma2 = 1;
     private const int CompressionLevel = 4;
@@ -70,6 +79,16 @@ internal static class VaultObjectStorageService
         return objectName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Whether the object at <paramref name="objectPath"/> already uses the current format (v5),
+    /// judged by its header alone; no key needed.</summary>
+    public static async Task<bool> IsCurrentFormatAsync(string objectPath, CancellationToken cancellationToken)
+    {
+        await using FileStream stream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 16, FileOptions.Asynchronous);
+        byte[] head = new byte[Magic.Length + 1];
+        int read = await stream.ReadAtLeastAsync(head, head.Length, throwOnEndOfStream: false, cancellationToken);
+        return read == head.Length && head.AsSpan(0, Magic.Length).SequenceEqual(Magic) && head[Magic.Length] >= CurrentFormatVersion;
+    }
+
     public static async Task<long> WriteObjectFromFileAsync(
         string sourcePath,
         string objectPath,
@@ -89,19 +108,15 @@ internal static class VaultObjectStorageService
 
         await using FileStream sourceStream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         long totalBytes = sourceStream.Length;
-        int chunkCount = ComputeChunkCount(totalBytes);
+        PaddedLayout layout = PaddedLayout.For(totalBytes);
         await AtomicFile.WriteAsync(objectPath, async destinationStream =>
         {
-            await WriteHeaderAsync(destinationStream, totalBytes, chunkCount, cancellationToken);
+            await WriteHeaderAsync(destinationStream, layout.ChunkCount, cancellationToken);
 
             long processedBytes = 0L;
-            await ProcessChunksAsync(chunkCount, maxWorkers, cancellationToken,
-                async index =>
-                {
-                    int count = (int)Math.Min(ChunkPlaintextBytes, totalBytes - (long)index * ChunkPlaintextBytes);
-                    return await ReadExactAsync(sourceStream, count, cancellationToken);
-                },
-                (index, plaintext) => CreateStoredChunk(plaintext, virtualPath, bindingId, index, chunkCount, fileKey, compress),
+            await ProcessChunksAsync(layout.ChunkCount, maxWorkers, cancellationToken,
+                async index => await ReadExactAsync(sourceStream, layout.ContentLengthOf(index), cancellationToken),
+                (index, plaintext) => CreateStoredChunk(plaintext, virtualPath, bindingId, index, layout, fileKey, compress),
                 async chunk =>
                 {
                     await WriteChunkAsync(destinationStream, chunk, cancellationToken);
@@ -129,19 +144,20 @@ internal static class VaultObjectStorageService
         ArgumentException.ThrowIfNullOrWhiteSpace(virtualPath);
         ArgumentNullException.ThrowIfNull(fileKey);
 
-        int chunkCount = ComputeChunkCount(content.LongLength);
+        PaddedLayout layout = PaddedLayout.For(content.LongLength);
         await AtomicFile.WriteAsync(objectPath, async destinationStream =>
         {
-            await WriteHeaderAsync(destinationStream, content.LongLength, chunkCount, cancellationToken);
+            await WriteHeaderAsync(destinationStream, layout.ChunkCount, cancellationToken);
 
             long processedBytes = 0L;
-            await ProcessChunksAsync(chunkCount, maxWorkers, cancellationToken,
+            await ProcessChunksAsync(layout.ChunkCount, maxWorkers, cancellationToken,
                 index =>
                 {
-                    int offset = index * ChunkPlaintextBytes;
-                    return ValueTask.FromResult(content.AsMemory(offset, Math.Min(ChunkPlaintextBytes, content.Length - offset)));
+                    int length = layout.ContentLengthOf(index);
+                    int offset = length == 0 ? 0 : index * ChunkPlaintextBytes;
+                    return ValueTask.FromResult(content.AsMemory(offset, length));
                 },
-                (index, plaintext) => CreateStoredChunk(plaintext.ToArray(), virtualPath, bindingId, index, chunkCount, fileKey, compress),
+                (index, plaintext) => CreateStoredChunk(plaintext.ToArray(), virtualPath, bindingId, index, layout, fileKey, compress),
                 async chunk =>
                 {
                     await WriteChunkAsync(destinationStream, chunk, cancellationToken);
@@ -168,13 +184,13 @@ internal static class VaultObjectStorageService
 
         await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
-        EnsureExpectedSize(header, expectedSize);
+        header = EnsureExpectedSize(header, expectedSize);
         if (header.UncompressedSize > int.MaxValue)
         {
             throw new InvalidOperationException("The requested object is too large to be materialized as a byte array.");
         }
 
-        using MemoryStream outputStream = new MemoryStream((int)header.UncompressedSize);
+        using MemoryStream outputStream = new MemoryStream((int)Math.Max(0, header.UncompressedSize));
         try
         {
             await ReadObjectToStreamCoreAsync(sourceStream, outputStream, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers);
@@ -205,7 +221,7 @@ internal static class VaultObjectStorageService
 
         await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
-        EnsureExpectedSize(header, expectedSize);
+        header = EnsureExpectedSize(header, expectedSize);
         await ReadObjectToStreamCoreAsync(sourceStream, destination, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers);
     }
 
@@ -226,7 +242,7 @@ internal static class VaultObjectStorageService
 
         await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
-        EnsureExpectedSize(header, expectedSize);
+        header = EnsureExpectedSize(header, expectedSize);
         await AtomicFile.WriteAsync(outputPath, destinationStream =>
             ReadObjectToStreamCoreAsync(sourceStream, destinationStream, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers),
             cancellationToken, 1024 * 128, flushToDisk: false);
@@ -244,20 +260,30 @@ internal static class VaultObjectStorageService
         await using FileStream source = new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
-        EnsureExpectedSize(header, expectedSize);
+        header = EnsureExpectedSize(header, expectedSize);
+        PaddedLayout layout = PaddedLayout.For(expectedSize);
 
         await AtomicFile.WriteAsync(destinationPath, async destination =>
         {
-            await WriteHeaderAsync(destination, expectedSize, header.ChunkCount, cancellationToken);
+            await WriteHeaderAsync(destination, layout.ChunkCount, cancellationToken);
             long writtenBytes = 0;
-            await ProcessChunksAsync(header.ChunkCount, maxWorkers, cancellationToken,
-                _ => new ValueTask<StoredChunk>(ReadChunkAsync(source, cancellationToken)),
+            // Content sits at the same 4 MiB offsets in every format; a v5 object may end in chunks of pure
+            // padding that an older source does not have (and an empty v1-v4 object has no chunk at all).
+            int sourceChunks = header.ChunkCount;
+            if (sourceChunks > layout.ChunkCount)
+                throw new InvalidDataException("Object chunk count does not match the file metadata.");
+            await ProcessChunksAsync(layout.ChunkCount, maxWorkers, cancellationToken,
+                async index => index < sourceChunks ? await ReadChunkAsync(source, header.FormatVersion, cancellationToken) : (StoredChunk?)null,
                 (index, chunk) =>
                 {
-                    byte[] plaintext = DecryptChunk(chunk, sourceBindingId, index, header, sourceFileKey);
+                    byte[] plaintext = chunk is StoredChunk stored
+                        ? DecryptChunk(stored, sourceBindingId, index, header, sourceFileKey)
+                        : Array.Empty<byte>();
                     try
                     {
-                        return CreateStoredChunk(plaintext, virtualPath, destinationBindingId, index, header.ChunkCount, destinationFileKey, compress);
+                        if (plaintext.Length != layout.ContentLengthOf(index))
+                            throw new InvalidDataException("Object chunk length does not match the object size.");
+                        return CreateStoredChunk(plaintext, virtualPath, destinationBindingId, index, layout, destinationFileKey, compress);
                     }
                     finally
                     {
@@ -280,19 +306,38 @@ internal static class VaultObjectStorageService
     {
         await using FileStream source = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
-        EnsureExpectedSize(header, expectedSize);
+        header = EnsureExpectedSize(header, expectedSize);
         await ReadObjectToStreamCoreAsync(source, Stream.Null, bindingId, fileKey, header, cancellationToken, null, maxWorkers);
     }
 
-    private static void EnsureExpectedSize(StoredObjectHeader header, long? expectedSize)
+    /// <summary>
+    /// Checks the header against the size from the (authenticated) vault metadata. A v5 header carries no
+    /// size: its chunk count must match the padded layout of that size, which the returned header then
+    /// carries for the per-chunk checks. Without a size (callers without metadata) a v5 object is still
+    /// decoded completely, every chunk checked for internal consistency.
+    /// </summary>
+    private static StoredObjectHeader EnsureExpectedSize(StoredObjectHeader header, long? expectedSize)
     {
-        if (expectedSize is long size && header.UncompressedSize != size)
+        if (header.FormatVersion >= CurrentFormatVersion)
+        {
+            if (expectedSize is not long size)
+                return header;
+            if (size < 0)
+                throw new InvalidDataException("Object size in the file metadata is negative.");
+            PaddedLayout layout = PaddedLayout.For(size);
+            if (header.ChunkCount != layout.ChunkCount)
+                throw new InvalidDataException("Object chunk count does not match the file metadata.");
+            return header with { UncompressedSize = size, Layout = layout };
+        }
+
+        if (expectedSize is long expected && header.UncompressedSize != expected)
         {
             throw new InvalidDataException("Object header size does not match the file metadata.");
         }
+        return header;
     }
 
-    /// <summary>The plaintext length chunk <paramref name="index"/> must have, given the header size.</summary>
+    /// <summary>The plaintext length chunk <paramref name="index"/> of a v1-v4 object must have, given the header size.</summary>
     private static int ExpectedChunkLength(StoredObjectHeader header, int index) =>
         (int)Math.Min(ChunkPlaintextBytes, header.UncompressedSize - (long)index * ChunkPlaintextBytes);
 
@@ -307,16 +352,21 @@ internal static class VaultObjectStorageService
         int? maxWorkers = null)
     {
         long writtenBytes = 0L;
+        bool sawPartialChunk = false;
         await ProcessChunksAsync(header.ChunkCount, maxWorkers, cancellationToken,
-            _ => new ValueTask<StoredChunk>(ReadChunkAsync(sourceStream, cancellationToken)),
+            _ => new ValueTask<StoredChunk>(ReadChunkAsync(sourceStream, header.FormatVersion, cancellationToken)),
             (index, chunk) => DecryptChunk(chunk, bindingId, index, header, fileKey),
             async plaintext =>
             {
                 try
                 {
+                    // Content fills chunks from the front: after a partial chunk only padding may follow.
+                    if (sawPartialChunk && plaintext.Length != 0)
+                        throw new InvalidDataException("Object content is not contiguous.");
+                    sawPartialChunk |= plaintext.Length < ChunkPlaintextBytes;
                     await destinationStream.WriteAsync(plaintext, cancellationToken);
                     writtenBytes += plaintext.LongLength;
-                    reportProgress?.Invoke(writtenBytes, header.UncompressedSize);
+                    reportProgress?.Invoke(writtenBytes, Math.Max(writtenBytes, header.UncompressedSize));
                 }
                 finally
                 {
@@ -326,7 +376,7 @@ internal static class VaultObjectStorageService
 
         // Every chunk is length-checked in DecryptChunk, so these hold unless the header itself lies;
         // they are cheap and keep a decoded stream from ever silently differing from the header.
-        if (writtenBytes != header.UncompressedSize)
+        if (header.UncompressedSize >= 0 && writtenBytes != header.UncompressedSize)
         {
             throw new InvalidDataException("Decoded object size does not match the object header.");
         }
@@ -388,19 +438,37 @@ internal static class VaultObjectStorageService
         }
     }
 
-    private static StoredChunk CreateStoredChunk(byte[] plaintextChunk, string virtualPath, string bindingId, int chunkIndex, int chunkCount, byte[] fileKey, bool compress)
+    /// <summary>
+    /// Encrypts one v5 chunk: the content (exactly <see cref="PaddedLayout.ContentLengthOf"/> bytes) behind
+    /// a small header, padded with zeros to the chunk's capacity. A compressed chunk is padded to the size
+    /// class of its compressed payload instead, and only when that is smaller than the plain capacity.
+    /// </summary>
+    private static StoredChunk CreateStoredChunk(byte[] content, string virtualPath, string bindingId, int chunkIndex, PaddedLayout layout, byte[] fileKey, bool compress)
     {
+        if (content.Length != layout.ContentLengthOf(chunkIndex))
+        {
+            throw new InvalidOperationException("Chunk content does not match the object layout.");
+        }
+
+        int capacity = layout.CapacityOf(chunkIndex);
         byte compressionAlgorithm = CompressionNone;
-        byte[] payload = plaintextChunk;
-        if (compress && ShouldAttemptCompression(virtualPath, plaintextChunk.Length))
+        byte[] payload = content;
+        if (compress && ShouldAttemptCompression(virtualPath, content.Length))
         {
             try
             {
-                byte[] compressed = FL2.Compress(plaintextChunk, CompressionLevel);
-                if (compressed.Length < plaintextChunk.Length)
+                byte[] compressed = FL2.Compress(content, CompressionLevel);
+                // Same rule as for the whole object: Padmé, at least 1 KiB, so a small file does not show its compressed size.
+                int compressedCapacity = (int)SizePadding.PadObjectLength(compressed.Length);
+                if (compressedCapacity < capacity)
                 {
                     compressionAlgorithm = CompressionLzma2;
                     payload = compressed;
+                    capacity = compressedCapacity;
+                }
+                else
+                {
+                    CryptographicOperations.ZeroMemory(compressed);
                 }
             }
             catch (FL2Exception ex)
@@ -409,20 +477,139 @@ internal static class VaultObjectStorageService
             }
         }
 
-        byte[] aad = BuildChunkAad(bindingId, chunkIndex, chunkCount, CurrentFormatVersion, compressionAlgorithm, plaintextChunk.Length);
-        byte[] objectKey = DeriveObjectKey(fileKey, bindingId);
+        byte[] plaintext = new byte[PaddedChunkHeaderBytes + capacity];
         try
         {
-            CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptGcmSiv(objectKey, payload, aad);
-            return new StoredChunk(compressionAlgorithm, plaintextChunk.Length, encrypted.Nonce, encrypted.Tag, encrypted.Ciphertext);
+            plaintext[0] = compressionAlgorithm;
+            BinaryPrimitives.WriteInt32LittleEndian(plaintext.AsSpan(1), content.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(plaintext.AsSpan(5), payload.Length);
+            payload.CopyTo(plaintext, PaddedChunkHeaderBytes);
+            byte[] aad = BuildChunkAad(bindingId, chunkIndex, layout.ChunkCount, CurrentFormatVersion, 0, 0);
+            byte[] objectKey = DeriveObjectKey(fileKey, bindingId);
+            try
+            {
+                CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptGcmSiv(objectKey, plaintext, aad);
+                return new StoredChunk(compressionAlgorithm, content.Length, encrypted.Nonce, encrypted.Tag, encrypted.Ciphertext);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(objectKey);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+            if (!ReferenceEquals(payload, content))
+            {
+                CryptographicOperations.ZeroMemory(payload);
+            }
+        }
+    }
+
+    private static byte[] DecryptChunk(StoredChunk chunk, string bindingId, int chunkIndex, StoredObjectHeader header, byte[] fileKey) =>
+        header.FormatVersion >= CurrentFormatVersion
+            ? DecryptPaddedChunk(chunk, bindingId, chunkIndex, header, fileKey)
+            : DecryptLegacyChunk(chunk, bindingId, chunkIndex, header, fileKey);
+
+    /// <summary>
+    /// Decrypts a v5 chunk and returns its content. Everything inside the ciphertext is authenticated, so
+    /// these checks catch a writer that did not follow the format, not an outside change: lengths in range,
+    /// zero padding, and (when the file size is known) the exact content length and capacity the padded
+    /// layout prescribes.
+    /// </summary>
+    private static byte[] DecryptPaddedChunk(StoredChunk chunk, string bindingId, int chunkIndex, StoredObjectHeader header, byte[] fileKey)
+    {
+        byte[] aad = BuildChunkAad(bindingId, chunkIndex, header.ChunkCount, header.FormatVersion, 0, 0);
+        byte[] objectKey = DeriveObjectKey(fileKey, bindingId);
+        byte[] plaintext;
+        try
+        {
+            plaintext = CryptoService.DecryptGcmSiv(objectKey, chunk.Nonce, chunk.Ciphertext, chunk.Tag, aad);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(objectKey);
         }
+
+        try
+        {
+            if (plaintext.Length < PaddedChunkHeaderBytes)
+            {
+                throw new InvalidDataException("Object chunk is too short.");
+            }
+
+            byte compression = plaintext[0];
+            int contentLength = BinaryPrimitives.ReadInt32LittleEndian(plaintext.AsSpan(1));
+            int payloadLength = BinaryPrimitives.ReadInt32LittleEndian(plaintext.AsSpan(5));
+            int capacity = plaintext.Length - PaddedChunkHeaderBytes;
+            if (contentLength is < 0 or > ChunkPlaintextBytes || payloadLength < 0 || payloadLength > capacity)
+            {
+                throw new InvalidDataException("Object chunk lengths are out of range.");
+            }
+
+            if (plaintext.AsSpan(PaddedChunkHeaderBytes + payloadLength).ContainsAnyExcept((byte)0))
+            {
+                throw new InvalidDataException("Object chunk padding is not zero.");
+            }
+
+            if (header.Layout is PaddedLayout layout)
+            {
+                if (contentLength != layout.ContentLengthOf(chunkIndex))
+                {
+                    throw new InvalidDataException("Object chunk length does not match the object size.");
+                }
+
+                int expectedCapacity = layout.CapacityOf(chunkIndex);
+                if (compression == CompressionNone ? capacity != expectedCapacity : capacity > expectedCapacity)
+                {
+                    throw new InvalidDataException("Object chunk capacity does not match the object size.");
+                }
+            }
+
+            if (compression == CompressionNone)
+            {
+                if (payloadLength != contentLength)
+                {
+                    throw new InvalidDataException("Object chunk length does not match its payload.");
+                }
+
+                return plaintext.AsSpan(PaddedChunkHeaderBytes, contentLength).ToArray();
+            }
+
+            if (compression != CompressionLzma2)
+            {
+                throw new InvalidDataException($"Unsupported object compression algorithm id: {compression}");
+            }
+
+            byte[] compressed = plaintext.AsSpan(PaddedChunkHeaderBytes, payloadLength).ToArray();
+            try
+            {
+                byte[] decompressed = FL2.Decompress(compressed);
+                if (decompressed.Length != contentLength)
+                {
+                    CryptographicOperations.ZeroMemory(decompressed);
+                    throw new InvalidDataException("Chunk length mismatch after decompression.");
+                }
+
+                return decompressed;
+            }
+            catch (FL2Exception ex)
+            {
+                throw new InvalidDataException("LZMA2 decompression failed.", ex);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(compressed);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
     }
 
-    private static byte[] DecryptChunk(StoredChunk chunk, string bindingId, int chunkIndex, StoredObjectHeader header, byte[] fileKey)
+    /// <summary>Decrypts a chunk of a v1-v4 object, whose compression id and length sit outside the ciphertext.</summary>
+    private static byte[] DecryptLegacyChunk(StoredChunk chunk, string bindingId, int chunkIndex, StoredObjectHeader header, byte[] fileKey)
     {
         // The chunk's plaintext length is fully determined by the (authenticated) object size. In
         // objects before v4 the per-chunk header fields are not covered by the AEAD tag, so enforce it
@@ -498,12 +685,11 @@ internal static class VaultObjectStorageService
         return extension.Length == 0 || !PrecompressedExtensions.Contains(extension);
     }
 
-    private static async Task WriteHeaderAsync(Stream stream, long uncompressedSize, int chunkCount, CancellationToken cancellationToken)
+    private static async Task WriteHeaderAsync(Stream stream, int chunkCount, CancellationToken cancellationToken)
     {
         await stream.WriteAsync(Magic, cancellationToken);
         await stream.WriteAsync(new[] { CurrentFormatVersion, (byte)0, (byte)0, (byte)0 }, cancellationToken);
         await WriteInt32Async(stream, chunkCount, cancellationToken);
-        await WriteInt64Async(stream, uncompressedSize, cancellationToken);
     }
 
     private static async Task<StoredObjectHeader> ReadHeaderAsync(Stream stream, CancellationToken cancellationToken)
@@ -516,12 +702,24 @@ internal static class VaultObjectStorageService
 
         byte[] preamble = await ReadExactAsync(stream, 4, cancellationToken);
         byte formatVersion = preamble[0];
-        if (formatVersion is not (LegacyFormatVersion or GcmFormatVersion or SivFormatVersion or CurrentFormatVersion))
+        if (formatVersion is not (LegacyFormatVersion or GcmFormatVersion or SivFormatVersion or LengthBoundFormatVersion or CurrentFormatVersion))
         {
             throw new InvalidDataException($"Unsupported object file version: {formatVersion}");
         }
 
         int chunkCount = await ReadInt32Async(stream, cancellationToken);
+        if (formatVersion >= CurrentFormatVersion)
+        {
+            // No size in the header: it comes from the vault metadata (EnsureExpectedSize). Every v5
+            // object has at least one chunk, since even empty content is padded.
+            if (chunkCount < 1)
+            {
+                throw new InvalidDataException("Object header is inconsistent (no chunks).");
+            }
+
+            return new StoredObjectHeader(-1, chunkCount, formatVersion);
+        }
+
         long uncompressedSize = await ReadInt64Async(stream, cancellationToken);
 
         // The chunk count is derived solely from the (plaintext) size, independent of compression, so
@@ -536,10 +734,9 @@ internal static class VaultObjectStorageService
         return new StoredObjectHeader(uncompressedSize, chunkCount, formatVersion);
     }
 
+    /// <summary>Writes a v5 chunk: nonce, tag and ciphertext lengths, then the three buffers.</summary>
     private static async Task WriteChunkAsync(Stream stream, StoredChunk chunk, CancellationToken cancellationToken)
     {
-        await stream.WriteAsync(new[] { chunk.CompressionAlgorithm }, cancellationToken);
-        await WriteInt32Async(stream, chunk.UncompressedLength, cancellationToken);
         await WriteInt32Async(stream, chunk.Nonce.Length, cancellationToken);
         await WriteInt32Async(stream, chunk.Tag.Length, cancellationToken);
         await WriteInt32Async(stream, chunk.Ciphertext.Length, cancellationToken);
@@ -548,27 +745,33 @@ internal static class VaultObjectStorageService
         await stream.WriteAsync(chunk.Ciphertext, cancellationToken);
     }
 
-    private static async Task<StoredChunk> ReadChunkAsync(Stream stream, CancellationToken cancellationToken)
+    private static async Task<StoredChunk> ReadChunkAsync(Stream stream, byte formatVersion, CancellationToken cancellationToken)
     {
-        byte[] compressionAlgorithm = await ReadExactAsync(stream, 1, cancellationToken);
-        int uncompressedLength = await ReadInt32Async(stream, cancellationToken);
+        byte compressionAlgorithm = CompressionNone;
+        int uncompressedLength = -1;
+        if (formatVersion < CurrentFormatVersion)
+        {
+            compressionAlgorithm = (await ReadExactAsync(stream, 1, cancellationToken))[0];
+            uncompressedLength = await ReadInt32Async(stream, cancellationToken);
+        }
+
         int nonceLength = await ReadInt32Async(stream, cancellationToken);
         int tagLength = await ReadInt32Async(stream, cancellationToken);
         int ciphertextLength = await ReadInt32Async(stream, cancellationToken);
 
         // Validate the length fields BEFORE allocating: they come straight off disk and a tampered or
         // corrupt object could otherwise drive a huge (or negative) allocation. The nonce/tag sizes are
-        // fixed by AES-GCM; an AEAD ciphertext is the same length as its plaintext payload, which never
-        // exceeds one plaintext chunk (compression only stores a payload when it is strictly smaller).
-        ValidateChunkLengths(uncompressedLength, nonceLength, tagLength, ciphertextLength);
+        // fixed by AES-GCM; an AEAD ciphertext is the same length as its plaintext, which never exceeds one
+        // chunk (plus the small v5 chunk header).
+        ValidateChunkLengths(formatVersion, uncompressedLength, nonceLength, tagLength, ciphertextLength);
 
         byte[] nonce = await ReadExactAsync(stream, nonceLength, cancellationToken);
         byte[] tag = await ReadExactAsync(stream, tagLength, cancellationToken);
         byte[] ciphertext = await ReadExactAsync(stream, ciphertextLength, cancellationToken);
-        return new StoredChunk(compressionAlgorithm[0], uncompressedLength, nonce, tag, ciphertext);
+        return new StoredChunk(compressionAlgorithm, uncompressedLength, nonce, tag, ciphertext);
     }
 
-    private static void ValidateChunkLengths(int uncompressedLength, int nonceLength, int tagLength, int ciphertextLength)
+    private static void ValidateChunkLengths(byte formatVersion, int uncompressedLength, int nonceLength, int tagLength, int ciphertextLength)
     {
         if (nonceLength != CryptoService.NonceBytes)
         {
@@ -578,6 +781,16 @@ internal static class VaultObjectStorageService
         if (tagLength != CryptoService.TagBytes)
         {
             throw new InvalidDataException($"Object chunk has an invalid tag length ({tagLength}).");
+        }
+
+        if (formatVersion >= CurrentFormatVersion)
+        {
+            if (ciphertextLength is < PaddedChunkHeaderBytes or > ChunkPlaintextBytes + PaddedChunkHeaderBytes)
+            {
+                throw new InvalidDataException($"Object chunk has an out-of-range ciphertext length ({ciphertextLength}).");
+            }
+
+            return;
         }
 
         if (uncompressedLength is < 0 or > ChunkPlaintextBytes)
@@ -598,7 +811,9 @@ internal static class VaultObjectStorageService
             LegacyFormatVersion => Encoding.UTF8.GetBytes($"TheVault.Object:{bindingId}:{chunkIndex}"),
             GcmFormatVersion => Encoding.UTF8.GetBytes($"TheVault.Object:v2:{bindingId}:{chunkIndex}/{chunkCount}"),
             SivFormatVersion => Encoding.UTF8.GetBytes(FormattableString.Invariant($"TheVault.Object:v3:{bindingId}:{chunkIndex}/{chunkCount}")),
-            _ => Encoding.UTF8.GetBytes(FormattableString.Invariant($"TheVault.Object:v4:{bindingId}:{chunkIndex}/{chunkCount}:{compressionAlgorithm}:{plaintextLength}"))
+            LengthBoundFormatVersion => Encoding.UTF8.GetBytes(FormattableString.Invariant($"TheVault.Object:v4:{bindingId}:{chunkIndex}/{chunkCount}:{compressionAlgorithm}:{plaintextLength}")),
+            // v5: compression id and lengths are inside the ciphertext, so the AAD binds the position only.
+            _ => Encoding.UTF8.GetBytes(FormattableString.Invariant($"TheVault.Object:v5:{bindingId}:{chunkIndex}/{chunkCount}"))
         };
     }
 
@@ -652,7 +867,33 @@ internal static class VaultObjectStorageService
         return BitConverter.ToInt64(buffer, 0);
     }
 
-    private readonly record struct StoredObjectHeader(long UncompressedSize, int ChunkCount, byte FormatVersion);
+    /// <summary><paramref name="UncompressedSize"/> is -1 for a v5 header until the metadata size is known;
+    /// <paramref name="Layout"/> is set once it is (see <see cref="EnsureExpectedSize"/>).</summary>
+    private readonly record struct StoredObjectHeader(long UncompressedSize, int ChunkCount, byte FormatVersion, PaddedLayout? Layout = null);
 
     private readonly record struct StoredChunk(byte CompressionAlgorithm, int UncompressedLength, byte[] Nonce, byte[] Tag, byte[] Ciphertext);
+
+    /// <summary>
+    /// How a v5 object lays out <paramref name="ContentLength"/> bytes: padded to
+    /// <paramref name="PaddedLength"/> (<see cref="SizePadding.PadObjectLength"/>) and cut into 4 MiB
+    /// chunks. Content fills the chunks from the front; the last chunk, or the last two, may hold only padding.
+    /// </summary>
+    private readonly record struct PaddedLayout(long ContentLength, long PaddedLength, int ChunkCount)
+    {
+        public static PaddedLayout For(long contentLength)
+        {
+            long padded = SizePadding.PadObjectLength(contentLength);
+            long count = (padded + ChunkPlaintextBytes - 1) / ChunkPlaintextBytes;
+            if (count > int.MaxValue)
+            {
+                throw new InvalidDataException("Object is too large.");
+            }
+
+            return new PaddedLayout(contentLength, padded, (int)count);
+        }
+
+        public int CapacityOf(int index) => (int)Math.Min(ChunkPlaintextBytes, PaddedLength - (long)index * ChunkPlaintextBytes);
+
+        public int ContentLengthOf(int index) => (int)Math.Clamp(ContentLength - (long)index * ChunkPlaintextBytes, 0, ChunkPlaintextBytes);
+    }
 }

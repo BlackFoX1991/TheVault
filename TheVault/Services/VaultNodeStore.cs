@@ -277,7 +277,7 @@ public sealed class VaultNodeStore
                     continue; // unchanged: the file named in the manifest stays valid
                 }
 
-                EncryptedPacket packet = CryptoService.EncryptPacket(_segmentKey, plaintext, BuildAad(hash));
+                EncryptedPacket packet = CryptoService.EncryptJsonPacket(_segmentKey, plaintext, BuildAad(hash));
                 string digest = CryptoService.PacketDigest(packet);
                 await AtomicFile.WriteAllTextAsync(GetShadowSegmentPath(hash, digest), JsonSerializer.Serialize(packet, JsonOptions.Compact), Encoding.UTF8, cancellationToken);
                 _digests[hash] = digest;
@@ -423,7 +423,8 @@ public sealed class VaultNodeStore
         {
             NodeSegment payload = JsonSerializer.Deserialize<NodeSegment>(plaintext, JsonOptions.Compact)
                 ?? throw new InvalidDataException("Invalid node segment content: " + segmentPath);
-            return (payload, SHA256.HashData(plaintext));
+            // Hash the document without its padding: that is what the writer compares against.
+            return (payload, SHA256.HashData(plaintext.AsSpan(0, SizePadding.JsonLength(plaintext))));
         }
         finally
         {

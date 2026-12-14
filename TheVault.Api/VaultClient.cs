@@ -279,6 +279,9 @@ public sealed class VaultClient : IVaultClient
     public async Task SetRetentionAsync(VaultRetentionPolicy policy, CancellationToken cancellationToken = default) =>
         await ConsoleCapture.CaptureAsync(() => _service.SetRetentionAsync(BuildCli("retention"), policy, cancellationToken));
 
+    public async Task<VaultObjectUpgradeResult> UpgradeObjectsAsync(VaultExecutionOptions? options = null) =>
+        (await ConsoleCapture.CaptureAsync(() => _service.UpgradeObjectsAsync(BuildCli("upgrade-objects"), options))).Result;
+
     public Task ExportToStreamAsync(string vpath, Stream destination, VaultExecutionOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(destination);

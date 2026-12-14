@@ -50,7 +50,7 @@ public sealed class MigrationTests
 
         await vault.RunAsync("mkdir", ("vpath", "/root/new"));
 
-        Assert.Equal(VaultMetadata.RsaShadowVersion, vault.ReadMetadata().Version);
+        Assert.Equal(VaultMetadata.RsaCurrentVersion, vault.ReadMetadata().Version);
         AssertLayout2Files(vault);
         Assert.Equal("shared text", await vault.ReadTextAsync("/root/shared/a.txt"));
         Assert.Equal("nested text", await vault.ReadTextAsAsync(vault.FixtureBob, "/root/shared/deep/er/nested.txt"));
@@ -112,7 +112,7 @@ public sealed class MigrationTests
 
         await vault.RunAsync("change-password", ("new-pass", NewPassword));
 
-        Assert.Equal(VaultMetadata.RsaShadowVersion, vault.ReadMetadata().Version);
+        Assert.Equal(VaultMetadata.RsaCurrentVersion, vault.ReadMetadata().Version);
         AssertLayout2Files(vault);
         string journal = Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "journal")));
         Assert.Matches("^journal-[0-9a-f]{32}\\.log$", Path.GetFileName(journal));

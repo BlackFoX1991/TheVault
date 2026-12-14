@@ -9,15 +9,18 @@ using Xunit;
 namespace TheVault.Tests;
 
 /// <summary>
-/// The per-chunk header (compression id, plaintext length) sits outside the ciphertext. Altering it
-/// must always be detected: in v4 it is bound into the AAD, in older objects it is pinned by the
-/// authenticated object size.
+/// Altering an object on disk must always be detected. In v5 everything but the chunk count and the
+/// nonce/tag/ciphertext lengths is inside the ciphertext; in v4 the per-chunk header is bound into the AAD;
+/// in older objects it is pinned by the authenticated object size.
 /// </summary>
 public sealed class ObjectTamperTests : IDisposable
 {
-    // 20-byte object header, then chunk 0: compression id (1 byte) + plaintext length (int32) ...
-    private const int FirstChunkCompressionOffset = 20;
-    private const int FirstChunkLengthOffset = 21;
+    // v5: 12-byte header, then chunk 0: nonceLen, tagLen, cipherLen (int32 each), nonce (12), tag (16), ciphertext.
+    private const int FirstChunkCiphertextLengthOffset = 20;
+    private const int FirstChunkCiphertextOffset = 12 + 12 + 12 + 16;
+    // v1-v4: 20-byte header, then chunk 0: compression id (1 byte) + plaintext length (int32) ...
+    private const int LegacyFirstChunkCompressionOffset = 20;
+    private const int LegacyFirstChunkLengthOffset = 21;
     private const string BindingId = "binding-under-test";
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "thevault-tests", Guid.NewGuid().ToString("N"));
@@ -31,7 +34,7 @@ public sealed class ObjectTamperTests : IDisposable
     private string ObjectPath => Path.Combine(_dir, "object.blob");
 
     [Fact]
-    public async Task FlippedCompressionId_InVault_FailsReadAndExport()
+    public async Task FlippedCiphertextByte_InVault_FailsReadAndExport()
     {
         using TestVault vault = await TestVault.CreateInitializedAsync(compress: true);
         string text = string.Concat(Enumerable.Repeat("compressible line of vault text\n", 6000));
@@ -39,8 +42,7 @@ public sealed class ObjectTamperTests : IDisposable
 
         string blob = Directory.GetFiles(Path.Combine(vault.VaultPath, "objects"), "*.blob").Single();
         byte[] raw = await File.ReadAllBytesAsync(blob);
-        Assert.Equal(1, raw[FirstChunkCompressionOffset]); // LZMA2
-        raw[FirstChunkCompressionOffset] = 0;
+        raw[FirstChunkCiphertextOffset] ^= 1;
         await File.WriteAllBytesAsync(blob, raw);
 
         await Assert.ThrowsAnyAsync<CryptographicException>(() => vault.ReadTextAsync("/root/big.txt"));
@@ -52,15 +54,28 @@ public sealed class ObjectTamperTests : IDisposable
     }
 
     [Fact]
-    public async Task CurrentFormat_TamperedChunkLength_IsRejected()
+    public async Task CurrentFormat_OutOfRangeCiphertextLength_IsRejected()
     {
         await VaultObjectStorageService.WriteObjectFromBytesAsync(
             CryptoService.RandomBytes(10_000), ObjectPath, BindingId, "/root/x.bin", _fileKey, compress: false, CancellationToken.None);
         byte[] raw = await File.ReadAllBytesAsync(ObjectPath);
-        BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(FirstChunkLengthOffset), 9_999);
+        BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(FirstChunkCiphertextLengthOffset), 4);
         await File.WriteAllBytesAsync(ObjectPath, raw);
 
         await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync(expectedSize: 10_000));
+    }
+
+    [Fact]
+    public async Task CurrentFormat_ShortenedCiphertext_IsRejected()
+    {
+        await VaultObjectStorageService.WriteObjectFromBytesAsync(
+            CryptoService.RandomBytes(10_000), ObjectPath, BindingId, "/root/x.bin", _fileKey, compress: false, CancellationToken.None);
+        byte[] raw = await File.ReadAllBytesAsync(ObjectPath);
+        int length = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(FirstChunkCiphertextLengthOffset));
+        BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(FirstChunkCiphertextLengthOffset), length - 1);
+        await File.WriteAllBytesAsync(ObjectPath, raw[..^1]);
+
+        await Assert.ThrowsAnyAsync<CryptographicException>(() => ReadAsync(expectedSize: 10_000));
     }
 
     [Fact]
@@ -70,13 +85,36 @@ public sealed class ObjectTamperTests : IDisposable
             CryptoService.RandomBytes(10_000), ObjectPath, BindingId, "/root/x.bin", _fileKey, compress: false, CancellationToken.None);
 
         await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync(expectedSize: 12_345));
+        await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync(expectedSize: 9_999));
+    }
+
+    [Fact]
+    public async Task LegacyV4Object_StaysReadable()
+    {
+        byte[] content = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("legacy v4 content ", 1000)));
+        await WriteLegacyObjectAsync(4, content, compress: true);
+
+        Assert.Equal(content, await ReadAsync(content.LongLength));
+    }
+
+    [Fact]
+    public async Task LegacyV4Object_FlippedCompressionId_IsRejected()
+    {
+        byte[] content = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("legacy v4 content ", 1000)));
+        await WriteLegacyObjectAsync(4, content, compress: true);
+        byte[] raw = await File.ReadAllBytesAsync(ObjectPath);
+        Assert.Equal(1, raw[LegacyFirstChunkCompressionOffset]); // LZMA2
+        raw[LegacyFirstChunkCompressionOffset] = 0;
+        await File.WriteAllBytesAsync(ObjectPath, raw);
+
+        await Assert.ThrowsAnyAsync<CryptographicException>(() => ReadAsync(content.LongLength));
     }
 
     [Fact]
     public async Task LegacyV3Object_StaysReadable()
     {
         byte[] content = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("legacy v3 content ", 1000)));
-        await WriteV3ObjectAsync(content, compress: true);
+        await WriteLegacyObjectAsync(3, content, compress: true);
 
         Assert.Equal(content, await ReadAsync(content.LongLength));
     }
@@ -87,9 +125,9 @@ public sealed class ObjectTamperTests : IDisposable
         // The analysis PoC: in v3 the compression id is not authenticated, and clearing it used to
         // return the raw LZMA2 stream as the file content.
         byte[] content = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("legacy v3 content ", 1000)));
-        await WriteV3ObjectAsync(content, compress: true);
+        await WriteLegacyObjectAsync(3, content, compress: true);
         byte[] raw = await File.ReadAllBytesAsync(ObjectPath);
-        raw[FirstChunkCompressionOffset] = 0;
+        raw[LegacyFirstChunkCompressionOffset] = 0;
         await File.WriteAllBytesAsync(ObjectPath, raw);
 
         await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync(content.LongLength));
@@ -99,9 +137,9 @@ public sealed class ObjectTamperTests : IDisposable
     public async Task LegacyV3Object_TamperedChunkLength_IsRejected()
     {
         byte[] content = CryptoService.RandomBytes(5_000);
-        await WriteV3ObjectAsync(content, compress: false);
+        await WriteLegacyObjectAsync(3, content, compress: false);
         byte[] raw = await File.ReadAllBytesAsync(ObjectPath);
-        BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(FirstChunkLengthOffset), 4_000);
+        BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(LegacyFirstChunkLengthOffset), 4_000);
         await File.WriteAllBytesAsync(ObjectPath, raw);
 
         await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync(content.LongLength));
@@ -110,8 +148,8 @@ public sealed class ObjectTamperTests : IDisposable
     private Task<byte[]> ReadAsync(long expectedSize) =>
         VaultObjectStorageService.ReadObjectBytesAsync(ObjectPath, BindingId, _fileKey, expectedSize, CancellationToken.None);
 
-    /// <summary>Writes a single-chunk object exactly as v0.8 (format v3) did.</summary>
-    private async Task WriteV3ObjectAsync(byte[] content, bool compress)
+    /// <summary>Writes a single-chunk object exactly as v0.8 (format v3) or v0.9-v0.11 (format v4) did.</summary>
+    private async Task WriteLegacyObjectAsync(byte version, byte[] content, bool compress)
     {
         byte compression = 0;
         byte[] payload = content;
@@ -121,15 +159,17 @@ public sealed class ObjectTamperTests : IDisposable
             compression = 1;
         }
 
+        string aad = version == 3
+            ? $"TheVault.Object:v3:{BindingId}:0/1"
+            : $"TheVault.Object:v4:{BindingId}:0/1:{compression}:{content.Length}";
         byte[] objectKey = CryptoService.DeriveGcmSivKey(_fileKey, "TheVault.ObjectKey:v3:" + BindingId);
-        CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptGcmSiv(
-            objectKey, payload, Encoding.UTF8.GetBytes($"TheVault.Object:v3:{BindingId}:0/1"));
+        CryptoService.EncryptedBuffer encrypted = CryptoService.EncryptGcmSiv(objectKey, payload, Encoding.UTF8.GetBytes(aad));
 
         using MemoryStream stream = new();
         using (BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true))
         {
             writer.Write("TVOB"u8);
-            writer.Write(new byte[] { 3, 0, 0, 0 });
+            writer.Write(new byte[] { version, 0, 0, 0 });
             writer.Write(1);
             writer.Write(content.LongLength);
             writer.Write(compression);

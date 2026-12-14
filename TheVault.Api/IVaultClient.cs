@@ -78,6 +78,9 @@ public interface IVaultClient : IDisposable
     /// <summary>How many versions and how long deleted items are kept; only the owner can change it.</summary>
     Task<VaultRetentionStatus> GetRetentionAsync(CancellationToken cancellationToken = default);
     Task SetRetentionAsync(VaultRetentionPolicy policy, CancellationToken cancellationToken = default);
+    /// <summary>Owner only. Re-encrypts file objects written before the current object format (which hides
+    /// file sizes) in that format: current files, earlier versions and trash items. Keys and versions stay.</summary>
+    Task<VaultObjectUpgradeResult> UpgradeObjectsAsync(VaultExecutionOptions? options = null);
     /// <summary>Applies a batch of changes with one commit. Changes whose revision, rights or destination do
     /// not fit are reported (Conflict, Denied, Failed) and skipped; the others are applied.</summary>
     Task<IReadOnlyList<VaultChangeResult>> ApplyChangesAsync(IReadOnlyList<VaultChange> changes, VaultExecutionOptions? options = null);

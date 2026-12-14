@@ -135,7 +135,7 @@ internal sealed class VaultRecordStore<T> where T : class
             byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(record, JsonOptions.Compact);
             try
             {
-                EncryptedPacket packet = CryptoService.EncryptPacket(_key, plaintext, Aad(key));
+                EncryptedPacket packet = CryptoService.EncryptJsonPacket(_key, plaintext, Aad(key));
                 string digest = CryptoService.PacketDigest(packet);
                 Directory.CreateDirectory(Path.Combine(_vaultPath, _folder));
                 await AtomicFile.WriteAllTextAsync(FilePath(key, digest), JsonSerializer.Serialize(packet, JsonOptions.Compact), Encoding.UTF8, cancellationToken);
