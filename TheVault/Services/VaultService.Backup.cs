@@ -54,8 +54,7 @@ public sealed partial class VaultService
 
     /// <summary>
     /// Checks a backup: every file present and unchanged. With <c>--deep</c> it is also restored into a
-    /// temporary folder and verified there with the password and key; the key is copied for that, so the
-    /// check leaves the user's anti-rollback anchor alone.
+    /// temporary folder and verified there with the password and key, without using the user's anchor.
     /// </summary>
     public async Task<VaultBackupVerification> VerifyBackupAsync(CommandLine cli, IProgress<VaultOperationProgress>? progress = null,
         CancellationToken cancellationToken = default)
@@ -71,12 +70,17 @@ public sealed partial class VaultService
         {
             string restored = Path.Combine(temp, "vault");
             await VaultBackupService.MaterializeAsync(target, vaultId, result.Set.Id, restored, progress, cancellationToken);
-            string keyPath = cli.Get("key") is string key ? FullPath(key) : Path.Combine(restored, "keys", "owner.key.json");
-            string keyCopy = Path.Combine(temp, "key", Path.GetFileName(keyPath));
-            Directory.CreateDirectory(Path.GetDirectoryName(keyCopy)!);
-            File.Copy(keyPath, keyCopy);
-            VaultVerificationReport report = await QuietlyAsync(() => VerifyReportAsync(RestoredVaultCli("verify", cli, restored, keyCopy), cancellationToken));
-            return result with { Deep = report };
+            string? keyPath = cli.Get("key") is string key ? FullPath(key) : null;
+            if (keyPath is not null && cli.Get("path") is { } sourceVault)
+            {
+                string recoveredKey = RelocateBackupKey(keyPath, FullPath(sourceVault), restored);
+                if (File.Exists(recoveredKey))
+                    keyPath = recoveredKey;
+            }
+            using VaultOutput.WarningCollector warnings = VaultOutput.CollectWarnings();
+            VaultVerificationReport report = await QuietlyAsync(() =>
+                VerifyStateAsync(RestoredVaultCli("verify", cli, restored, keyPath), cancellationToken, maxWorkers: null, useRollbackAnchor: false));
+            return result with { Deep = report with { Warnings = warnings.ToList() } };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -97,11 +101,8 @@ public sealed partial class VaultService
     }
 
     /// <summary>
-    /// Restores a backup into a new or empty folder (<c>--to</c>) and opens it with the restoring user's
-    /// password and key: re-trusts it in that user's anti-rollback anchor (a restore goes back in time on
-    /// purpose), records a signed <c>restore-backup</c> entry and verifies the vault. When the vault cannot
-    /// be opened with these credentials, the restored files are removed again. Other users are told about
-    /// the restore when their anchor reports the older state.
+    /// Verifies and signs the restore in a staging folder on the destination volume. The user's portable
+    /// anchor is updated only after the verified vault has been published to the requested folder.
     /// </summary>
     public async Task<VaultBackupRestoreResult> RestoreBackupAsync(CommandLine cli, IProgress<VaultOperationProgress>? progress = null,
         CancellationToken cancellationToken = default)
@@ -109,29 +110,51 @@ public sealed partial class VaultService
         string target = FullPath(cli.Need("from"));
         string destination = FullPath(cli.Need("to"));
         cli.Need("pass");
-        bool created = !Directory.Exists(destination);
-        VaultBackupSet set = await VaultBackupService.MaterializeAsync(target, cli.Get("vault-id"), cli.Get("set"), destination, progress, cancellationToken);
-        CommandLine vault = RestoredVaultCli(RestoreBackupAction, cli, destination, cli.Get("key") is string key ? FullPath(key) : null);
+        string? vaultId = cli.Get("vault-id");
+        VaultBackupService.EnsureOutsideBackup(target, vaultId, destination);
+        bool existing = Directory.Exists(destination);
+        if (File.Exists(destination) || (existing && Directory.EnumerateFileSystemEntries(destination).Any()))
+            throw new InvalidOperationException("A backup can only be restored into a new or empty folder: " + destination);
+
+        string stageParent = existing ? destination : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(destination))
+            ?? throw new InvalidOperationException("A backup cannot be restored into a file-system root.");
+        string stage = Path.Combine(stageParent, ".thevault-restore-" + Guid.NewGuid().ToString("N"));
+        string keyPath = FullPath(GetKeyPath(cli, destination));
+        string stageKey = RelocateBackupKey(keyPath, destination, stage);
+        CommandLine vault = RestoredVaultCli(RestoreBackupAction, cli, stage, stageKey);
+        VaultContext? restored = null;
+        using VaultOutput.WarningCollector warnings = VaultOutput.CollectWarnings();
         try
         {
-            await QuietlyAsync(async () =>
+            VaultBackupSet set = await VaultBackupService.MaterializeAsync(target, vaultId, cli.Get("set"), stage, progress, cancellationToken);
+            VaultVerificationReport report;
+            await using (IAsyncDisposable access = await AcquireWriteAccessAsync(vault, cancellationToken))
             {
-                await ResetAnchorAsync(vault, cancellationToken);
-                return true;
-            });
-        }
-        catch
-        {
-            if (created)
-                TryDeleteDirectory(destination);
-            else
-                TryClearDirectory(destination);
-            throw;
-        }
+                using VaultContext snapshot = await LoadContextAsync(vault, cancellationToken, useRollbackAnchor: false);
+                await QuietlyAsync(() => VerifyContextAsync(snapshot, cancellationToken));
+                RecordRestore(snapshot, set);
+                await SaveIndexAsync(snapshot, cancellationToken);
 
-        await RecordRestoreAsync(vault, set, cancellationToken);
-        VaultVerificationReport report = await QuietlyAsync(() => VerifyReportAsync(vault, cancellationToken));
-        return new VaultBackupRestoreResult(set, destination, report);
+                restored = await LoadContextAsync(vault, cancellationToken, useRollbackAnchor: false);
+                report = await QuietlyAsync(() => VerifyContextAsync(restored, cancellationToken));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Delete(Path.Combine(stage, ".lock"));
+            if (existing)
+                PublishIntoEmptyFolder(stage, destination);
+            else
+                Directory.Move(stage, Path.TrimEndingDirectorySeparator(destination));
+
+            if (!VaultAnchorStore.TryRecord(keyPath, restored.VaultKey, restored.Metadata))
+                VaultOutput.Warn("The vault was restored, but the rollback anchor could not be updated next to " + keyPath);
+            return new VaultBackupRestoreResult(set, destination, report with { Warnings = warnings.ToList() });
+        }
+        finally
+        {
+            restored?.Dispose();
+            TryDeleteDirectory(stage);
+        }
     }
 
     /// <summary>Runs <paramref name="action"/> without its status lines; warnings are passed on.</summary>
@@ -146,10 +169,8 @@ public sealed partial class VaultService
         return result;
     }
 
-    private async Task RecordRestoreAsync(CommandLine cli, VaultBackupSet set, CancellationToken cancellationToken)
+    private static void RecordRestore(VaultContext ctx, VaultBackupSet set)
     {
-        await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
-        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string now = UtcNow.ToString("O");
         ctx.Metadata.LastRestore = new VaultRestoreInfo
         {
@@ -160,7 +181,13 @@ public sealed partial class VaultService
             RestoredByName = UserName(ctx, ctx.ActorId)
         };
         AddJournal(ctx, RestoreBackupAction, "/", new { type = RestoreBackupAction, backup = set.Id, backupUtc = set.CreatedUtc.ToString("O"), machine = set.Machine });
-        await SaveIndexAsync(ctx, CancellationToken.None);
+    }
+
+    private static string RelocateBackupKey(string keyPath, string from, string to)
+    {
+        string relative = Path.GetRelativePath(from, keyPath);
+        return Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? keyPath : Path.Combine(to, relative);
     }
 
     /// <summary>A command line for the restored vault: its path and key plus the caller's credentials.</summary>
@@ -196,19 +223,47 @@ public sealed partial class VaultService
         catch (UnauthorizedAccessException) { }
     }
 
-    private static void TryClearDirectory(string path)
+    private static void PublishIntoEmptyFolder(string stage, string destination)
     {
+        if (Directory.EnumerateFileSystemEntries(destination).Any(path => !string.Equals(path, stage, StringComparison.Ordinal)))
+            throw new InvalidOperationException("The restore destination is no longer empty: " + destination);
+
+        var directories = new List<string>();
+        var files = new List<string>();
+        string metadata = Path.Combine(stage, "vault.json");
         try
         {
-            foreach (string entry in Directory.EnumerateFileSystemEntries(path).ToList())
+            foreach (string folder in Directory.GetDirectories(stage, "*", SearchOption.AllDirectories).OrderBy(path => path.Length))
             {
-                if (Directory.Exists(entry))
-                    Directory.Delete(entry, recursive: true);
-                else
-                    File.Delete(entry);
+                string path = Path.Combine(destination, Path.GetRelativePath(stage, folder));
+                if (Directory.Exists(path))
+                    throw new IOException("The restore destination already contains " + path);
+                Directory.CreateDirectory(path);
+                directories.Add(path);
             }
+            foreach (string file in Directory.GetFiles(stage, "*", SearchOption.AllDirectories))
+            {
+                if (string.Equals(file, metadata, StringComparison.Ordinal))
+                    continue;
+                string path = Path.Combine(destination, Path.GetRelativePath(stage, file));
+                File.Move(file, path);
+                files.Add(path);
+            }
+            File.Move(metadata, Path.Combine(destination, "vault.json"));
         }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch
+        {
+            foreach (string path in files)
+            {
+                try { File.Delete(path); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            foreach (string path in directories.AsEnumerable().Reverse())
+            {
+                try { Directory.Delete(path); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            throw;
+        }
     }
 }

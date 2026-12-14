@@ -2358,4 +2358,22 @@ The vault itself is not changed; the backup becomes a separate copy.</value>
   <data name="BackupFailed" xml:space="preserve">
     <value>The backup failed: {0}</value>
   </data>
+  <data name="WorkspaceUnsyncedOnSwitch" xml:space="preserve">
+    <value>Some workspace changes are still pending. They will remain in the workspace folders. Continue switching vaults?</value>
+  </data>
+  <data name="BackupAccess" xml:space="preserve">
+    <value>Backup credentials</value>
+  </data>
+  <data name="BackupUseSession" xml:space="preserve">
+    <value>Use current session credentials</value>
+  </data>
+  <data name="BackupOtherCredentials" xml:space="preserve">
+    <value>Enter different credentials</value>
+  </data>
+  <data name="BackupCheckHashes" xml:space="preserve">
+    <value>Check stored files only</value>
+  </data>
+  <data name="BackupKeyFileOptional" xml:space="preserve">
+    <value>Key file (leave empty to use the owner key from the backup)</value>
+  </data>
 </root>

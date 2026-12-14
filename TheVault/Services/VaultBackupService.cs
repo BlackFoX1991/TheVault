@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace TheVault.Services;
 
@@ -27,6 +28,10 @@ public static class VaultBackupService
     private const string SetIdFormat = "yyyyMMdd-HHmmss";
     private const string TempMarker = ".tmp-";
     private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(100);
+    private static readonly JsonSerializerOptions KeyContainerJson = new(JsonOptions.Pretty)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
 
     // --- Backup ----------------------------------------------------------------------------------
 
@@ -44,7 +49,7 @@ public static class VaultBackupService
         if (IsSameOrInside(target, vaultPath))
             throw new InvalidOperationException("The backup target must not be inside the vault folder.");
 
-        await using IAsyncDisposable access = await VaultAccessCoordinator.AcquireReadAsync(vaultPath, cancellationToken);
+        await using IAsyncDisposable access = await VaultService.AcquireVaultReadAsync(vaultPath, cancellationToken);
         VaultMetadata metadata = await ReadMetadataAsync(vaultPath, cancellationToken);
         string vaultId = metadata.VaultId;
         long? generation = knownState is not null && string.Equals(knownState.MetadataMac, metadata.MetadataMacBase64, StringComparison.Ordinal)
@@ -57,9 +62,7 @@ public static class VaultBackupService
 
         List<string> setIds = ListSetIds(root);
         BackupSetDocument? previous = setIds.Count == 0 ? null : await ReadSetAsync(root, setIds[^1], cancellationToken);
-        var known = (previous?.Files ?? []).ToDictionary(file => file.Path, StringComparer.OrdinalIgnoreCase);
-
-        List<(string Relative, FileInfo Info)> files = EnumerateVaultFiles(vaultPath);
+        List<(string Relative, FileInfo Info)> files = await EnumerateVaultFilesAsync(vaultPath, metadata, cancellationToken);
         var regular = files.Where(file => !IsJournal(file.Relative)).ToList();
         var journals = files.Where(file => IsJournal(file.Relative)).ToList();
         long totalBytes = files.Sum(file => file.Info.Length);
@@ -80,23 +83,13 @@ public static class VaultBackupService
         {
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report(new VaultOperationProgress("Backing up", relative, done, totalBytes, "bytes"));
-            BackupFileEntry entry;
-            if (known.TryGetValue(relative, out BackupFileEntry? before) && before.Size == info.Length
-                && before.ModifiedTicks == info.LastWriteTimeUtc.Ticks && File.Exists(StorePath(root, before.Sha256)))
+            (string sha, bool added) = await StoreAsync(root, info, cancellationToken);
+            set.Files.Add(new BackupFileEntry { Path = relative, Sha256 = sha, Size = info.Length, ModifiedTicks = info.LastWriteTimeUtc.Ticks });
+            if (added)
             {
-                entry = before;
+                filesAdded++;
+                bytesAdded += info.Length;
             }
-            else
-            {
-                (string sha, bool added) = await StoreAsync(root, info.FullName, cancellationToken);
-                entry = new BackupFileEntry { Path = relative, Sha256 = sha, Size = info.Length, ModifiedTicks = info.LastWriteTimeUtc.Ticks };
-                if (added)
-                {
-                    filesAdded++;
-                    bytesAdded += info.Length;
-                }
-            }
-            set.Files.Add(entry);
             done += info.Length;
         }
 
@@ -114,7 +107,12 @@ public static class VaultBackupService
 
         set.AddedBytes = bytesAdded;
         await WriteSetAsync(root, set, cancellationToken);
-        IReadOnlyList<string> removed = await PruneAsync(root, [.. setIds, set.Id], now, cancellationToken);
+        IReadOnlyList<string> removed = [];
+        try { removed = await PruneAsync(root, [.. setIds, set.Id], now, CancellationToken.None); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            VaultOutput.Warn("The backup was written, but older backup data could not be cleaned up: " + ex.Message);
+        }
         progress?.Report(new VaultOperationProgress("Backup complete", null, totalBytes, totalBytes, "bytes"));
         return new VaultBackupResult(ToSummary(set), root, filesAdded, bytesAdded, removed);
     }
@@ -182,6 +180,15 @@ public static class VaultBackupService
 
     // --- Restore ---------------------------------------------------------------------------------
 
+    internal static void EnsureOutsideBackup(string target, string? vaultId, string destination) =>
+        EnsureOutsideBackupRoot(ResolveRoot(target, vaultId), destination);
+
+    private static void EnsureOutsideBackupRoot(string root, string destination)
+    {
+        if (IsSameOrInside(destination, root))
+            throw new InvalidOperationException("A backup cannot be restored into the backup folder.");
+    }
+
     /// <summary>
     /// Writes the files of a backup into <paramref name="destination"/>, which must not exist yet or be an
     /// empty folder; an existing vault is never overwritten. Every file is checked against its hash while it
@@ -196,8 +203,7 @@ public static class VaultBackupService
         bool created = !Directory.Exists(destination);
         if (!created && Directory.EnumerateFileSystemEntries(destination).Any())
             throw new InvalidOperationException("A backup can only be restored into a new or empty folder: " + destination);
-        if (IsSameOrInside(destination, root))
-            throw new InvalidOperationException("A backup cannot be restored into the backup folder.");
+        EnsureOutsideBackupRoot(root, destination);
 
         Directory.CreateDirectory(destination);
         try
@@ -208,8 +214,8 @@ public static class VaultBackupService
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(new VaultOperationProgress("Restoring backup", file.Path, done, total, "bytes"));
                 string stored = StorePath(root, file.Sha256);
-                if (!File.Exists(stored))
-                    throw new InvalidDataException("The backup is incomplete; a file is missing: " + file.Path);
+                if (!File.Exists(stored) || new FileInfo(stored).Length != file.Size)
+                    throw new InvalidDataException("The backup file is missing or has the wrong length: " + file.Path);
                 await CopyCheckedAsync(stored, DestinationPath(destination, file.Path), file.Size, file.Sha256, file.Path, cancellationToken);
                 done += file.Size;
             }
@@ -307,52 +313,126 @@ public static class VaultBackupService
 
     // --- Files -----------------------------------------------------------------------------------
 
-    /// <summary>Every file of the vault except the lock, temp files of interrupted writes, the presence
-    /// files of open sessions and the anti-rollback anchors (local trust state of each user).</summary>
-    private static List<(string Relative, FileInfo Info)> EnumerateVaultFiles(string vaultPath)
+    private static async Task<List<(string Relative, FileInfo Info)>> EnumerateVaultFilesAsync(
+        string vaultPath, VaultMetadata metadata, CancellationToken cancellationToken)
     {
         var files = new List<(string, FileInfo)>();
-        foreach (string path in Directory.EnumerateFiles(vaultPath, "*", SearchOption.AllDirectories))
+        AddRequired("vault.json");
+        AddRequired(metadata.IndexFile);
+        AddFolder("objects", VaultObjectStorageService.IsObjectFileName);
+        AddFolder("segments", name => name.EndsWith(".seg", StringComparison.Ordinal)
+            && (VaultNodeStore.IsLegacySegmentHash(name[..^4]) || IsTaggedFileName(name, ".seg", 64)));
+        AddFolder(VaultService.HistoryFolder, name => IsTaggedFileName(name, ".rec", 32));
+        AddFolder(VaultService.TrashFolder, name => IsTaggedFileName(name, ".rec", 32));
+        AddFolder("journal", name => VaultJournalStore.IsValidJournalFileName("journal/" + name));
+
+        string keys = Path.Combine(vaultPath, "keys");
+        if (Directory.Exists(keys) && !IsLink(keys))
         {
-            string relative = Path.GetRelativePath(vaultPath, path).Replace('\\', '/');
-            string name = Path.GetFileName(path);
-            if (relative.Equals(".lock", StringComparison.OrdinalIgnoreCase)
-                || name.Contains(TempMarker, StringComparison.OrdinalIgnoreCase)
-                || relative.StartsWith("sessions/", StringComparison.OrdinalIgnoreCase)
-                || name.EndsWith(".anchors.json", StringComparison.OrdinalIgnoreCase))
+            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+            foreach (string path in Directory.EnumerateFiles(keys, "*", options))
             {
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Path.GetFileName(path).Contains(TempMarker, StringComparison.OrdinalIgnoreCase)
+                    || await ReadBackupKeyContainerAsync(path, cancellationToken) is not { } key)
+                    continue;
+
+                Add(path);
+                string sidecar = CryptoService.GetPublicKeySidecarPath(path);
+                if (File.Exists(sidecar) && !IsLink(sidecar) && new FileInfo(sidecar).Length <= 64 * 1024
+                    && string.Equals((await File.ReadAllTextAsync(sidecar, cancellationToken)).Trim(), key.PublicPem.Trim(), StringComparison.Ordinal))
+                    Add(sidecar);
             }
-            files.Add((relative, new FileInfo(path)));
         }
-        files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Item1, b.Item1));
-        return files;
+        return files.OrderBy(file => file.Item1, StringComparer.Ordinal).ToList();
+
+        void AddRequired(string relative)
+        {
+            string path = Path.Combine(vaultPath, relative);
+            if (!File.Exists(path) || IsLink(path))
+                throw new InvalidDataException("A required vault file is missing or is a link: " + relative);
+            Add(path);
+        }
+
+        void AddFolder(string relative, Func<string, bool> matches)
+        {
+            string folder = Path.Combine(vaultPath, relative);
+            if (!Directory.Exists(folder))
+                return;
+            if (IsLink(folder))
+                throw new InvalidDataException("A vault storage folder is a link: " + relative);
+
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+            foreach (string path in Directory.EnumerateFiles(folder, "*", options))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (matches(Path.GetFileName(path)))
+                    Add(path);
+            }
+        }
+
+        void Add(string path) => files.Add((Path.GetRelativePath(vaultPath, path).Replace('\\', '/'), new FileInfo(path)));
+    }
+
+    private static bool IsLink(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+
+    private static bool IsTaggedFileName(string name, string extension, int stemLength) =>
+        name.Length == stemLength + 1 + 32 + extension.Length
+        && name.EndsWith(extension, StringComparison.Ordinal)
+        && name[stemLength] == '-'
+        && name[..stemLength].All(char.IsAsciiHexDigitLower)
+        && name.Substring(stemLength + 1, 32).All(char.IsAsciiHexDigitLower);
+
+    private static async Task<EncryptedKeyContainer?> ReadBackupKeyContainerAsync(string path, CancellationToken cancellationToken)
+    {
+        // The supported encrypted key containers are small. Avoid parsing arbitrary large files under keys/.
+        if (new FileInfo(path).Length > 64 * 1024)
+            return null;
+        try
+        {
+            await using FileStream stream = OpenRead(path);
+            EncryptedKeyContainer? key = await JsonSerializer.DeserializeAsync<EncryptedKeyContainer>(stream, KeyContainerJson, cancellationToken);
+            return key is { Format: "TheVault.KeyContainer", Kdf.SaltBase64.Length: > 0, PublicPem.Length: > 0,
+                    PrivateKey.NonceBase64.Length: > 0, PrivateKey.TagBase64.Length: > 0, PrivateKey.CipherBase64.Length: > 0 }
+                && (key.Version, key.KeyType) is (1, "RSA") or (2, "ML-KEM-768+ML-DSA-65")
+                && !key.PublicPem.Contains("PRIVATE KEY", StringComparison.Ordinal)
+                ? key : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static bool IsJournal(string relative) => relative.StartsWith("journal/", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Copies a file into the store under its SHA-256; returns the hash and whether it was new.</summary>
-    private static async Task<(string Sha256, bool Added)> StoreAsync(string root, string source, CancellationToken cancellationToken)
+    /// <summary>Verifies the content addressed copy, restoring it from the source if absent or damaged.</summary>
+    private static async Task<(string Sha256, bool Added)> StoreAsync(string root, FileInfo source, CancellationToken cancellationToken)
     {
+        await using FileStream input = OpenRead(source.FullName);
+        if (input.Length != source.Length)
+            throw new IOException("The vault file changed during backup: " + source.Name);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        string sha = await HashPrefixAsync(input, hash, input.Length, cancellationToken);
+        string stored = StorePath(root, sha);
+        if (File.Exists(stored) && new FileInfo(stored).Length == input.Length
+            && string.Equals(await HashFileAsync(stored, null, cancellationToken), sha, StringComparison.Ordinal))
+            return (sha, false);
+
         string temp = Path.Combine(root, StoreFolder, "incoming" + TempMarker + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
         try
         {
-            string sha;
-            await using (FileStream input = OpenRead(source))
+            input.Position = 0;
             await using (FileStream output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
             {
-                sha = await CopyHashingAsync(input, output, long.MaxValue, cancellationToken);
+                string copied = await CopyHashingAsync(input, output, input.Length, cancellationToken);
+                if (!string.Equals(copied, sha, StringComparison.Ordinal))
+                    throw new IOException("The vault file changed during backup: " + source.Name);
                 output.Flush(flushToDisk: true);
             }
-            string stored = StorePath(root, sha);
-            if (File.Exists(stored))
-            {
-                File.Delete(temp);
-                return (sha, false);
-            }
             Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
-            File.Move(temp, stored);
+            File.Move(temp, stored, overwrite: true);
             return (sha, true);
         }
         catch
@@ -376,29 +456,45 @@ public static class VaultBackupService
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         if (before is not null && before.Length <= length && File.Exists(JournalCopyPath(root, before.Copy))
-            && new FileInfo(JournalCopyPath(root, before.Copy)).Length >= before.Length)
+            && new FileInfo(JournalCopyPath(root, before.Copy)).Length == before.Length)
         {
             string prefix = await HashPrefixAsync(input, hash, before.Length, cancellationToken);
+            string copyPath = JournalCopyPath(root, before.Copy);
             if (string.Equals(prefix, before.Sha256, StringComparison.OrdinalIgnoreCase))
             {
-                // A backup cut off after appending leaves bytes no set refers to: cut them off first.
-                await using FileStream copy = new FileStream(JournalCopyPath(root, before.Copy), FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.Asynchronous);
-                copy.SetLength(before.Length);
-                copy.Seek(0, SeekOrigin.End);
-                string sha = await CopyHashingAsync(input, copy, length - before.Length, cancellationToken, hash);
-                copy.Flush(flushToDisk: true);
-                return (new BackupJournalEntry { Path = relative, Copy = before.Copy, Length = length, Sha256 = sha }, length - before.Length);
+                await using FileStream copy = new FileStream(copyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 1 << 16, FileOptions.Asynchronous);
+                if (copy.Length == before.Length)
+                {
+                    using var targetHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    string targetPrefix = await HashPrefixAsync(copy, targetHash, before.Length, cancellationToken);
+                    if (string.Equals(targetPrefix, prefix, StringComparison.Ordinal))
+                    {
+                        string sha = await CopyHashingAsync(input, copy, length - before.Length, cancellationToken, hash);
+                        copy.Flush(flushToDisk: true);
+                        return (new BackupJournalEntry { Path = relative, Copy = before.Copy, Length = length, Sha256 = sha }, length - before.Length);
+                    }
+                }
             }
             input.Seek(0, SeekOrigin.Begin);
             hash.GetHashAndReset();
         }
 
-        string name = Path.GetFileName(relative) + "-" + Guid.NewGuid().ToString("N")[..8];
-        await using (FileStream copy = new FileStream(JournalCopyPath(root, name), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
+        string name = Path.GetFileName(relative) + "-" + Guid.NewGuid().ToString("N");
+        string destination = JournalCopyPath(root, name);
+        bool created = false;
+        try
         {
+            await using var copy = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous);
+            created = true;
             string sha = await CopyHashingAsync(input, copy, length, cancellationToken, hash);
             copy.Flush(flushToDisk: true);
             return (new BackupJournalEntry { Path = relative, Copy = name, Length = length, Sha256 = sha }, length);
+        }
+        catch
+        {
+            if (created)
+                TryDelete(destination);
+            throw;
         }
     }
 
@@ -443,7 +539,7 @@ public static class VaultBackupService
 
     private static async Task<string> HashFileAsync(string path, long? length, CancellationToken cancellationToken)
     {
-        await using FileStream input = OpenRead(path);
+        await using FileStream input = OpenBackupRead(path);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         return await HashPrefixAsync(input, hash, length ?? input.Length, cancellationToken);
     }
@@ -451,7 +547,7 @@ public static class VaultBackupService
     private static async Task CopyCheckedAsync(string source, string destination, long length, string sha256, string label, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        await using FileStream input = OpenRead(source);
+        await using FileStream input = OpenBackupRead(source);
         string actual;
         await using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
         {
@@ -560,11 +656,15 @@ public static class VaultBackupService
         string metadataPath = Path.Combine(vaultPath, "vault.json");
         if (!File.Exists(metadataPath))
             throw new FileNotFoundException("No vault found at " + vaultPath, metadataPath);
+        if (IsLink(metadataPath))
+            throw new InvalidDataException("vault.json is a link.");
         await using FileStream stream = OpenRead(metadataPath);
         VaultMetadata metadata = await JsonSerializer.DeserializeAsync<VaultMetadata>(stream, JsonOptions.Pretty, cancellationToken)
             ?? throw new InvalidDataException("vault.json is unreadable.");
         if (string.IsNullOrWhiteSpace(metadata.VaultId) || !metadata.VaultId.All(char.IsAsciiLetterOrDigit))
             throw new InvalidDataException("vault.json names no valid vault id.");
+        if (metadata.Format != "TheVault" || !VaultService.IsValidIndexFileName(metadata.IndexFile))
+            throw new InvalidDataException("vault.json does not identify a valid vault index.");
         return metadata;
     }
 
@@ -601,6 +701,9 @@ public static class VaultBackupService
 
     private static FileStream OpenRead(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    private static FileStream OpenBackupRead(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
     private static bool IsSameOrInside(string path, string folder)
     {

@@ -110,7 +110,7 @@ public sealed partial class VaultService
                 await SaveIndexAsync(ctx, CancellationToken.None);
             }
         }
-        catch
+        catch when (!ctx.StateCommitted)
         {
             foreach (string objectName in written)
                 TryDeleteUncommittedObject(ctx.VaultPath, objectName);

@@ -303,7 +303,7 @@ public sealed partial class VaultService
             AddJournal(ctx, "restore-version", node.Path, new { type = "restore-version", path = node.Path, version = version.ModifiedUtc, objectName, size = version.Size });
             await SaveIndexAsync(ctx, CancellationToken.None);
         }
-        catch
+        catch when (!ctx.StateCommitted)
         {
             TryDeleteUncommittedObject(ctx.VaultPath, objectName);
             throw;

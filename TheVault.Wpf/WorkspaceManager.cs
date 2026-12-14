@@ -55,6 +55,7 @@ internal sealed class WorkspaceManager : IDisposable
     private readonly List<ActiveWorkspace> _active = new();
     private readonly DispatcherTimer _periodic;
     private VaultSessionContext? _session;
+    private bool _flushing;
 
     public WorkspaceManager(Dispatcher dispatcher)
     {
@@ -105,7 +106,7 @@ internal sealed class WorkspaceManager : IDisposable
         _session = session;
         foreach (StoredWorkspace stored in Stored())
         {
-            if (stored.State.VaultId != session.Overview.VaultId || stored.State.ActorId != session.SessionInfo.ActorId)
+            if (!BelongsTo(stored.State, session))
                 continue;
             VaultWorkspace workspace;
             try { workspace = VaultWorkspace.Load(stored.StatePath); }
@@ -152,9 +153,10 @@ internal sealed class WorkspaceManager : IDisposable
             PlaintextFolders.MarkNotIndexed(localPath);
 
         string id = session.Overview.VaultId[..Math.Min(8, session.Overview.VaultId.Length)];
-        string key = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(session.SessionInfo.ActorId + "\n" + vaultFolder)))[..16];
+        string location = Path.TrimEndingDirectorySeparator(Path.GetFullPath(session.Overview.VaultPath)).ToUpperInvariant();
+        string key = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(session.SessionInfo.ActorId + "\n" + location + "\n" + vaultFolder)))[..16];
         string statePath = Path.Combine(StateFolder, $"{id}-{key}.json");
-        if (File.Exists(statePath))
+        if (File.Exists(statePath) || Stored().Any(item => BelongsTo(item.State, session) && item.State.VaultFolder == vaultFolder))
             throw new InvalidOperationException(T("WorkspaceExists", vaultFolder));
 
         VaultWorkspace workspace;
@@ -206,7 +208,7 @@ internal sealed class WorkspaceManager : IDisposable
 
     private async Task<WorkspaceSyncReport?> RunRoundAsync(ActiveWorkspace workspace, RoundKind kind = RoundKind.Normal)
     {
-        if (_session is not { } session || !_active.Contains(workspace))
+        if (_flushing || _session is not { } session || !_active.Contains(workspace))
             return null;
         if (workspace.Running is { } running)
         {
@@ -243,9 +245,9 @@ internal sealed class WorkspaceManager : IDisposable
         }
 
         Changed?.Invoke();
-        if (report is not null && _active.Contains(workspace))
+        if (!_flushing && report is not null && _active.Contains(workspace))
             RoundCompleted?.Invoke(workspace, report);
-        if ((workspace.RunAgain || workspace.Dirty) && _active.Contains(workspace))
+        if (!_flushing && (workspace.RunAgain || workspace.Dirty) && _active.Contains(workspace))
         {
             workspace.RunAgain = false;
             workspace.Debounce?.Start();
@@ -266,8 +268,13 @@ internal sealed class WorkspaceManager : IDisposable
 
     /// <summary>Waits for running rounds and runs a last one where needed, within <paramref name="timeout"/>;
     /// stops the watchers but keeps the workspaces listed (for the exit question).</summary>
-    public void Flush(TimeSpan timeout)
+    public bool Flush(TimeSpan timeout, bool forceRound = false)
     {
+        if (_flushing)
+            return false;
+        _flushing = true;
+        _periodic.Stop();
+        bool complete = true;
         DateTime deadline = DateTime.UtcNow + timeout;
         TimeSpan Remaining() => deadline - DateTime.UtcNow is { Ticks: > 0 } left ? left : TimeSpan.Zero;
         foreach (ActiveWorkspace workspace in _active.ToArray())
@@ -277,12 +284,49 @@ internal sealed class WorkspaceManager : IDisposable
             workspace.Debounce?.Stop();
             try
             {
-                workspace.Running?.Wait(Remaining());
-                if ((workspace.Dirty || workspace.RunAgain) && _session is { } session && Remaining() > TimeSpan.Zero)
-                    Task.Run(() => workspace.Workspace.SyncAsync(session.Client)).Wait(Remaining());
+                if (workspace.Running is { } running && !running.Wait(Remaining()))
+                {
+                    complete = false;
+                    continue;
+                }
+                if ((forceRound || workspace.Dirty || workspace.RunAgain) && _session is { } session)
+                {
+                    TimeSpan remaining = Remaining();
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        complete = false;
+                        continue;
+                    }
+                    using var cancellation = new CancellationTokenSource(remaining);
+                    CancellationToken token = cancellation.Token;
+                    Task<WorkspaceSyncReport> round = Task.Run(() => workspace.Workspace.SyncAsync(session.Client, cancellationToken: token), token);
+                    if (!round.Wait(Remaining()))
+                    {
+                        cancellation.Cancel();
+                        complete = false;
+                        continue;
+                    }
+                    WorkspaceSyncReport report = round.Result;
+                    complete &= report is { Failed.Count: 0, Denied.Count: 0, PendingDeletions.Count: 0, Warnings.Count: 0 };
+                }
             }
-            catch (AggregateException) { }
+            catch (AggregateException) { complete = false; }
         }
+        return complete;
+    }
+
+    public void ResumeAfterFlush()
+    {
+        _flushing = false;
+        foreach (ActiveWorkspace workspace in _active)
+        {
+            if (workspace.Watcher is { } watcher)
+                watcher.EnableRaisingEvents = true;
+            workspace.Dirty = true;
+            workspace.Debounce?.Start();
+        }
+        if (_active.Count > 0)
+            _periodic.Start();
     }
 
     /// <summary>Closing the app: wipes every active workspace now (on the calling thread). Returns busy files.</summary>
@@ -303,6 +347,7 @@ internal sealed class WorkspaceManager : IDisposable
     /// <summary>Stops watching and syncing; the folders stay as they are.</summary>
     public void Pause()
     {
+        _flushing = false;
         _periodic.Stop();
         foreach (ActiveWorkspace workspace in _active)
         {
@@ -316,6 +361,12 @@ internal sealed class WorkspaceManager : IDisposable
         if (changed)
             Changed?.Invoke();
     }
+
+    private static bool BelongsTo(WorkspaceState state, VaultSessionContext session) =>
+        state.VaultId == session.Overview.VaultId && state.ActorId == session.SessionInfo.ActorId
+        && !string.IsNullOrWhiteSpace(state.VaultLocation)
+        && string.Equals(Path.TrimEndingDirectorySeparator(state.VaultLocation),
+            Path.TrimEndingDirectorySeparator(session.Overview.VaultPath), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Marks the active workspaces as kept on purpose (closing the app), then pauses.</summary>
     public void KeepAndPause()

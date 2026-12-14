@@ -18,6 +18,10 @@ public sealed class VaultContext : IDisposable
     /// anchor that travels next to the key. Empty when not applicable.</summary>
     public string KeyPath { get; set; } = string.Empty;
 
+    internal bool UseRollbackAnchor { get; init; } = true;
+
+    internal bool StateCommitted { get; set; }
+
     /// <summary>The master key derived once from the vault password; reused for index
     /// encryption and (via HKDF) the metadata MAC so the expensive KDF runs only once.</summary>
     public byte[] VaultKey { get; }

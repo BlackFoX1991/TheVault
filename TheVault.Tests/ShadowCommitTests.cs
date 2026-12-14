@@ -1,4 +1,6 @@
+using TheVault.Api;
 using TheVault.Cli;
+using TheVault.Models;
 using TheVault.Services;
 using Xunit;
 
@@ -103,6 +105,28 @@ public sealed class ShadowCommitTests
         await vault.RunAsync("mkdir", ("vpath", "/root/next"));
         AssertNoGarbage(vault);
         Assert.Contains(await vault.RunAsync("verify"), line => line.Contains("1 file(s) authenticated", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("journal", false)]
+    [InlineData("metadata", true)]
+    [InlineData("gc", true)]
+    public async Task WorkspaceBatch_OnlyRemovesStagedObjectsBeforeTheCommit(string step, bool committed)
+    {
+        using TestVault vault = await TestVault.CreateInitializedAsync();
+        using VaultClient client = vault.Client();
+        string source = Path.Combine(vault.Root, "workspace.txt");
+        await File.WriteAllTextAsync(source, "workspace content");
+        long before = (await client.VerifyReportAsync()).Generation;
+
+        await CrashAfterAsync(step, () => client.ApplyChangesAsync([VaultChange.WriteFile("/root/workspace.txt", source, null)]));
+
+        VaultVerificationReport report = await client.VerifyReportAsync();
+        Assert.Equal(before + (committed ? 1 : 0), report.Generation);
+        Assert.Equal(committed ? 1 : 0, report.FilesAuthenticated);
+        Assert.Equal(committed ? 1 : 0, Directory.GetFiles(Path.Combine(vault.VaultPath, "objects")).Length);
+        if (committed)
+            Assert.Equal("workspace content", await vault.ReadTextAsync("/root/workspace.txt"));
     }
 
     [Theory]

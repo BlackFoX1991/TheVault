@@ -238,6 +238,26 @@ new password working, never neither. The private key and its password are unaffe
 ### `change-key-password` - re-wrap the owner key
 `--key --pass --new-pass [--allow-unencrypted-key]`. Independent of any vault.
 
+### `backup`, `backup-list`, `backup-verify`, `backup-restore` - incremental backups
+
+```powershell
+TheVault backup --path C:\Vault --to E:\VaultBackups
+TheVault backup-list --from E:\VaultBackups
+TheVault backup-verify --from E:\VaultBackups --set 20261214-120000
+TheVault backup-restore --from E:\VaultBackups --set 20261214-120000 --to C:\RestoredVault
+```
+
+Creating, listing and checking stored files work without the vault password. The backup includes
+recognized vault files and encrypted key containers with their public keys under `keys/`. Keep
+keys stored elsewhere available separately. In a folder containing several vaults, select one
+with `--vault-id`. Omit `--set` to check or restore the latest backup.
+
+Use `backup-verify --deep` to check the staged vault with its password and key. A restore needs the
+password and key valid for the selected backup, including the key password if different. Use
+`--key` to select an external key. The restore verifies the staged vault and records a signed
+journal entry before it publishes into a new or empty destination. It updates the selected key's
+rollback anchor after publication. A failed restore leaves the external anchor untouched.
+
 ### `reset-anchor` - re-trust the current vault state
 `--path --pass [--key]`. Overwrites the portable anti-rollback anchor with the current generation -
 use only when you deliberately restored an older snapshot.

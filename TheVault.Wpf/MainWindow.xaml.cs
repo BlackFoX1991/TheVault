@@ -18,6 +18,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly Dictionary<string, ImageSource> _customIcons = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _history = new();
     private readonly DispatcherTimer _idleTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _backupStatusTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
     private readonly DispatcherTimer _fileTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly ExternalDocuments _externalDocuments;
     private VaultSessionContext? _session;
@@ -85,6 +86,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             CheckIdle();
         };
         _idleTimer.Start();
+        _backupStatusTimer.Tick += (_, _) => NotifyBackupStatus();
+        _backupStatusTimer.Start();
         _fileTimer.Tick += (_, _) => Changed(nameof(FileTimingText));
         Loaded += (_, _) =>
         {
@@ -442,11 +445,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Changed(nameof(ShowOperationProgress));
     }
 
-    private async Task OpenSessionAsync(VaultSessionContext session, VaultExecutionOptions options)
+    private async Task OpenSessionAsync(VaultSessionContext session, VaultExecutionOptions options, bool backUpPrevious = false)
     {
         try
         {
-            await OpenSessionCoreAsync(session, options);
+            await OpenSessionCoreAsync(session, options, backUpPrevious);
         }
         finally
         {
@@ -456,7 +459,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private async Task OpenSessionCoreAsync(VaultSessionContext session, VaultExecutionOptions options)
+    private async Task OpenSessionCoreAsync(VaultSessionContext session, VaultExecutionOptions options, bool backUpPrevious)
     {
         CancellationToken token = options.CancellationToken;
         long epoch = _sessionEpoch;
@@ -488,15 +491,49 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         if (_editorWindow?.ConfirmCloseWindow() == false || epoch != _sessionEpoch)
             return;
+        var backup = backUpPrevious ? LeaveBackupPlan(session.Overview.VaultPath) : null;
+        if (_session is { } previous && !ReferenceEquals(previous.Client, session.Client))
+        {
+            bool switching = !string.Equals(Path.TrimEndingDirectorySeparator(previous.Overview.VaultPath),
+                Path.TrimEndingDirectorySeparator(session.Overview.VaultPath), StringComparison.OrdinalIgnoreCase);
+            if (switching)
+            {
+                bool leave = false;
+                try
+                {
+                    bool synced = _workspaces.Flush(TimeSpan.FromSeconds(10), forceRound: true);
+                    if (!synced && !ExplorerDialog.Message(this, T("Workspaces"), T("WorkspaceUnsyncedOnSwitch"), T("Continue"), warning: true))
+                        return;
+                    if (backup is { } plan)
+                        BackupBeforeLeaving(plan);
+                    token.ThrowIfCancellationRequested();
+                    if (epoch != _sessionEpoch)
+                        return;
+                    leave = true;
+                }
+                finally
+                {
+                    if (!leave && ReferenceEquals(_session, previous))
+                        _workspaces.ResumeAfterFlush();
+                }
+                _workspaces.Pause();
+            }
+            else
+                _workspaces.FlushAndPause(TimeSpan.FromSeconds(10));
+
+            VirtualFileTransfer.RevokeAll();
+            previous.Client.Dispose();
+        }
+        else if (backup is { } plan)
+        {
+            BackupBeforeLeaving(plan);
+            token.ThrowIfCancellationRequested();
+            if (epoch != _sessionEpoch)
+                return;
+        }
         CloseTextEditor();
         CancelSizes();
         ClearFileTiming();
-        if (_session is { } previous && !ReferenceEquals(previous.Client, session.Client))
-        {
-            VirtualFileTransfer.RevokeAll();
-            _workspaces.FlushAndPause(TimeSpan.FromSeconds(10));
-            previous.Client.Dispose();
-        }
         _session = session;
         _lockedVault = null;
         _sessionPolicy = policy;
@@ -885,6 +922,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CloseTextEditor();
         StopSessionMonitoring();
         _idleTimer.Stop();
+        _backupStatusTimer.Stop();
         _fileTimer.Stop();
         CancelSizes();
         // Take vault files off the clipboard: a paste after exit must not reach a dead session.

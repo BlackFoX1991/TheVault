@@ -192,6 +192,22 @@ signature is valid. Filter by path, user, action and period, and **Export as CSV
 shown. A line below the list says whether the chain of entries is complete; if the journal is damaged
 it says what is wrong and still lists the entries that can be read.
 
+## Backups
+
+On the **Vault** tab, use **Back up now** or open **Backups** to choose a destination and see the
+available sets. An incremental backup verifies the data it reuses and works while the vault is
+locked. The status bar shows when the app last backed up the vault and warns after seven days.
+
+With **Back up when closing** selected, TheVault makes a backup when closing or switching vaults.
+When switching, it gives open workspaces a final sync before backing up. If workspace changes
+are still pending, you can stay in the current vault or switch and keep those changes in the
+workspace folders. **Skip** cancels a backup that is still in progress.
+
+**Check** can check the stored files or verify the staged vault using credentials. To check or restore
+a set created before a password change, choose **Enter different credentials** and enter the
+password and key for that set. An empty key field uses the backed-up owner key. A restore stages
+and verifies the vault, writes a signed journal entry, then publishes it in a new or empty folder.
+
 ## Sharing, keys, and application information
 
 - **Properties → Permissions** lets you grant path access to another public key. Folder grants

@@ -151,11 +151,14 @@ internal static class VaultAnchorStore
 
     /// <summary>Records the vault's current generation in the anchor next to the key. Best-effort: any
     /// failure (e.g. a read-only key medium) is swallowed so it never breaks an operation.</summary>
-    public static void Record(string keyPath, byte[] vaultKey, VaultMetadata metadata)
+    public static void Record(string keyPath, byte[] vaultKey, VaultMetadata metadata) =>
+        TryRecord(keyPath, vaultKey, metadata);
+
+    internal static bool TryRecord(string keyPath, byte[] vaultKey, VaultMetadata metadata)
     {
         if (string.IsNullOrWhiteSpace(keyPath))
         {
-            return;
+            return false;
         }
 
         try
@@ -172,7 +175,7 @@ internal static class VaultAnchorStore
                 && string.Equals(current.OwnerId ?? string.Empty, metadata.OwnerId ?? string.Empty, StringComparison.OrdinalIgnoreCase)
                 && CryptoService.FixedTimeEqualsBase64(mac, current.MacBase64))
             {
-                return;
+                return true;
             }
 
             // Writing always upgrades a legacy (v1) entry to v2 and pins the owner it was verified against.
@@ -187,10 +190,12 @@ internal static class VaultAnchorStore
             };
 
             AtomicFile.WriteAllText(anchorPath, JsonSerializer.Serialize(map, JsonOptions.Pretty), Encoding.UTF8);
+            return true;
         }
         catch
         {
             // Anchor maintenance is best-effort and must never fail the surrounding operation.
+            return false;
         }
     }
 }

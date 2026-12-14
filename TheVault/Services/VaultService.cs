@@ -1154,7 +1154,7 @@ public sealed partial class VaultService : IDisposable
     }
 
     private static VaultContext OpenContext(string vaultPath, string keyPath, VaultMetadata metadata, VaultIndex index, VaultIdentity identity, byte[] vaultKey,
-        Action? releaseIdentity = null)
+        Action? releaseIdentity, bool useRollbackAnchor)
     {
         EnsureProfile(identity, metadata.CryptoProfile);
         string publicKey = identity.ExportPublicKey();
@@ -1169,10 +1169,12 @@ public sealed partial class VaultService : IDisposable
             };
         }
 
-        VaultAnchorStore.Record(keyPath, vaultKey, metadata);
+        if (useRollbackAnchor)
+            VaultAnchorStore.Record(keyPath, vaultKey, metadata);
         return new VaultContext(vaultPath, metadata, index, identity, actorId, vaultKey, releaseIdentity)
         {
-            KeyPath = keyPath
+            KeyPath = keyPath,
+            UseRollbackAnchor = useRollbackAnchor
         };
     }
 
@@ -1195,7 +1197,7 @@ public sealed partial class VaultService : IDisposable
     }
 
     /// <summary>The layout-1 name or a layout-2 <c>index-&lt;tag&gt;.enc</c>; never a path.</summary>
-    private static bool IsValidIndexFileName(string? name)
+    internal static bool IsValidIndexFileName(string? name)
     {
         if (name == LegacyIndexFileName)
         {

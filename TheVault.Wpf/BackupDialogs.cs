@@ -8,6 +8,8 @@ namespace TheVault.Wpf;
 internal sealed record BackupDialogContext(string VaultPath, string VaultId, IVaultToolkit Toolkit, VaultConnectionOptions? Connection,
     Func<string, IProgress<VaultOperationProgress>?, CancellationToken, Task<VaultBackupResult>> BackUpAsync);
 
+internal sealed record RestoredBackupLocation(string VaultPath, string? KeyPath);
+
 internal static partial class VaultDialogs
 {
     private sealed record BackupRow(VaultBackupSet Set)
@@ -64,7 +66,7 @@ internal static partial class VaultDialogs
     /// and the actions back up now, check, restore and open the folder. Returns the folder a backup was
     /// restored into, or <c>null</c>.
     /// </summary>
-    internal static string? Backups(Window owner, BackupDialogContext context)
+    internal static RestoredBackupLocation? Backups(Window owner, BackupDialogContext context)
     {
         var dialog = new ExplorerDialog(T("Backups"), "History", T("Close"), T("BackupsDescription"), width: 820, cancel: null);
         VaultBackupSettings settings = UiStateStore.Instance.GetBackupSettings(context.VaultPath) ?? new VaultBackupSettings();
@@ -79,7 +81,7 @@ internal static partial class VaultDialogs
         TextBlock empty = ExplorerDialog.Note(T("NoBackups"));
         dialog.Body.Children.Add(empty);
         IReadOnlyList<VaultBackupSet> sets = [];
-        string? restored = null;
+        RestoredBackupLocation? restored = null;
 
         void Populate()
         {
@@ -147,9 +149,12 @@ internal static partial class VaultDialogs
         dialog.Action(actions, T("CheckBackup"), async () =>
         {
             VaultBackupSet set = Selected();
+            VaultConnectionOptions? connection = null;
+            if (context.Connection is not null && !ChooseBackupAccess(dialog, context, null, out connection))
+                return;
             VaultBackupVerification? check = null;
             await dialog.RunAsync(T("CheckingBackup"), async token => check = await Task.Run(() =>
-                context.Toolkit.VerifyBackupAsync(Target(), context.VaultId, set.Id, context.Connection, null, token), token));
+                context.Toolkit.VerifyBackupAsync(Target(), context.VaultId, set.Id, connection, null, token), token));
             string when = set.CreatedUtc.ToLocalTime().ToString("g", Culture);
             if (check!.IsValid)
                 ExplorerDialog.Message(dialog, T("CheckBackup"), check.Deep is { } deep
@@ -162,7 +167,7 @@ internal static partial class VaultDialogs
         dialog.Action(actions, T("RestoreBackupTo"), async () =>
         {
             VaultBackupSet set = Selected();
-            if (context.Connection is not { } connection)
+            if (context.Connection is null)
                 throw new InvalidOperationException(T("RestoreNeedsUnlock"));
             if (ExplorerDialog.PickFolder(dialog, T("RestoreBackupTo"), "") is not { } picked)
                 return;
@@ -172,11 +177,13 @@ internal static partial class VaultDialogs
             string when = set.CreatedUtc.ToLocalTime().ToString("g", Culture);
             if (!ExplorerDialog.Message(dialog, T("RestoreBackupTo"), T("RestoreBackupConfirm", when, destination), T("RestoreBackupAction")))
                 return;
-            VaultConnectionOptions restoreTo = connection with { VaultPath = destination, KeyPath = RestoreKeyPath(connection, context.VaultPath, destination) };
+            if (!ChooseBackupAccess(dialog, context, destination, out VaultConnectionOptions? restoreTo) || restoreTo is null)
+                return;
             await dialog.RunAsync(T("RestoringBackup"), token => Task.Run(() =>
-                context.Toolkit.RestoreBackupAsync(Target(), restoreTo, context.VaultId, set.Id, null, token), token), canCancel: false);
-            restored = destination;
-            dialog.DialogResult = true;
+                context.Toolkit.RestoreBackupAsync(Target(), restoreTo, context.VaultId, set.Id, null, token), token));
+            restored = new RestoredBackupLocation(destination, restoreTo.KeyPath);
+            if (dialog.IsVisible)
+                dialog.DialogResult = true;
         });
 
         dialog.Loaded += async (_, _) =>
@@ -185,19 +192,63 @@ internal static partial class VaultDialogs
             {
                 await ReloadAsync();
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException)
             {
-                ExplorerDialog.Message(dialog, T("Backups"), ExplorerDialog.DescribeError(ex), error: true, allowLocked: true);
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (dialog.IsVisible)
+                    ExplorerDialog.Message(dialog, T("Backups"), ExplorerDialog.DescribeError(ex), error: true, allowLocked: true);
             }
             Populate();
         };
         Populate();
-        ExplorerDialog.Show(owner, dialog, allowLocked: true);
-        return restored;
+        return ExplorerDialog.Show(owner, dialog, allowLocked: true) ? restored : null;
+    }
+
+    private static bool ChooseBackupAccess(Window owner, BackupDialogContext context, string? destination, out VaultConnectionOptions? selection)
+    {
+        VaultConnectionOptions session = context.Connection!;
+        string title = destination is null ? T("CheckBackup") : T("RestoreBackupTo");
+        var dialog = new ExplorerDialog(title, "Unlock", T("Continue"));
+        string[] choices = destination is null
+            ? [T("BackupUseSession"), T("BackupOtherCredentials"), T("BackupCheckHashes")]
+            : [T("BackupUseSession"), T("BackupOtherCredentials")];
+        ComboBox choice = dialog.Choice(T("BackupAccess"), choices);
+        var fields = new StackPanel { Visibility = Visibility.Collapsed };
+        dialog.Body.Children.Add(fields);
+        PasswordField password = dialog.Password(T("VaultPassword"), fields);
+        TextBox key = dialog.PathField(T("BackupKeyFileOptional"), session.KeyPath ?? "",
+            value => ExplorerDialog.PickFile(dialog, T("SelectKeyContainer"), KeyFiles, value), fields);
+        PasswordField keyPassword = dialog.Password(T("KeyPasswordOptional"), fields);
+        choice.SelectionChanged += (_, _) => fields.Visibility = choice.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+
+        VaultConnectionOptions? access = null;
+        dialog.AcceptAsync = () =>
+        {
+            if (choice.SelectedIndex == 0)
+                access = session;
+            else if (choice.SelectedIndex == 1)
+                access = new VaultConnectionOptions(context.VaultPath, ExplorerDialog.Require(password.Value, T("VaultPasswordRequired")),
+                    ExplorerDialog.Optional(key.Text), EmptyPassword(keyPassword), session.AllowUnencryptedKey);
+
+            if (access is not null && destination is not null)
+            {
+                string? keyPath = access.KeyPath;
+                if (choice.SelectedIndex == 0 || string.Equals(keyPath, session.KeyPath, StringComparison.OrdinalIgnoreCase))
+                    keyPath = RestoreKeyPath(access, context.VaultPath, destination);
+                access = access with { VaultPath = destination, KeyPath = keyPath };
+            }
+            return Task.FromResult(true);
+        };
+        bool accepted = ExplorerDialog.Show(owner, dialog);
+        selection = accepted ? access : null;
+        return accepted;
     }
 
     /// <summary>A key kept inside the vault folder has its copy in the restored folder; any other key is used as it is.</summary>
-    internal static string? RestoreKeyPath(VaultConnectionOptions connection, string vaultPath, string destination)
+    private static string? RestoreKeyPath(VaultConnectionOptions connection, string vaultPath, string destination)
     {
         if (connection.KeyPath is not { } keyPath)
             return null;
@@ -240,7 +291,8 @@ internal static partial class VaultDialogs
             {
                 failure = ex;
             }
-            dialog.DialogResult = true;
+            if (dialog.IsVisible)
+                dialog.DialogResult = true;
         };
         ExplorerDialog.Show(owner, dialog, allowLocked: true);
         if (failure is not null)

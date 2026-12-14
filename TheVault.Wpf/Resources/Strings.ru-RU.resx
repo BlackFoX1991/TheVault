@@ -2358,4 +2358,22 @@
   <data name="BackupFailed" xml:space="preserve">
     <value>Не удалось создать копию: {0}</value>
   </data>
+  <data name="WorkspaceUnsyncedOnSwitch" xml:space="preserve">
+    <value>Некоторые изменения ещё не синхронизированы. Они останутся в рабочих папках. Перейти к другому хранилищу?</value>
+  </data>
+  <data name="BackupAccess" xml:space="preserve">
+    <value>Данные доступа к резервной копии</value>
+  </data>
+  <data name="BackupUseSession" xml:space="preserve">
+    <value>Использовать данные текущего сеанса</value>
+  </data>
+  <data name="BackupOtherCredentials" xml:space="preserve">
+    <value>Ввести другие данные доступа</value>
+  </data>
+  <data name="BackupCheckHashes" xml:space="preserve">
+    <value>Проверить только сохранённые файлы</value>
+  </data>
+  <data name="BackupKeyFileOptional" xml:space="preserve">
+    <value>Файл ключа (оставьте поле пустым для ключа владельца из резервной копии)</value>
+  </data>
 </root>

@@ -133,12 +133,8 @@ public partial class MainWindow
     }
 
     /// <summary>Opens <paramref name="session"/>; the vault shown so far is backed up first when it asks for that.</summary>
-    private async Task LeaveAndOpenAsync(VaultSessionContext session)
-    {
-        if (LeaveBackupPlan(session.Overview.VaultPath) is { } plan)
-            BackupBeforeLeaving(plan);
-        await RunAsync(T("OpeningVault"), options => OpenSessionAsync(session, options));
-    }
+    private Task LeaveAndOpenAsync(VaultSessionContext session) =>
+        RunAsync(T("OpeningVault"), options => OpenSessionAsync(session, options, backUpPrevious: true));
 
     private async Task OpenRecentAsync()
     {

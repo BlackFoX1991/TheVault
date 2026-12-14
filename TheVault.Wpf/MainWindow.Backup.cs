@@ -23,7 +23,7 @@ public partial class MainWindow
 
     /// <summary>No backup yet, or the last one is more than a week old.</summary>
     public bool BackupOverdueWarning => CurrentVaultPath is { } path
-        && (UiStateStore.Instance.GetBackupSettings(path) is not { LastBackupUtc: { } last } || DateTime.UtcNow - last > BackupOverdue);
+        && (UiStateStore.Instance.GetBackupSettings(path) is not { LastBackupUtc: { } last } || DateTime.UtcNow - last >= BackupOverdue);
 
     private void NotifyBackupStatus()
     {
@@ -56,7 +56,7 @@ public partial class MainWindow
         }
         if (!VaultDialogs.IsBackupTargetReachable(target))
         {
-            ExplorerDialog.Message(this, T("Backup"), T("BackupTargetUnreachable", target), warning: true);
+            ExplorerDialog.Message(this, T("Backup"), T("BackupTargetUnreachable", target), warning: true, allowLocked: true);
             return;
         }
         // Errors are shown here rather than by RunAsync, which stays quiet while the vault is locked.
@@ -98,15 +98,15 @@ public partial class MainWindow
         string vaultId = _session?.Overview.VaultId ?? _lockedVault!.Id;
         var context = new BackupDialogContext(vaultPath, vaultId, _toolkit, session?.Connection,
             (target, progress, token) => BackUpAsync(vaultPath, target, progress, token));
-        string? restored = VaultDialogs.Backups(this, context);
+        RestoredBackupLocation? restored = VaultDialogs.Backups(this, context);
         NotifyBackupStatus();
         if (restored is not null && session is not null
-            && ExplorerDialog.Message(this, T("Backups"), T("OpenRestoredVault", restored), T("OpenVault")))
+            && ExplorerDialog.Message(this, T("Backups"), T("OpenRestoredVault", restored.VaultPath), T("OpenVault")))
         {
             await OpenVaultAsync(new RecentVaultEntry
             {
-                VaultPath = restored,
-                KeyPath = VaultDialogs.RestoreKeyPath(session.Connection, session.Overview.VaultPath, restored)
+                VaultPath = restored.VaultPath,
+                KeyPath = restored.KeyPath
             });
         }
     }
@@ -118,7 +118,8 @@ public partial class MainWindow
     private (string VaultPath, string Target)? LeaveBackupPlan(string? nextVault = null)
     {
         if (CurrentVaultPath is not { } vaultPath
-            || (nextVault is not null && string.Equals(Path.GetFullPath(nextVault), Path.GetFullPath(vaultPath), StringComparison.OrdinalIgnoreCase))
+            || (nextVault is not null && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(nextVault)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(vaultPath)), StringComparison.OrdinalIgnoreCase))
             || UiStateStore.Instance.GetBackupSettings(vaultPath) is not { OnClose: true, Target: { } target })
         {
             return null;

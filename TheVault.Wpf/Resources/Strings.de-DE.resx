@@ -2358,4 +2358,22 @@ Der Tresor selbst wird nicht verändert; die Sicherung wird eine eigene Kopie.</
   <data name="BackupFailed" xml:space="preserve">
     <value>Die Sicherung ist fehlgeschlagen: {0}</value>
   </data>
+  <data name="WorkspaceUnsyncedOnSwitch" xml:space="preserve">
+    <value>Einige Änderungen sind noch nicht abgeglichen. Sie bleiben in den Arbeitsordnern erhalten. Trotzdem den Tresor wechseln?</value>
+  </data>
+  <data name="BackupAccess" xml:space="preserve">
+    <value>Zugangsdaten für die Sicherung</value>
+  </data>
+  <data name="BackupUseSession" xml:space="preserve">
+    <value>Zugangsdaten der aktuellen Sitzung verwenden</value>
+  </data>
+  <data name="BackupOtherCredentials" xml:space="preserve">
+    <value>Andere Zugangsdaten eingeben</value>
+  </data>
+  <data name="BackupCheckHashes" xml:space="preserve">
+    <value>Nur gespeicherte Dateien prüfen</value>
+  </data>
+  <data name="BackupKeyFileOptional" xml:space="preserve">
+    <value>Schlüsseldatei (leer lassen für den Eigentümerschlüssel aus der Sicherung)</value>
+  </data>
 </root>

@@ -38,7 +38,7 @@ public sealed partial class VaultService
                 await SaveIndexAsync(ctx, cancellationToken);
             }
         }
-        catch
+        catch when (!ctx.StateCommitted)
         {
             foreach (string objectName in writtenObjects)
             {

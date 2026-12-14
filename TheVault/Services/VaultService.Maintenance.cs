@@ -181,7 +181,7 @@ public sealed partial class VaultService
             metadata.Kdf = newKdf;
             await SaveMetadataAsync(vaultPath, metadata, newKey, CancellationToken.None);
             CommitStep("metadata");
-            CollectStateGarbage(vaultPath, metadata);
+            CollectCommittedStateGarbage(vaultPath, metadata);
             CommitStep("gc");
             // Re-stamp the anchor under the new key (its MAC is keyed by the vault key, which just changed).
             VaultAnchorStore.Record(FullPath(GetKeyPath(cli, vaultPath)), newKey, metadata);

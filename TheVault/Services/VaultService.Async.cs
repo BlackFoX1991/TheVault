@@ -1082,11 +1082,15 @@ public sealed partial class VaultService
         return report with { Warnings = warnings.ToList() };
     }
 
-    private async Task<VaultVerificationReport> VerifyStateAsync(CommandLine cli, CancellationToken cancellationToken, int? maxWorkers)
+    private async Task<VaultVerificationReport> VerifyStateAsync(CommandLine cli, CancellationToken cancellationToken, int? maxWorkers, bool useRollbackAnchor = true)
     {
         await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
-        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken, useRollbackAnchor);
+        return await VerifyContextAsync(ctx, cancellationToken, maxWorkers);
+    }
 
+    private static async Task<VaultVerificationReport> VerifyContextAsync(VaultContext ctx, CancellationToken cancellationToken, int? maxWorkers = null)
+    {
         // Force a full node enumeration so every segment's freshness digest is checked (the index
         // digest was already verified while loading). Point loads only check the segments they touch.
         // Enumerate explicitly: Nodes.Count is served from the maintained counter and would not load.
@@ -1429,7 +1433,7 @@ public sealed partial class VaultService
         return await CountJournalEntriesAsync(ctx.VaultPath, ctx.VaultKey, ctx.Metadata, cancellationToken);
     }
 
-    private async Task<VaultContext> LoadContextAsync(CommandLine cli, CancellationToken cancellationToken)
+    private async Task<VaultContext> LoadContextAsync(CommandLine cli, CancellationToken cancellationToken, bool useRollbackAnchor = true)
     {
         string vaultPath = FullPath(cli.Need("path"));
         string vaultPassword = cli.Need("pass");
@@ -1452,7 +1456,8 @@ public sealed partial class VaultService
             }
 
             _credentials?.StoreVaultKey(vaultPath, vaultPassword, metadata.Kdf, vaultKey);
-            VaultAnchorStore.VerifyNoRollback(keyPath, vaultKey, metadata);
+            if (useRollbackAnchor)
+                VaultAnchorStore.VerifyNoRollback(keyPath, vaultKey, metadata);
             VaultIndex index = await LoadIndexAsync(vaultPath, metadata, vaultKey, cancellationToken);
             bool allowRawPem = cli.Flag("allow-unencrypted-key");
             if (_credentials is not null)
@@ -1464,7 +1469,7 @@ public sealed partial class VaultService
                 identity = await VaultIdentity.LoadAsync(keyPath, password, allowRawPem, cancellationToken);
             }
 
-            return OpenContext(vaultPath, keyPath, metadata, index, identity, vaultKey, releaseIdentity);
+            return OpenContext(vaultPath, keyPath, metadata, index, identity, vaultKey, releaseIdentity, useRollbackAnchor);
         }
         catch
         {
@@ -1566,6 +1571,7 @@ public sealed partial class VaultService
     /// </summary>
     private static async Task SaveIndexAsync(VaultContext ctx, CancellationToken cancellationToken)
     {
+        ctx.StateCommitted = false;
         cancellationToken.ThrowIfCancellationRequested();
         // Expired trash leaves with this commit (catalog, records, journal entry); its objects after it.
         PurgeExpiredTrash(ctx);
@@ -1586,14 +1592,25 @@ public sealed partial class VaultService
 
         CommitStep("journal");
         await SaveMetadataAsync(ctx.VaultPath, ctx.Metadata, ctx.VaultKey, CancellationToken.None);
+        ctx.StateCommitted = true;
         CommitStep("metadata");
-        CollectStateGarbage(ctx.VaultPath, ctx.Metadata);
+        CollectCommittedStateGarbage(ctx.VaultPath, ctx.Metadata);
         DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, ctx.ObjectsToDeleteAfterCommit);
         ctx.ObjectsToDeleteAfterCommit.Clear();
         CommitStep("gc");
         // Advance the portable anti-rollback anchor next to the key to this freshly committed generation.
-        VaultAnchorStore.Record(ctx.KeyPath, ctx.VaultKey, ctx.Metadata);
+        if (ctx.UseRollbackAnchor)
+            VaultAnchorStore.Record(ctx.KeyPath, ctx.VaultKey, ctx.Metadata);
         WarnIfNearNonceBound(ctx.Metadata);
+    }
+
+    private static void CollectCommittedStateGarbage(string vaultPath, VaultMetadata metadata)
+    {
+        try { CollectStateGarbage(vaultPath, metadata); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            VaultOutput.Warn("The vault was saved, but old state could not be cleaned up: " + ex.Message);
+        }
     }
 
     /// <summary>
@@ -2501,7 +2518,11 @@ public sealed partial class VaultService
         _ = index;
         foreach (string objectName in objectNames.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.Ordinal))
         {
-            DeleteObjectIfPresent(vaultPath, objectName);
+            try { DeleteObjectIfPresent(vaultPath, objectName); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                VaultOutput.Warn("The vault was saved, but an unreferenced object could not be removed: " + ex.Message);
+            }
         }
     }
 
@@ -2557,7 +2578,7 @@ public sealed partial class VaultService
     /// Takes the vault's read lock. A pending rotation rollback is first completed under a short write
     /// lock, because readers must neither see the half-rotated state nor perform the rollback concurrently.
     /// </summary>
-    private static async Task<IAsyncDisposable> AcquireVaultReadAsync(string vaultPath, CancellationToken cancellationToken)
+    internal static async Task<IAsyncDisposable> AcquireVaultReadAsync(string vaultPath, CancellationToken cancellationToken)
     {
         if (VaultRotationRecovery.HasPendingRecovery(vaultPath))
         {

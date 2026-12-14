@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using TheVault.Api;
 using TheVault.Cli;
@@ -81,6 +82,63 @@ public sealed class BackupTests
         Assert.True(new FileInfo(journalCopy).Length > journalLength);
         Assert.True((await Toolkit.VerifyBackupAsync(Target(vault), setId: first.Set.Id)).IsValid);
         Assert.True((await Toolkit.VerifyBackupAsync(Target(vault))).IsValid);
+    }
+
+    [Fact]
+    public async Task Backup_RechecksStoredObjectsAndJournalBeforePublishing()
+    {
+        using TestVault vault = await CreateAsync();
+        VaultBackupResult first = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        string source = Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "objects")));
+        string hash = Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(source)));
+        string stored = Path.Combine(StoreFolder(vault), hash[..2], hash);
+        string oldJournal = Assert.Single(Directory.GetFiles(Path.Combine(first.Folder, "journal")));
+        await DamageFileAsync(stored);
+        await DamageFileAsync(oldJournal);
+        Assert.False((await Toolkit.VerifyBackupAsync(Target(vault), setId: first.Set.Id)).IsValid);
+
+        await vault.ImportTextAsync("/root/docs/b.txt", "bravo");
+        VaultBackupResult second = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+
+        Assert.Equal(await File.ReadAllBytesAsync(source), await File.ReadAllBytesAsync(stored));
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(second.Folder, "journal")).Length);
+        Assert.True((await Toolkit.VerifyBackupAsync(Target(vault), setId: second.Set.Id)).IsValid);
+        VaultBackupVerification firstCheck = await Toolkit.VerifyBackupAsync(Target(vault), setId: first.Set.Id);
+        Assert.Contains("journal/", Assert.Single(firstCheck.Problems), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Backup_ExcludesUnrelatedFilesAndPlaintextKeys()
+    {
+        using TestVault vault = await CreateAsync();
+        await File.WriteAllTextAsync(Path.Combine(vault.VaultPath, "notes.txt"), "unrelated plaintext");
+        await File.WriteAllTextAsync(Path.Combine(vault.VaultPath, "objects", "unrelated.txt"), "unrelated plaintext");
+        await File.WriteAllTextAsync(Path.Combine(vault.VaultPath, "keys", "raw.key.json"), "unencrypted key material");
+        string unrelatedSidecar = Path.Combine(vault.VaultPath, "keys", "other.pub.pem");
+        await File.WriteAllTextAsync(unrelatedSidecar, "unrelated plaintext");
+
+        VaultBackupResult backup = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        string staged = Path.Combine(vault.Root, "files");
+        await VaultBackupService.MaterializeAsync(Target(vault), backup.Set.VaultId, backup.Set.Id, staged, null, default);
+
+        Assert.False(File.Exists(Path.Combine(staged, "notes.txt")));
+        Assert.False(File.Exists(Path.Combine(staged, "objects", "unrelated.txt")));
+        Assert.Equal(["owner.key.json", "owner.key.pub.pem"], Directory.GetFiles(Path.Combine(staged, "keys"))
+            .Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task CancelledBackup_LeavesThePreviousSetAvailable()
+    {
+        using TestVault vault = await CreateAsync();
+        VaultBackupResult first = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        await vault.ImportTextAsync("/root/docs/b.txt", "bravo");
+        using var cancellation = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Toolkit.BackupAsync(
+            vault.VaultPath, Target(vault), new CancellingProgress(cancellation), cancellation.Token));
+
+        Assert.Equal(first.Set.Id, Assert.Single(await Toolkit.ListBackupsAsync(Target(vault))).Id);
+        Assert.True((await Toolkit.VerifyBackupAsync(Target(vault), setId: first.Set.Id)).IsValid);
     }
 
     [Fact]
@@ -173,6 +231,63 @@ public sealed class BackupTests
             Toolkit.RestoreBackupAsync(Target(vault), new VaultConnectionOptions(destination, "not the password")));
 
         Assert.False(Directory.Exists(destination));
+    }
+
+    [Fact]
+    public async Task Restore_WithWrongExternalKeyPassword_LeavesTheAnchorAndEmptyDestinationAlone()
+    {
+        using TestVault vault = await CreateAsync();
+        VaultBackupResult old = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        await vault.ImportTextAsync("/root/docs/b.txt", "newer");
+        string anchor = Path.Combine(vault.VaultPath, "keys", "owner.key.anchors.json");
+        byte[] before = await File.ReadAllBytesAsync(anchor);
+        string destination = Path.Combine(vault.Root, "empty-restore");
+        Directory.CreateDirectory(destination);
+
+        await Assert.ThrowsAnyAsync<KeyPasswordException>(() => Toolkit.RestoreBackupAsync(Target(vault),
+            new VaultConnectionOptions(destination, vault.VaultPassword, vault.KeyPath, "incorrect key password"), setId: old.Set.Id));
+
+        Assert.Empty(Directory.GetFileSystemEntries(destination));
+        Assert.Equal(before, await File.ReadAllBytesAsync(anchor));
+        await Toolkit.RestoreBackupAsync(Target(vault),
+            new VaultConnectionOptions(destination, vault.VaultPassword, vault.KeyPath), setId: old.Set.Id);
+        using var restored = new VaultClient(new VaultConnectionOptions(destination, vault.VaultPassword, vault.KeyPath));
+        Assert.Equal("alpha", Encoding.UTF8.GetString(await restored.ReadFileBytesAsync("/root/docs/a.txt")));
+        Assert.Contains((await restored.GetJournalAsync()).Entries, entry => entry.Type == "restore-backup" && entry.SignatureValid);
+    }
+
+    [Fact]
+    public async Task Restore_WithDamagedVaultContentOrCancellation_DoesNotPublishOrChangeTheAnchor()
+    {
+        using TestVault vault = await CreateAsync();
+        await DamageFileAsync(Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "objects"))));
+        VaultBackupResult backup = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        Assert.True((await Toolkit.VerifyBackupAsync(Target(vault), setId: backup.Set.Id)).IsValid);
+        string anchor = Path.Combine(vault.VaultPath, "keys", "owner.key.anchors.json");
+        byte[] before = await File.ReadAllBytesAsync(anchor);
+        string destination = Path.Combine(vault.Root, "restore");
+        var connection = new VaultConnectionOptions(destination, vault.VaultPassword, vault.KeyPath);
+
+        using var cancellation = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Toolkit.RestoreBackupAsync(Target(vault), connection,
+            setId: backup.Set.Id, progress: new CancellingProgress(cancellation), cancellationToken: cancellation.Token));
+        await Assert.ThrowsAnyAsync<Exception>(() => Toolkit.RestoreBackupAsync(Target(vault), connection, setId: backup.Set.Id));
+
+        Assert.False(Directory.Exists(destination));
+        Assert.Empty(Directory.GetDirectories(vault.Root, ".thevault-restore-*"));
+        Assert.Equal(before, await File.ReadAllBytesAsync(anchor));
+    }
+
+    private static async Task DamageFileAsync(string path)
+    {
+        byte[] bytes = await File.ReadAllBytesAsync(path);
+        bytes[^1] ^= 1;
+        await File.WriteAllBytesAsync(path, bytes);
+    }
+
+    private sealed class CancellingProgress(CancellationTokenSource cancellation) : IProgress<VaultOperationProgress>
+    {
+        public void Report(VaultOperationProgress value) => cancellation.Cancel();
     }
 
     [Fact]
