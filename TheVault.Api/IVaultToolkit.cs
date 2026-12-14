@@ -46,4 +46,28 @@ public interface IVaultToolkit
     /// older snapshot was restored intentionally). Requires the vault password in the connection.</summary>
     IReadOnlyList<string> ResetRollbackAnchor(VaultConnectionOptions connection);
     Task<IReadOnlyList<string>> ResetRollbackAnchorAsync(VaultConnectionOptions connection, CancellationToken cancellationToken = default);
+
+    /// <summary>Backs up the vault at <paramref name="vaultPath"/> into <paramref name="target"/>
+    /// (<c>&lt;target&gt;\TheVault-Backup\&lt;vault id&gt;</c>). Incremental and without password: the
+    /// encrypted files are copied as they are. Older backups are thinned out (7 days, 4 weeks, 12 months).
+    /// <paramref name="knownGeneration"/> (from an open session) is only recorded for display.</summary>
+    Task<VaultBackupResult> BackupAsync(string vaultPath, string target, IProgress<VaultOperationProgress>? progress = null,
+        CancellationToken cancellationToken = default, long? knownGeneration = null);
+
+    /// <summary>The backups under <paramref name="target"/>, oldest first. <paramref name="vaultId"/> may be
+    /// omitted when the folder holds backups of one vault only.</summary>
+    Task<IReadOnlyList<VaultBackupSet>> ListBackupsAsync(string target, string? vaultId = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Checks a backup (the newest unless <paramref name="setId"/> names one): every file present
+    /// and unchanged. With <paramref name="deepCheck"/> credentials it is also restored into a temporary
+    /// folder and verified there (<see cref="VaultConnectionOptions.VaultPath"/> is not used).</summary>
+    Task<VaultBackupVerification> VerifyBackupAsync(string target, string? vaultId = null, string? setId = null,
+        VaultConnectionOptions? deepCheck = null, IProgress<VaultOperationProgress>? progress = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Restores a backup into <see cref="VaultConnectionOptions.VaultPath"/> of
+    /// <paramref name="restoreTo"/>, a new or empty folder, and opens it with those credentials: the
+    /// caller's anti-rollback anchor re-trusts it, a signed restore-backup entry is recorded and the
+    /// vault is verified.</summary>
+    Task<VaultBackupRestoreResult> RestoreBackupAsync(string target, VaultConnectionOptions restoreTo, string? vaultId = null,
+        string? setId = null, IProgress<VaultOperationProgress>? progress = null, CancellationToken cancellationToken = default);
 }

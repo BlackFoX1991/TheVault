@@ -77,6 +77,18 @@ internal static class Program
                 case "upgrade-objects":
                     vaultService.UpgradeObjects(commandLine);
                     return;
+                case "backup":
+                    vaultService.Backup(commandLine);
+                    return;
+                case "backup-list":
+                    vaultService.BackupList(commandLine);
+                    return;
+                case "backup-verify":
+                    vaultService.BackupVerify(commandLine);
+                    return;
+                case "backup-restore":
+                    vaultService.BackupRestore(commandLine);
+                    return;
                 case "trash":
                     vaultService.Trash(commandLine);
                     return;
@@ -159,6 +171,12 @@ internal static class Program
     {
         // Scripted/non-interactive use keeps relying on the explicit options (no prompts possible).
         if (Console.IsInputRedirected)
+        {
+            return;
+        }
+
+        // Copying, listing and checking backups works on the encrypted files and needs no password.
+        if (cli.Command is "backup" or "backup-list" || (cli.Command is "backup-verify" && !cli.Flag("deep")))
         {
             return;
         }

@@ -123,7 +123,8 @@ internal static class VaultAnchorStore
         {
             throw new InvalidDataException(
                 $"Rollback detected: the vault is at generation {metadata.Generation} but the anchor next to the key recorded {entry.Generation}. " +
-                "The vault folder may have been restored from an older copy. If this is intentional, delete the anchor file to re-trust: " + anchorPath);
+                RestoreNote(metadata) +
+                "The vault folder may have been restored from an older copy. If this is intentional, re-trust it with 'reset-anchor' or delete the anchor file: " + anchorPath);
         }
 
         if (metadata.Generation == entry.Generation
@@ -131,8 +132,21 @@ internal static class VaultAnchorStore
         {
             throw new InvalidDataException(
                 "Rollback/fork detected: the vault is at the anchored generation but its journal head differs from the anchor next to the key. " +
-                "If this is intentional, delete the anchor file to re-trust: " + anchorPath);
+                RestoreNote(metadata) +
+                "If this is intentional, re-trust it with 'reset-anchor' or delete the anchor file: " + anchorPath);
         }
+    }
+
+    /// <summary>"This vault was restored from the backup of … on … by …" when the metadata records a restore.
+    /// Informational: anyone with the vault password could write it; the signed journal entry is the proof.</summary>
+    private static string RestoreNote(VaultMetadata metadata)
+    {
+        if (metadata.LastRestore is not { } restore)
+            return string.Empty;
+        static string Date(string value) => DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out DateTimeOffset time) ? time.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : value;
+        return $"This vault was restored from the backup of {Date(restore.BackupUtc)} on {Date(restore.RestoredUtc)} by " +
+            $"{restore.RestoredByName ?? restore.RestoredBy} (signed journal entry 'restore-backup'). ";
     }
 
     /// <summary>Records the vault's current generation in the anchor next to the key. Best-effort: any

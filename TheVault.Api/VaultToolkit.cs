@@ -210,6 +210,30 @@ public sealed class VaultToolkit : IVaultToolkit
             ("profile", request.Profile is { } profile ? ProfileOption(profile) : null));
     }
 
+    public Task<VaultBackupResult> BackupAsync(string vaultPath, string target, IProgress<VaultOperationProgress>? progress = null,
+        CancellationToken cancellationToken = default, long? knownGeneration = null) =>
+        VaultBackupService.BackupAsync(vaultPath, target, progress, cancellationToken, knownGeneration);
+
+    public Task<IReadOnlyList<VaultBackupSet>> ListBackupsAsync(string target, string? vaultId = null, CancellationToken cancellationToken = default) =>
+        VaultBackupService.ListAsync(target, vaultId, cancellationToken);
+
+    public async Task<VaultBackupVerification> VerifyBackupAsync(string target, string? vaultId = null, string? setId = null,
+        VaultConnectionOptions? deepCheck = null, IProgress<VaultOperationProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (deepCheck is null)
+            return await VaultBackupService.VerifyAsync(target, vaultId, setId, progress, cancellationToken);
+        CommandLine cli = VaultCommandLineFactory.ForConnection(deepCheck, "backup-verify", ("from", target), ("vault-id", vaultId), ("set", setId), ("deep", "true"));
+        return (await ConsoleCapture.CaptureAsync(() => _service.VerifyBackupAsync(cli, progress, cancellationToken))).Result;
+    }
+
+    public async Task<VaultBackupRestoreResult> RestoreBackupAsync(string target, VaultConnectionOptions restoreTo, string? vaultId = null,
+        string? setId = null, IProgress<VaultOperationProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        CommandLine cli = VaultCommandLineFactory.ForConnection(restoreTo, "backup-restore", ("from", target), ("to", restoreTo.VaultPath),
+            ("vault-id", vaultId), ("set", setId));
+        return (await ConsoleCapture.CaptureAsync(() => _service.RestoreBackupAsync(cli, progress, cancellationToken))).Result;
+    }
+
     private static CommandLine BuildCliForKeyGen(KeyGenerationRequest request) =>
         VaultCommandLineFactory.Create("keygen", ("key", request.KeyPath), ("pass", request.Password),
             ("profile", ProfileOption(request.Profile)),

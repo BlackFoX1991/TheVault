@@ -138,4 +138,23 @@ public sealed class VaultMetadata
     /// operation that never committed. <c>null</c> in layout 1.</summary>
     [JsonIgnore]
     public long? JournalLength { get; set; }
+
+    /// <summary>Set when the vault was restored from a backup; shown when a user's anti-rollback anchor
+    /// reports the older state the restore went back to.</summary>
+    [JsonIgnore]
+    public VaultRestoreInfo? LastRestore { get; set; }
+}
+
+/// <summary>Which backup a vault was restored from, when and by whom.</summary>
+public sealed class VaultRestoreInfo
+{
+    public string BackupId { get; set; } = string.Empty;
+
+    public string BackupUtc { get; set; } = string.Empty;
+
+    public string RestoredUtc { get; set; } = string.Empty;
+
+    public string RestoredBy { get; set; } = string.Empty;
+
+    public string? RestoredByName { get; set; }
 }

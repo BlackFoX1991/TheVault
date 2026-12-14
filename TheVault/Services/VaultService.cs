@@ -1290,6 +1290,7 @@ public sealed partial class VaultService : IDisposable
         public long? NodeCount { get; set; }
         public string? JournalFile { get; set; }
         public long? JournalLength { get; set; }
+        public VaultRestoreInfo? LastRestore { get; set; }
     }
 
     private static byte[] MetadataAad(string vaultId)
@@ -1312,7 +1313,8 @@ public sealed partial class VaultService : IDisposable
             JournalHeadHash = metadata.JournalHeadHash,
             NodeCount = metadata.NodeCount,
             JournalFile = metadata.JournalFile,
-            JournalLength = metadata.JournalLength
+            JournalLength = metadata.JournalLength,
+            LastRestore = metadata.LastRestore
         };
 
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(dto, JsonOptions.Compact);
@@ -1357,6 +1359,7 @@ public sealed partial class VaultService : IDisposable
         metadata.NodeCount = dto.NodeCount;
         metadata.JournalFile = dto.JournalFile;
         metadata.JournalLength = dto.JournalLength;
+        metadata.LastRestore = dto.LastRestore;
     }
 
     private static string NewObjectName()
