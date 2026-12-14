@@ -50,9 +50,10 @@ public interface IVaultToolkit
     /// <summary>Backs up the vault at <paramref name="vaultPath"/> into <paramref name="target"/>
     /// (<c>&lt;target&gt;\TheVault-Backup\&lt;vault id&gt;</c>). Incremental and without password: the
     /// encrypted files are copied as they are. Older backups are thinned out (7 days, 4 weeks, 12 months).
-    /// <paramref name="knownGeneration"/> (from an open session) is only recorded for display.</summary>
+    /// The generation of <paramref name="knownState"/> (<see cref="VaultOverview.StateStamp"/> of an open session)
+    /// is recorded for display while the vault is still in that state.</summary>
     Task<VaultBackupResult> BackupAsync(string vaultPath, string target, IProgress<VaultOperationProgress>? progress = null,
-        CancellationToken cancellationToken = default, long? knownGeneration = null);
+        CancellationToken cancellationToken = default, VaultStateStamp? knownState = null);
 
     /// <summary>The backups under <paramref name="target"/>, oldest first. <paramref name="vaultId"/> may be
     /// omitted when the folder holds backups of one vault only.</summary>

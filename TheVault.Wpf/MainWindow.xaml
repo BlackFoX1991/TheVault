@@ -172,6 +172,12 @@
                     <r:RibbonButton Label="{local:Tr Journal}" Command="{Binding Commands[Journal]}" LargeImageSource="{DynamicResource JournalIcon}" SmallImageSource="{DynamicResource JournalIcon}"
                                     ToolTip="{local:Tr TooltipJournal}"/>
                 </r:RibbonGroup>
+                <r:RibbonGroup Header="{local:Tr Backup}">
+                    <r:RibbonButton Label="{local:Tr BackupNow}" Command="{Binding Commands[BackupNow]}" LargeImageSource="{DynamicResource ExportIcon}" SmallImageSource="{DynamicResource ExportIcon}"
+                                    ToolTip="{local:Tr TooltipBackupNow}"/>
+                    <r:RibbonButton Label="{local:Tr BackupsMenu}" Command="{Binding Commands[Backups]}" LargeImageSource="{DynamicResource HistoryIcon}" SmallImageSource="{DynamicResource HistoryIcon}"
+                                    ToolTip="{local:Tr TooltipBackups}"/>
+                </r:RibbonGroup>
                 <r:RibbonGroup Header="{local:Tr Keys}">
                     <r:RibbonButton Label="{local:Tr Generate}" Command="{Binding Commands[GenerateKey]}" LargeImageSource="{DynamicResource KeyIcon}" SmallImageSource="{DynamicResource KeyIcon}"
                                     ToolTip="{local:Tr TooltipGenerateKey}"/>
@@ -479,6 +485,25 @@
                         <TextBlock Grid.Column="1" Text="{Binding OperationStatus}" Foreground="{DynamicResource MutedBrush}"
                                    Margin="14,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding OperationStatus}"/>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Backups]}" Margin="0,0,12,0"
+                                    ToolTip="{local:Tr TooltipBackupStatus}" Visibility="{Binding HasBackupStatus, Converter={StaticResource VisibleWhen}}"
+                                    AutomationProperties.Name="{local:Tr Backups}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Source="{DynamicResource HistoryIcon}" Width="16" Height="16" Margin="0,0,6,0"/>
+                                    <TextBlock Text="{Binding BackupStatus}" VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding BackupOverdueWarning}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Button>
                             <Button Style="{StaticResource FlatButton}" Command="{Binding Commands[Trash]}" Margin="0,0,12,0"
                                     ToolTip="{local:Tr TooltipTrash}" Visibility="{Binding HasTrash, Converter={StaticResource VisibleWhen}}"
                                     AutomationProperties.Name="{local:Tr Trash}">

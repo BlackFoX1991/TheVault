@@ -26,5 +26,12 @@ public sealed record VaultBackupVerification(VaultBackupSet Set, int FilesChecke
     public bool IsValid => Problems.Count == 0;
 }
 
+/// <summary>
+/// The state an open session knows: its generation, and the metadata MAC of <c>vault.json</c> it was read
+/// from. A backup records the generation only while <c>vault.json</c> still carries that MAC, so a change made
+/// elsewhere in the meantime never gets a stale number.
+/// </summary>
+public sealed record VaultStateStamp(long Generation, string MetadataMac);
+
 /// <summary>Result of restoring a backup into a new folder.</summary>
 public sealed record VaultBackupRestoreResult(VaultBackupSet Set, string VaultPath, VaultVerificationReport Report);

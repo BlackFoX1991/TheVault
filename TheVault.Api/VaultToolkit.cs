@@ -211,8 +211,8 @@ public sealed class VaultToolkit : IVaultToolkit
     }
 
     public Task<VaultBackupResult> BackupAsync(string vaultPath, string target, IProgress<VaultOperationProgress>? progress = null,
-        CancellationToken cancellationToken = default, long? knownGeneration = null) =>
-        VaultBackupService.BackupAsync(vaultPath, target, progress, cancellationToken, knownGeneration);
+        CancellationToken cancellationToken = default, VaultStateStamp? knownState = null) =>
+        VaultBackupService.BackupAsync(vaultPath, target, progress, cancellationToken, knownState);
 
     public Task<IReadOnlyList<VaultBackupSet>> ListBackupsAsync(string target, string? vaultId = null, CancellationToken cancellationToken = default) =>
         VaultBackupService.ListAsync(target, vaultId, cancellationToken);

@@ -2209,4 +2209,153 @@ Was {0} bisher lesen konnte, kann bereits kopiert worden sein. Ab jetzt geschrie
   <data name="ProgramFilter" xml:space="preserve">
     <value>Programme (*.exe)|*.exe</value>
   </data>
+  <data name="Backup" xml:space="preserve">
+    <value>Sicherung</value>
+  </data>
+  <data name="Backups" xml:space="preserve">
+    <value>Sicherungen</value>
+  </data>
+  <data name="BackupNow" xml:space="preserve">
+    <value>Jetzt sichern</value>
+  </data>
+  <data name="BackupsMenu" xml:space="preserve">
+    <value>Sicherungen …</value>
+  </data>
+  <data name="TooltipBackupNow" xml:space="preserve">
+    <value>Die verschlüsselten Tresordateien in den Sicherungsordner kopieren. Kopiert wird nur, was sich seit der letzten Sicherung geändert hat; ein Passwort ist nicht nötig.</value>
+  </data>
+  <data name="TooltipBackups" xml:space="preserve">
+    <value>Sicherungen dieses Tresors anzeigen, prüfen und wiederherstellen und festlegen, wohin sie gehen.</value>
+  </data>
+  <data name="TooltipBackupStatus" xml:space="preserve">
+    <value>Sicherungen dieses Tresors. Zum Öffnen klicken.</value>
+  </data>
+  <data name="BackingUp" xml:space="preserve">
+    <value>Tresor wird gesichert …</value>
+  </data>
+  <data name="BackingUpPercent" xml:space="preserve">
+    <value>Tresor wird gesichert … {0} %</value>
+  </data>
+  <data name="BackupDone" xml:space="preserve">
+    <value>Sicherung fertig: {0} neue Datei(en), {1} hinzugekommen.</value>
+  </data>
+  <data name="LastBackup" xml:space="preserve">
+    <value>Letzte Sicherung: {0}</value>
+  </data>
+  <data name="NoBackupYet" xml:space="preserve">
+    <value>Noch nicht gesichert</value>
+  </data>
+  <data name="JustNow" xml:space="preserve">
+    <value>gerade eben</value>
+  </data>
+  <data name="MinutesAgo" xml:space="preserve">
+    <value>vor {0} Min.</value>
+  </data>
+  <data name="HoursAgo" xml:space="preserve">
+    <value>vor {0} Std.</value>
+  </data>
+  <data name="DaysAgo" xml:space="preserve">
+    <value>vor {0} Tagen</value>
+  </data>
+  <data name="BackupTargetUnreachable" xml:space="preserve">
+    <value>Der Sicherungsordner {0} ist nicht erreichbar. Schließen Sie das Laufwerk an oder wählen Sie unter „Sicherungen …“ einen anderen Ordner.</value>
+  </data>
+  <data name="BackupTargetUnreachableOnClose" xml:space="preserve">
+    <value>Der Sicherungsordner {0} ist nicht erreichbar; es wurde nicht gesichert.</value>
+  </data>
+  <data name="ChooseBackupFolder" xml:space="preserve">
+    <value>Sicherungsordner wählen</value>
+  </data>
+  <data name="BackupTargetInsideVault" xml:space="preserve">
+    <value>Der Sicherungsordner darf nicht im Tresorordner liegen.</value>
+  </data>
+  <data name="BackupTargetSameDrive" xml:space="preserve">
+    <value>Dieser Ordner liegt auf demselben Laufwerk wie der Tresor. Fällt das Laufwerk aus, sind Tresor und Sicherungen zusammen verloren. Den Ordner trotzdem verwenden?</value>
+  </data>
+  <data name="UseFolderAnyway" xml:space="preserve">
+    <value>Trotzdem verwenden</value>
+  </data>
+  <data name="BackupsDescription" xml:space="preserve">
+    <value>Sicherungen enthalten die verschlüsselten Tresordateien unverändert; zum Sichern ist kein Passwort nötig. Ältere Sicherungen werden ausgedünnt: alle der letzten 7 Tage, danach eine pro Woche für 4 Wochen und eine pro Monat für 12 Monate.</value>
+  </data>
+  <data name="BackupFolderLabel" xml:space="preserve">
+    <value>Sicherungsordner: {0}</value>
+  </data>
+  <data name="NoBackupFolder" xml:space="preserve">
+    <value>Noch kein Sicherungsordner gewählt.</value>
+  </data>
+  <data name="ChangeBackupFolder" xml:space="preserve">
+    <value>Ordner ändern …</value>
+  </data>
+  <data name="OpenBackupFolder" xml:space="preserve">
+    <value>Ordner öffnen</value>
+  </data>
+  <data name="BackupOnClose" xml:space="preserve">
+    <value>Sichern, wenn TheVault beendet oder ein anderer Tresor geöffnet wird</value>
+  </data>
+  <data name="BackupDate" xml:space="preserve">
+    <value>Datum</value>
+  </data>
+  <data name="Computer" xml:space="preserve">
+    <value>Computer</value>
+  </data>
+  <data name="GenerationColumn" xml:space="preserve">
+    <value>Generation</value>
+  </data>
+  <data name="AddedColumn" xml:space="preserve">
+    <value>Neu gespeichert</value>
+  </data>
+  <data name="NoBackups" xml:space="preserve">
+    <value>In diesem Ordner gibt es noch keine Sicherungen.</value>
+  </data>
+  <data name="ReadingBackups" xml:space="preserve">
+    <value>Sicherungen werden gelesen …</value>
+  </data>
+  <data name="SelectBackup" xml:space="preserve">
+    <value>Bitte zuerst eine Sicherung auswählen.</value>
+  </data>
+  <data name="CheckBackup" xml:space="preserve">
+    <value>Prüfen</value>
+  </data>
+  <data name="CheckingBackup" xml:space="preserve">
+    <value>Sicherung wird geprüft …</value>
+  </data>
+  <data name="BackupCheckOk" xml:space="preserve">
+    <value>Die Sicherung vom {0} ist vollständig und unverändert ({1} Dateien).</value>
+  </data>
+  <data name="BackupCheckOkDeep" xml:space="preserve">
+    <value>Die Sicherung vom {0} ist vollständig und unverändert ({1} Dateien). Eine Testwiederherstellung hat {2} Datei(en) bestätigt.</value>
+  </data>
+  <data name="BackupCheckFailed" xml:space="preserve">
+    <value>Die Sicherung vom {0} hat Fehler:{1}{2}</value>
+  </data>
+  <data name="RestoreBackupTo" xml:space="preserve">
+    <value>Wiederherstellen in …</value>
+  </data>
+  <data name="RestoreBackupAction" xml:space="preserve">
+    <value>Wiederherstellen</value>
+  </data>
+  <data name="RestoringBackup" xml:space="preserve">
+    <value>Sicherung wird wiederhergestellt …</value>
+  </data>
+  <data name="RestoreNeedsUnlock" xml:space="preserve">
+    <value>Entsperren Sie den Tresor, um eine Sicherung wiederherzustellen: Der wiederhergestellte Tresor wird mit Ihrem Passwort und Schlüssel geöffnet.</value>
+  </data>
+  <data name="RestoreBackupConfirm" xml:space="preserve">
+    <value>Die Sicherung vom {0} nach {1} wiederherstellen?
+
+Der Tresor selbst wird nicht verändert; die Sicherung wird eine eigene Kopie.</value>
+  </data>
+  <data name="OpenRestoredVault" xml:space="preserve">
+    <value>Die Sicherung wurde nach {0} wiederhergestellt. Jetzt öffnen?</value>
+  </data>
+  <data name="BackupBeforeClosing" xml:space="preserve">
+    <value>Vor dem Schließen wird nach {0} gesichert.</value>
+  </data>
+  <data name="Skip" xml:space="preserve">
+    <value>Überspringen</value>
+  </data>
+  <data name="BackupFailed" xml:space="preserve">
+    <value>Die Sicherung ist fehlgeschlagen: {0}</value>
+  </data>
 </root>

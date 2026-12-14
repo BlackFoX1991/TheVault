@@ -249,7 +249,9 @@ internal sealed class ExplorerDialog : Window
         return button;
     }
 
-    internal async Task RunAsync(string title, Func<CancellationToken, Task> work, bool canCancel = true)
+    internal void SetBusyText(string text) => _busyText.Text = text;
+
+    internal async Task RunAsync(string title, Func<CancellationToken, Task> work, bool canCancel = true, string? cancelText = null)
     {
         using CancellationTokenSource cancellation = new();
         _busy = cancellation;
@@ -261,7 +263,7 @@ internal sealed class ExplorerDialog : Window
         _progress.Visibility = Visibility.Visible;
         Body.IsEnabled = _primary.IsEnabled = false;
         _cancel.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
-        _cancel.Content = T("CancelOperation");
+        _cancel.Content = cancelText ?? T("CancelOperation");
         _close.IsEnabled = canCancel;
         try { await work(cancellation.Token); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -392,7 +394,7 @@ internal sealed class ExplorerDialog : Window
     }
 
     internal static bool Message(Window owner, string title, string message, string? action = null,
-        bool warning = false, bool error = false)
+        bool warning = false, bool error = false, bool allowLocked = false)
     {
         var dialog = new ExplorerDialog(title, warning || error ? "Info" : "Shield", action ?? T("Close"),
             width: 525, cancel: action is null ? null : T("Cancel"), destructive: warning);
@@ -401,7 +403,7 @@ internal sealed class ExplorerDialog : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 4, 0, 4) };
         if (error) text.SetResourceReference(ForegroundProperty, "DangerBrush");
         dialog.Body.Children.Add(text);
-        return Show(owner, dialog);
+        return Show(owner, dialog, allowLocked);
     }
 
     internal static string? PickFolder(Window owner, string title, string value)

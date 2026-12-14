@@ -84,6 +84,31 @@ public sealed class BackupTests
     }
 
     [Fact]
+    public async Task Generation_IsRecordedOnlyWhileTheVaultIsStillInTheKnownState()
+    {
+        using TestVault vault = await CreateAsync();
+        using TheVault.Api.VaultClient client = vault.Client();
+        VaultOverview overview = await client.GetOverviewAsync();
+        VaultStateStamp stamp = Assert.IsType<VaultStateStamp>(overview.StateStamp);
+        VaultBackupResult current = await Toolkit.BackupAsync(vault.VaultPath, Target(vault), knownState: stamp);
+        Assert.Equal(overview.Generation, current.Set.Generation);
+
+        // Changed elsewhere after the overview was read: the old generation must not be recorded.
+        await vault.ImportTextAsync("/root/docs/later.txt", "later");
+        VaultService.ClockOverride.Value = new ManualClock { Now = VaultService.UtcNow.AddMinutes(1) };
+        try
+        {
+            VaultBackupResult stale = await Toolkit.BackupAsync(vault.VaultPath, Target(vault), knownState: stamp);
+            Assert.Null(stale.Set.Generation);
+            Assert.Null(Assert.Single(await Toolkit.ListBackupsAsync(Target(vault)), set => set.Id == stale.Set.Id).Generation);
+        }
+        finally
+        {
+            VaultService.ClockOverride.Value = null;
+        }
+    }
+
+    [Fact]
     public async Task Restore_GivesTheSameVault_WithVersionsAndTrash_AndASignedEntry()
     {
         var clock = new ManualClock();

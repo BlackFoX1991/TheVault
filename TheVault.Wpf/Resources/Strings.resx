@@ -2209,4 +2209,153 @@ Anything {0} could read so far may already have been copied. Versions written fr
   <data name="ProgramFilter" xml:space="preserve">
     <value>Programs (*.exe)|*.exe</value>
   </data>
+  <data name="Backup" xml:space="preserve">
+    <value>Backup</value>
+  </data>
+  <data name="Backups" xml:space="preserve">
+    <value>Backups</value>
+  </data>
+  <data name="BackupNow" xml:space="preserve">
+    <value>Back up now</value>
+  </data>
+  <data name="BackupsMenu" xml:space="preserve">
+    <value>Backups…</value>
+  </data>
+  <data name="TooltipBackupNow" xml:space="preserve">
+    <value>Copy the encrypted vault files to the backup folder. Only what changed since the last backup is copied; no password is needed.</value>
+  </data>
+  <data name="TooltipBackups" xml:space="preserve">
+    <value>Show, check and restore the backups of this vault, and choose where they go.</value>
+  </data>
+  <data name="TooltipBackupStatus" xml:space="preserve">
+    <value>Backups of this vault. Click to open.</value>
+  </data>
+  <data name="BackingUp" xml:space="preserve">
+    <value>Backing up the vault…</value>
+  </data>
+  <data name="BackingUpPercent" xml:space="preserve">
+    <value>Backing up the vault… {0} %</value>
+  </data>
+  <data name="BackupDone" xml:space="preserve">
+    <value>Backup done: {0} new file(s), {1} added.</value>
+  </data>
+  <data name="LastBackup" xml:space="preserve">
+    <value>Last backup: {0}</value>
+  </data>
+  <data name="NoBackupYet" xml:space="preserve">
+    <value>Not backed up yet</value>
+  </data>
+  <data name="JustNow" xml:space="preserve">
+    <value>just now</value>
+  </data>
+  <data name="MinutesAgo" xml:space="preserve">
+    <value>{0} min ago</value>
+  </data>
+  <data name="HoursAgo" xml:space="preserve">
+    <value>{0} h ago</value>
+  </data>
+  <data name="DaysAgo" xml:space="preserve">
+    <value>{0} days ago</value>
+  </data>
+  <data name="BackupTargetUnreachable" xml:space="preserve">
+    <value>The backup folder {0} is not reachable. Connect the drive, or choose another folder under Backups….</value>
+  </data>
+  <data name="BackupTargetUnreachableOnClose" xml:space="preserve">
+    <value>The backup folder {0} is not reachable, so no backup was made.</value>
+  </data>
+  <data name="ChooseBackupFolder" xml:space="preserve">
+    <value>Choose the backup folder</value>
+  </data>
+  <data name="BackupTargetInsideVault" xml:space="preserve">
+    <value>The backup folder must not be inside the vault folder.</value>
+  </data>
+  <data name="BackupTargetSameDrive" xml:space="preserve">
+    <value>This folder is on the same drive as the vault. If that drive fails, the vault and its backups are lost together. Use this folder anyway?</value>
+  </data>
+  <data name="UseFolderAnyway" xml:space="preserve">
+    <value>Use anyway</value>
+  </data>
+  <data name="BackupsDescription" xml:space="preserve">
+    <value>Backups hold the encrypted vault files as they are, so no password is needed to make them. Older backups are thinned out: all of the last 7 days, then one per week for 4 weeks and one per month for 12 months.</value>
+  </data>
+  <data name="BackupFolderLabel" xml:space="preserve">
+    <value>Backup folder: {0}</value>
+  </data>
+  <data name="NoBackupFolder" xml:space="preserve">
+    <value>No backup folder chosen yet.</value>
+  </data>
+  <data name="ChangeBackupFolder" xml:space="preserve">
+    <value>Change folder…</value>
+  </data>
+  <data name="OpenBackupFolder" xml:space="preserve">
+    <value>Open folder</value>
+  </data>
+  <data name="BackupOnClose" xml:space="preserve">
+    <value>Back up when TheVault closes or another vault is opened</value>
+  </data>
+  <data name="BackupDate" xml:space="preserve">
+    <value>Date</value>
+  </data>
+  <data name="Computer" xml:space="preserve">
+    <value>Computer</value>
+  </data>
+  <data name="GenerationColumn" xml:space="preserve">
+    <value>Generation</value>
+  </data>
+  <data name="AddedColumn" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="NoBackups" xml:space="preserve">
+    <value>No backups in this folder yet.</value>
+  </data>
+  <data name="ReadingBackups" xml:space="preserve">
+    <value>Reading the backups…</value>
+  </data>
+  <data name="SelectBackup" xml:space="preserve">
+    <value>Select a backup first.</value>
+  </data>
+  <data name="CheckBackup" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="CheckingBackup" xml:space="preserve">
+    <value>Checking the backup…</value>
+  </data>
+  <data name="BackupCheckOk" xml:space="preserve">
+    <value>The backup of {0} is complete and unchanged ({1} files).</value>
+  </data>
+  <data name="BackupCheckOkDeep" xml:space="preserve">
+    <value>The backup of {0} is complete and unchanged ({1} files). A test restore verified {2} file(s).</value>
+  </data>
+  <data name="BackupCheckFailed" xml:space="preserve">
+    <value>The backup of {0} has problems:{1}{2}</value>
+  </data>
+  <data name="RestoreBackupTo" xml:space="preserve">
+    <value>Restore to…</value>
+  </data>
+  <data name="RestoreBackupAction" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="RestoringBackup" xml:space="preserve">
+    <value>Restoring the backup…</value>
+  </data>
+  <data name="RestoreNeedsUnlock" xml:space="preserve">
+    <value>Unlock the vault to restore a backup: the restored vault is opened with your password and key.</value>
+  </data>
+  <data name="RestoreBackupConfirm" xml:space="preserve">
+    <value>Restore the backup of {0} into {1}?
+
+The vault itself is not changed; the backup becomes a separate copy.</value>
+  </data>
+  <data name="OpenRestoredVault" xml:space="preserve">
+    <value>The backup was restored to {0}. Open it now?</value>
+  </data>
+  <data name="BackupBeforeClosing" xml:space="preserve">
+    <value>Backing up to {0} before closing.</value>
+  </data>
+  <data name="Skip" xml:space="preserve">
+    <value>Skip</value>
+  </data>
+  <data name="BackupFailed" xml:space="preserve">
+    <value>The backup failed: {0}</value>
+  </data>
 </root>

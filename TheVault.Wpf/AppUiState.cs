@@ -38,6 +38,21 @@ internal sealed class AppUiState
     public string EntryListViewMode { get; set; } = nameof(LayoutMode.Details);
 
     public List<RecentVaultEntry> RecentVaults { get; set; } = new();
+
+    /// <summary>Backup settings per vault on this computer, keyed by the full vault path. Kept apart from
+    /// <see cref="RecentVaults"/> so clearing the recent list does not forget where backups go.</summary>
+    public Dictionary<string, VaultBackupSettings> Backups { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+internal sealed class VaultBackupSettings
+{
+    /// <summary>Folder that receives the backups (they go to <c>TheVault-Backup\&lt;vault id&gt;</c> inside it).</summary>
+    public string? Target { get; set; }
+
+    /// <summary>Back up when TheVault closes or another vault is opened.</summary>
+    public bool OnClose { get; set; } = true;
+
+    public DateTime? LastBackupUtc { get; set; }
 }
 
 internal enum LayoutMode { Details, List, Tiles }

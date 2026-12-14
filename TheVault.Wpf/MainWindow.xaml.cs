@@ -295,7 +295,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         foreach (string property in new[] { nameof(HasSession), nameof(ShowWelcome), nameof(IsLocked), nameof(ShowEmptyFolder),
             nameof(WindowTitle), nameof(TitleDetail), nameof(ListingTitle), nameof(VaultStatus), nameof(StatusIcon), nameof(SecurityStatus),
             nameof(SecurityBackground), nameof(SecurityForeground), nameof(CanCancel), nameof(ShowOperationProgress), nameof(ItemStatus),
-            nameof(HasTrash), nameof(TrashStatus) })
+            nameof(HasTrash), nameof(TrashStatus), nameof(HasBackupStatus), nameof(BackupStatus), nameof(BackupOverdueWarning) })
             Changed(property);
 
         CommandManager.InvalidateRequerySuggested();
@@ -857,8 +857,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             e.Cancel = true;
         if (!e.Cancel && _editorWindow?.ConfirmCloseWindow() == false)
             e.Cancel = true;
-        if (!e.Cancel)
+        if (!e.Cancel && !_closeBackupDone)
+        {
             CloseWorkspaces();
+            _closeBackupDone = true;
+            if (LeaveBackupPlan() is { } plan)
+                BackupBeforeLeaving(plan);
+        }
         if (!e.Cancel && UiStateStore.Instance.RememberWindowLayout)
         {
             Rect bounds = RestoreBounds;

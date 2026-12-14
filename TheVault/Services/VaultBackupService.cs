@@ -32,11 +32,12 @@ public static class VaultBackupService
 
     /// <summary>
     /// Backs up the vault at <paramref name="vaultPath"/> into <paramref name="target"/>. Holds the vault's
-    /// read lock throughout, so no write can change the vault while it is copied. <paramref name="knownGeneration"/>
-    /// is only recorded for display (an open session knows it).
+    /// read lock throughout, so no write can change the vault while it is copied. The generation of
+    /// <paramref name="knownState"/> (from an open session) is recorded for display when <c>vault.json</c>
+    /// still is the state it was read from.
     /// </summary>
     public static async Task<VaultBackupResult> BackupAsync(string vaultPath, string target, IProgress<VaultOperationProgress>? progress = null,
-        CancellationToken cancellationToken = default, long? knownGeneration = null)
+        CancellationToken cancellationToken = default, VaultStateStamp? knownState = null)
     {
         vaultPath = Path.GetFullPath(vaultPath);
         target = Path.GetFullPath(target);
@@ -44,7 +45,11 @@ public static class VaultBackupService
             throw new InvalidOperationException("The backup target must not be inside the vault folder.");
 
         await using IAsyncDisposable access = await VaultAccessCoordinator.AcquireReadAsync(vaultPath, cancellationToken);
-        string vaultId = await ReadVaultIdAsync(vaultPath, cancellationToken);
+        VaultMetadata metadata = await ReadMetadataAsync(vaultPath, cancellationToken);
+        string vaultId = metadata.VaultId;
+        long? generation = knownState is not null && string.Equals(knownState.MetadataMac, metadata.MetadataMacBase64, StringComparison.Ordinal)
+            ? knownState.Generation
+            : null;
         string root = Path.Combine(target, RootFolderName, vaultId);
         Directory.CreateDirectory(root);
         using FileStream folderLock = await LockFolderAsync(root, cancellationToken);
@@ -66,7 +71,7 @@ public static class VaultBackupService
             VaultId = vaultId,
             CreatedUtc = now.ToString("O", CultureInfo.InvariantCulture),
             Machine = Environment.MachineName,
-            Generation = knownGeneration
+            Generation = generation
         };
 
         int filesAdded = 0;
@@ -550,7 +555,7 @@ public static class VaultBackupService
             set.Files.Count + set.Journals.Count, set.Files.Sum(file => file.Size) + set.Journals.Sum(journal => journal.Length), set.AddedBytes,
             set.Generation);
 
-    private static async Task<string> ReadVaultIdAsync(string vaultPath, CancellationToken cancellationToken)
+    private static async Task<VaultMetadata> ReadMetadataAsync(string vaultPath, CancellationToken cancellationToken)
     {
         string metadataPath = Path.Combine(vaultPath, "vault.json");
         if (!File.Exists(metadataPath))
@@ -560,7 +565,7 @@ public static class VaultBackupService
             ?? throw new InvalidDataException("vault.json is unreadable.");
         if (string.IsNullOrWhiteSpace(metadata.VaultId) || !metadata.VaultId.All(char.IsAsciiLetterOrDigit))
             throw new InvalidDataException("vault.json names no valid vault id.");
-        return metadata.VaultId;
+        return metadata;
     }
 
     /// <summary>One backup at a time per backup folder (the GUI on close and a CLI run, say).</summary>

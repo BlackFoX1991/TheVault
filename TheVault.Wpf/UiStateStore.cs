@@ -261,6 +261,49 @@ internal sealed class UiStateStore
         }
     }
 
+    /// <summary>The backup settings of a vault, or <c>null</c> when none were made on this computer.</summary>
+    public VaultBackupSettings? GetBackupSettings(string vaultPath)
+    {
+        lock (_sync)
+        {
+            return FindBackupSettings(NormalizePath(vaultPath)) is { } settings
+                ? new VaultBackupSettings { Target = settings.Target, OnClose = settings.OnClose, LastBackupUtc = settings.LastBackupUtc }
+                : null;
+        }
+    }
+
+    public void SaveBackupSettings(string vaultPath, string? target, bool onClose)
+    {
+        lock (_sync)
+        {
+            VaultBackupSettings settings = FindOrAddBackupSettings(NormalizePath(vaultPath));
+            settings.Target = string.IsNullOrWhiteSpace(target) ? null : NormalizePath(target);
+            settings.OnClose = onClose;
+            PersistState();
+        }
+    }
+
+    public void RecordBackup(string vaultPath, DateTime utc)
+    {
+        lock (_sync)
+        {
+            FindOrAddBackupSettings(NormalizePath(vaultPath)).LastBackupUtc = utc;
+            PersistState();
+        }
+    }
+
+    private VaultBackupSettings? FindBackupSettings(string normalizedVaultPath) =>
+        _state.Backups.FirstOrDefault(pair => string.Equals(pair.Key, normalizedVaultPath, StringComparison.OrdinalIgnoreCase)).Value;
+
+    private VaultBackupSettings FindOrAddBackupSettings(string normalizedVaultPath)
+    {
+        if (FindBackupSettings(normalizedVaultPath) is { } existing)
+            return existing;
+        var settings = new VaultBackupSettings();
+        _state.Backups[normalizedVaultPath] = settings;
+        return settings;
+    }
+
     public void RememberRecentVault(string vaultPath, string? keyPath, string? name = null, bool preferExternalKey = false)
     {
         if (string.IsNullOrWhiteSpace(vaultPath))

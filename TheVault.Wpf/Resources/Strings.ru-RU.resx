@@ -2209,4 +2209,153 @@
   <data name="ProgramFilter" xml:space="preserve">
     <value>Программы (*.exe)|*.exe</value>
   </data>
+  <data name="Backup" xml:space="preserve">
+    <value>Резервное копирование</value>
+  </data>
+  <data name="Backups" xml:space="preserve">
+    <value>Резервные копии</value>
+  </data>
+  <data name="BackupNow" xml:space="preserve">
+    <value>Создать копию</value>
+  </data>
+  <data name="BackupsMenu" xml:space="preserve">
+    <value>Резервные копии…</value>
+  </data>
+  <data name="TooltipBackupNow" xml:space="preserve">
+    <value>Скопировать зашифрованные файлы хранилища в папку резервных копий. Копируется только то, что изменилось с прошлого раза; пароль не нужен.</value>
+  </data>
+  <data name="TooltipBackups" xml:space="preserve">
+    <value>Показать, проверить и восстановить резервные копии этого хранилища и выбрать, куда они сохраняются.</value>
+  </data>
+  <data name="TooltipBackupStatus" xml:space="preserve">
+    <value>Резервные копии этого хранилища. Нажмите, чтобы открыть.</value>
+  </data>
+  <data name="BackingUp" xml:space="preserve">
+    <value>Создание резервной копии…</value>
+  </data>
+  <data name="BackingUpPercent" xml:space="preserve">
+    <value>Создание резервной копии… {0} %</value>
+  </data>
+  <data name="BackupDone" xml:space="preserve">
+    <value>Резервная копия готова: новых файлов {0}, добавлено {1}.</value>
+  </data>
+  <data name="LastBackup" xml:space="preserve">
+    <value>Последняя копия: {0}</value>
+  </data>
+  <data name="NoBackupYet" xml:space="preserve">
+    <value>Копий ещё нет</value>
+  </data>
+  <data name="JustNow" xml:space="preserve">
+    <value>только что</value>
+  </data>
+  <data name="MinutesAgo" xml:space="preserve">
+    <value>{0} мин назад</value>
+  </data>
+  <data name="HoursAgo" xml:space="preserve">
+    <value>{0} ч назад</value>
+  </data>
+  <data name="DaysAgo" xml:space="preserve">
+    <value>{0} дн. назад</value>
+  </data>
+  <data name="BackupTargetUnreachable" xml:space="preserve">
+    <value>Папка резервных копий {0} недоступна. Подключите диск или выберите другую папку в разделе «Резервные копии…».</value>
+  </data>
+  <data name="BackupTargetUnreachableOnClose" xml:space="preserve">
+    <value>Папка резервных копий {0} недоступна, поэтому копия не создана.</value>
+  </data>
+  <data name="ChooseBackupFolder" xml:space="preserve">
+    <value>Выбор папки резервных копий</value>
+  </data>
+  <data name="BackupTargetInsideVault" xml:space="preserve">
+    <value>Папка резервных копий не может находиться внутри папки хранилища.</value>
+  </data>
+  <data name="BackupTargetSameDrive" xml:space="preserve">
+    <value>Эта папка находится на том же диске, что и хранилище. Если диск выйдет из строя, хранилище и его копии будут потеряны вместе. Всё равно использовать эту папку?</value>
+  </data>
+  <data name="UseFolderAnyway" xml:space="preserve">
+    <value>Всё равно использовать</value>
+  </data>
+  <data name="BackupsDescription" xml:space="preserve">
+    <value>Резервные копии содержат зашифрованные файлы хранилища как есть, поэтому для их создания пароль не нужен. Старые копии прореживаются: все за последние 7 дней, затем по одной в неделю за 4 недели и по одной в месяц за 12 месяцев.</value>
+  </data>
+  <data name="BackupFolderLabel" xml:space="preserve">
+    <value>Папка резервных копий: {0}</value>
+  </data>
+  <data name="NoBackupFolder" xml:space="preserve">
+    <value>Папка резервных копий ещё не выбрана.</value>
+  </data>
+  <data name="ChangeBackupFolder" xml:space="preserve">
+    <value>Изменить папку…</value>
+  </data>
+  <data name="OpenBackupFolder" xml:space="preserve">
+    <value>Открыть папку</value>
+  </data>
+  <data name="BackupOnClose" xml:space="preserve">
+    <value>Создавать копию при закрытии TheVault или открытии другого хранилища</value>
+  </data>
+  <data name="BackupDate" xml:space="preserve">
+    <value>Дата</value>
+  </data>
+  <data name="Computer" xml:space="preserve">
+    <value>Компьютер</value>
+  </data>
+  <data name="GenerationColumn" xml:space="preserve">
+    <value>Поколение</value>
+  </data>
+  <data name="AddedColumn" xml:space="preserve">
+    <value>Добавлено</value>
+  </data>
+  <data name="NoBackups" xml:space="preserve">
+    <value>В этой папке ещё нет резервных копий.</value>
+  </data>
+  <data name="ReadingBackups" xml:space="preserve">
+    <value>Чтение резервных копий…</value>
+  </data>
+  <data name="SelectBackup" xml:space="preserve">
+    <value>Сначала выберите резервную копию.</value>
+  </data>
+  <data name="CheckBackup" xml:space="preserve">
+    <value>Проверить</value>
+  </data>
+  <data name="CheckingBackup" xml:space="preserve">
+    <value>Проверка резервной копии…</value>
+  </data>
+  <data name="BackupCheckOk" xml:space="preserve">
+    <value>Копия от {0} полная и не изменена (файлов: {1}).</value>
+  </data>
+  <data name="BackupCheckOkDeep" xml:space="preserve">
+    <value>Копия от {0} полная и не изменена (файлов: {1}). Пробное восстановление подтвердило файлов: {2}.</value>
+  </data>
+  <data name="BackupCheckFailed" xml:space="preserve">
+    <value>В копии от {0} есть ошибки:{1}{2}</value>
+  </data>
+  <data name="RestoreBackupTo" xml:space="preserve">
+    <value>Восстановить в…</value>
+  </data>
+  <data name="RestoreBackupAction" xml:space="preserve">
+    <value>Восстановить</value>
+  </data>
+  <data name="RestoringBackup" xml:space="preserve">
+    <value>Восстановление резервной копии…</value>
+  </data>
+  <data name="RestoreNeedsUnlock" xml:space="preserve">
+    <value>Разблокируйте хранилище, чтобы восстановить копию: восстановленное хранилище открывается вашим паролем и ключом.</value>
+  </data>
+  <data name="RestoreBackupConfirm" xml:space="preserve">
+    <value>Восстановить копию от {0} в {1}?
+
+Само хранилище не изменяется; копия становится отдельным хранилищем.</value>
+  </data>
+  <data name="OpenRestoredVault" xml:space="preserve">
+    <value>Копия восстановлена в {0}. Открыть её сейчас?</value>
+  </data>
+  <data name="BackupBeforeClosing" xml:space="preserve">
+    <value>Перед закрытием создаётся копия в {0}.</value>
+  </data>
+  <data name="Skip" xml:space="preserve">
+    <value>Пропустить</value>
+  </data>
+  <data name="BackupFailed" xml:space="preserve">
+    <value>Не удалось создать копию: {0}</value>
+  </data>
 </root>

@@ -1,3 +1,4 @@
+using System.Globalization;
 namespace TheVault.Services;
 
 /// <summary>
@@ -33,7 +34,8 @@ public sealed partial class VaultService
             foreach (VaultBackupSet set in VaultBackupService.ListAsync(target, id).GetAwaiter().GetResult())
             {
                 VaultOutput.Write($"  {set.Id}  {set.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  {set.Machine,-15}  {set.FileCount,6} file(s)  " +
-                    $"{FormatBackupBytes(set.TotalBytes),10}  +{FormatBackupBytes(set.AddedBytes)}");
+                    $"{FormatBackupBytes(set.TotalBytes),10}  +{FormatBackupBytes(set.AddedBytes)}" +
+                    (set.Generation is { } generation ? $"  generation {generation.ToString(CultureInfo.InvariantCulture)}" : string.Empty));
             }
         }
     }

@@ -69,6 +69,8 @@ public partial class MainWindow
         Add("Delete", () => DeleteAsync(permanent: false), CanDeleteSelection);
         Add("DeletePermanently", () => DeleteAsync(permanent: true), CanDeleteSelection);
         Add("Trash", ShowTrashAsync, () => Browsing);
+        commands.Add("BackupNow", new ExplorerCommand(_ => ExecuteCommandAsync(BackupNowAsync), _ => CanBackUp));
+        commands.Add("Backups", new ExplorerCommand(_ => ExecuteCommandAsync(ShowBackupsAsync), _ => CanBackUp));
         Add("Versions", ShowVersionsAsync, () => Browsing && SingleSelected() is { IsDirectory: false, Source.CanRead: true });
         AddAction("Cut", () => CaptureClipboard(move: true), CanDeleteSelection);
         AddAction("Copy", () => CaptureClipboard(move: false), CanCopySelection);
@@ -121,13 +123,21 @@ public partial class MainWindow
     private async Task NewVaultAsync()
     {
         if (VaultDialogs.Connect(this, _toolkit, create: true) is { } session)
-            await RunAsync(T("OpeningVault"), options => OpenSessionAsync(session, options));
+            await LeaveAndOpenAsync(session);
     }
 
     private async Task OpenVaultAsync(RecentVaultEntry? recent = null)
     {
         if (VaultDialogs.Connect(this, _toolkit, create: false, recent) is { } session)
-            await RunAsync(T("OpeningVault"), options => OpenSessionAsync(session, options));
+            await LeaveAndOpenAsync(session);
+    }
+
+    /// <summary>Opens <paramref name="session"/>; the vault shown so far is backed up first when it asks for that.</summary>
+    private async Task LeaveAndOpenAsync(VaultSessionContext session)
+    {
+        if (LeaveBackupPlan(session.Overview.VaultPath) is { } plan)
+            BackupBeforeLeaving(plan);
+        await RunAsync(T("OpeningVault"), options => OpenSessionAsync(session, options));
     }
 
     private async Task OpenRecentAsync()
