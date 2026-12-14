@@ -70,11 +70,79 @@ internal sealed class TestVault : IDisposable
     /// <summary>Full path of the index file the committed metadata names.</summary>
     public string IndexPath => Path.Combine(VaultPath, ReadMetadata().IndexFile);
 
-    /// <summary>The segment file of <paramref name="dirPath"/> (layout 2: exactly one file per directory hash).</summary>
+    /// <summary>The metadata with its confidential part decrypted (manifest, journal file, ...), using the
+    /// vault password <paramref name="password"/> (default: this vault's).</summary>
+    public TheVault.Models.VaultMetadata ReadDecryptedMetadata(string? password = null)
+    {
+        TheVault.Models.VaultMetadata metadata = ReadMetadata();
+        byte[] vaultKey = TheVault.Security.CryptoService.DeriveKey(password ?? VaultPassword, metadata.Kdf);
+        VaultService.DecryptConfidentialMetadata(metadata, vaultKey);
+        return metadata;
+    }
+
+    /// <summary>The committed segment file of <paramref name="dirPath"/> (layout 2; the file the previous
+    /// commit used may still be there until the next commit collects it).</summary>
     public string SegmentPathOf(string dirPath)
     {
-        string hash = VaultNodeStore.HashDir(dirPath);
-        return Assert.Single(Directory.GetFiles(Path.Combine(VaultPath, "segments"), hash + "-*.seg"));
+        string hash = SegmentHashOf(dirPath);
+        string digest = ReadDecryptedMetadata().StateDigests[hash];
+        string path = Path.Combine(VaultPath, "segments", VaultNodeStore.ShadowSegmentFileName(hash, digest));
+        Assert.True(File.Exists(path), path);
+        return path;
+    }
+
+    /// <summary>
+    /// The object files the committed state still uses: those in the objects folder minus the ones the last
+    /// commit stopped using (they are deleted by the next commit, see <c>PendingObjectDeletes</c>).
+    /// </summary>
+    public string[] LiveObjectFiles(string? password = null)
+    {
+        var pending = new HashSet<string>(ReadDecryptedMetadata(password).PendingObjectDeletes ?? [], StringComparer.Ordinal);
+        return Directory.GetFiles(Path.Combine(VaultPath, "objects")).Where(file => !pending.Contains(Path.GetFileName(file))).ToArray();
+    }
+
+    /// <summary>The state files the committed metadata names, relative to the vault folder ('/' separated).</summary>
+    public HashSet<string> CommittedStateFiles(string? password = null) => VaultService.CommittedStateFiles(VaultPath, ReadDecryptedMetadata(password));
+
+    /// <summary>
+    /// Asserts that the vault folder holds no state file beyond those of the committed state and of
+    /// <paramref name="previous"/> (the state before the last commit, kept by it for one more commit), and no
+    /// leftover of an interrupted write.
+    /// </summary>
+    public void AssertOnlyStateFilesOf(IReadOnlySet<string> previous, string? password = null)
+    {
+        HashSet<string> allowed = CommittedStateFiles(password);
+        allowed.UnionWith(previous);
+        Assert.All(StateFilesOnDisk(), file => Assert.Contains(file, allowed));
+    }
+
+    /// <summary>Every state file (and state temp file) in the vault folder, relative and '/' separated.</summary>
+    public List<string> StateFilesOnDisk()
+    {
+        var onDisk = new List<string>();
+        foreach (string folder in new[] { "segments", "journal", VaultService.HistoryFolder, VaultService.TrashFolder })
+        {
+            string directory = Path.Combine(VaultPath, folder);
+            if (Directory.Exists(directory))
+                onDisk.AddRange(Directory.GetFiles(directory).Select(file => folder + "/" + Path.GetFileName(file)));
+        }
+        onDisk.AddRange(Directory.GetFiles(VaultPath, "index*").Select(Path.GetFileName)!);
+        onDisk.AddRange(Directory.GetFiles(VaultPath, "vault.json.tmp-*").Select(Path.GetFileName)!);
+        return onDisk;
+    }
+
+    /// <summary>The segment hash of <paramref name="dirPath"/> as this vault names it: keyed from format 13/14
+    /// on (derived from the vault password), the plain SHA-256 before.</summary>
+    public string SegmentHashOf(string dirPath)
+    {
+        TheVault.Models.VaultMetadata metadata = ReadMetadata();
+        if (!TheVault.Models.VaultMetadata.IsKeyedSegmentsVersion(metadata.Version))
+        {
+            return VaultNodeStore.HashDir(dirPath);
+        }
+
+        byte[] vaultKey = TheVault.Security.CryptoService.DeriveKey(VaultPassword, metadata.Kdf);
+        return VaultNodeStore.SegmentName(dirPath, VaultService.DeriveSegmentNameKey(vaultKey, metadata.VaultId));
     }
 
     public static TestVault CreateEmpty()

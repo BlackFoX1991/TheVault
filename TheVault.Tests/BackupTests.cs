@@ -85,7 +85,7 @@ public sealed class BackupTests
     }
 
     [Fact]
-    public async Task Backup_RechecksStoredObjectsAndJournalBeforePublishing()
+    public async Task FullBackup_RechecksStoredObjectsAndJournalBeforePublishing()
     {
         using TestVault vault = await CreateAsync();
         VaultBackupResult first = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
@@ -98,7 +98,7 @@ public sealed class BackupTests
         Assert.False((await Toolkit.VerifyBackupAsync(Target(vault), setId: first.Set.Id)).IsValid);
 
         await vault.ImportTextAsync("/root/docs/b.txt", "bravo");
-        VaultBackupResult second = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        VaultBackupResult second = await Toolkit.BackupAsync(vault.VaultPath, Target(vault), fullCheck: true);
 
         Assert.Equal(await File.ReadAllBytesAsync(source), await File.ReadAllBytesAsync(stored));
         Assert.Equal(2, Directory.GetFiles(Path.Combine(second.Folder, "journal")).Length);
@@ -471,5 +471,95 @@ public sealed class BackupTests
             started.Set();
             release.Wait(TimeSpan.FromSeconds(30));
         }
+    }
+
+    [Fact]
+    public async Task Backup_TakesUnchangedObjectsFromThePreviousBackup_WithoutReadingThem()
+    {
+        using TestVault vault = await CreateAsync();
+        await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        string source = Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "objects")));
+        await vault.ImportTextAsync("/root/docs/b.txt", "bravo");
+
+        VaultBackupResult second;
+        // Nobody may read the unchanged object while this backup runs; it must not need to.
+        using (new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.None))
+            second = await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+
+        Assert.True((await Toolkit.VerifyBackupAsync(Target(vault), setId: second.Set.Id)).IsValid);
+        await Assert.ThrowsAnyAsync<IOException>(async () =>
+        {
+            using (new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.None))
+                await Toolkit.BackupAsync(vault.VaultPath, Target(vault), fullCheck: true);
+        });
+    }
+
+    [Fact]
+    public async Task VerifyBackup_WaitsForABackupThatHoldsTheFolder()
+    {
+        using TestVault vault = await CreateAsync();
+        await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        string root = Directory.GetParent(StoreFolder(vault))!.FullName;
+        Task<VaultBackupVerification> verify;
+        using (new FileStream(Path.Combine(root, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            verify = Task.Run(() => Toolkit.VerifyBackupAsync(Target(vault)));
+            await Task.Delay(500);
+            Assert.False(verify.IsCompleted);
+        }
+
+        Assert.True((await verify.WaitAsync(TimeSpan.FromSeconds(30))).IsValid);
+    }
+
+    [Fact]
+    public async Task Backup_FindsAndReplacesADamagedStoredCopy()
+    {
+        using TestVault vault = await CreateAsync();
+        await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        string source = Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "objects")));
+        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant();
+        string stored = Path.Combine(StoreFolder(vault), sha[..2], sha);
+        byte[] bytes = File.ReadAllBytes(stored);
+        bytes[bytes.Length / 2] ^= 0x55; // bit rot: same length, other content
+        File.WriteAllBytes(stored, bytes);
+        Assert.False((await Toolkit.VerifyBackupAsync(Target(vault))).IsValid);
+
+        // A plain backup trusts copies by length, but its rotating check re-reads them and repairs this one.
+        var output = new List<string>();
+        using (VaultOutput.Redirect(output.Add))
+            await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+
+        Assert.Contains(output, line => line.Contains("was damaged and has been written again", StringComparison.Ordinal));
+        Assert.Equal(sha, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(stored))).ToLowerInvariant());
+        Assert.True((await Toolkit.VerifyBackupAsync(Target(vault))).IsValid);
+    }
+
+    private sealed class InlineProgress(Action<VaultOperationProgress> report) : IProgress<VaultOperationProgress>
+    {
+        public void Report(VaultOperationProgress value) => report(value);
+    }
+
+    [Fact]
+    public async Task Backup_ChecksStoredCopiesWithTheVaultUnlocked()
+    {
+        using TestVault vault = await CreateAsync();
+        await Toolkit.BackupAsync(vault.VaultPath, Target(vault));
+        bool checkedCopies = false, writable = true;
+        var progress = new InlineProgress(report =>
+        {
+            if (report.Status != "Checking backup copies" || checkedCopies)
+                return;
+            checkedCopies = true;
+            // A writer gets the vault while the copies are read.
+            Task<IAsyncDisposable> write = VaultAccessCoordinator.AcquireWriteAsync(vault.VaultPath);
+            writable = write.Wait(TimeSpan.FromSeconds(5));
+            if (writable)
+                write.Result.DisposeAsync().AsTask().Wait();
+        });
+
+        await VaultBackupService.BackupAsync(vault.VaultPath, Target(vault), progress);
+
+        Assert.True(checkedCopies);
+        Assert.True(writable);
     }
 }

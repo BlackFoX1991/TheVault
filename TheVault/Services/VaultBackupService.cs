@@ -27,6 +27,12 @@ public static class VaultBackupService
     private const string SetsFolder = "sets";
     private const string SetIdFormat = "yyyyMMdd-HHmmss";
     private const string TempMarker = ".tmp-";
+    private const string ScrubCursorFile = "scrub-cursor";
+    // Each backup re-reads this share of the stored copies it relies on (within the limits below), so a
+    // complete pass over the store takes about this many backups.
+    private const int ScrubCycle = 16;
+    private const long ScrubMinBytes = 64L << 20;
+    private const long ScrubMaxBytes = 4L << 30;
     private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(100);
     private static readonly JsonSerializerOptions KeyContainerJson = new(JsonOptions.Pretty)
     {
@@ -40,81 +46,114 @@ public static class VaultBackupService
     /// read lock throughout, so no write can change the vault while it is copied. The generation of
     /// <paramref name="knownState"/> (from an open session) is recorded for display when <c>vault.json</c>
     /// still is the state it was read from.
+    /// <para>Files the vault never changes in place (objects, layout-2 state files) that the previous backup
+    /// saw with the same size and time stamp are taken over from it without being read again, and a copy
+    /// already in the store is trusted when its length matches. So a backup reads what changed, not the whole
+    /// vault, and keeps the vault locked only that long. It also re-reads a share of the stored copies (see
+    /// <see cref="ScrubStoreAsync"/>), so a copy the backup medium damaged is replaced within a few backups.
+    /// <paramref name="fullCheck"/> reads and hashes every
+    /// file and every stored copy again (a damaged copy is then replaced); <c>backup-verify</c> checks the
+    /// copies without touching the vault.</para>
     /// </summary>
     public static async Task<VaultBackupResult> BackupAsync(string vaultPath, string target, IProgress<VaultOperationProgress>? progress = null,
-        CancellationToken cancellationToken = default, VaultStateStamp? knownState = null)
+        CancellationToken cancellationToken = default, VaultStateStamp? knownState = null, bool fullCheck = false)
     {
         vaultPath = Path.GetFullPath(vaultPath);
         target = Path.GetFullPath(target);
         if (IsSameOrInside(target, vaultPath))
             throw new InvalidOperationException("The backup target must not be inside the vault folder.");
 
-        await using IAsyncDisposable access = await VaultService.AcquireVaultReadAsync(vaultPath, cancellationToken);
-        VaultMetadata metadata = await ReadMetadataAsync(vaultPath, cancellationToken);
-        string vaultId = metadata.VaultId;
-        long? generation = knownState is not null && string.Equals(knownState.MetadataMac, metadata.MetadataMacBase64, StringComparison.Ordinal)
-            ? knownState.Generation
-            : null;
-        string root = Path.Combine(target, RootFolderName, vaultId);
-        Directory.CreateDirectory(root);
-        using FileStream folderLock = await LockFolderAsync(root, cancellationToken);
-        DeleteTempFiles(root);
-
-        List<string> setIds = ListSetIds(root);
-        BackupSetDocument? previous = setIds.Count == 0 ? null : await ReadSetAsync(root, setIds[^1], cancellationToken);
-        List<(string Relative, FileInfo Info)> files = await EnumerateVaultFilesAsync(vaultPath, metadata, cancellationToken);
-        var regular = files.Where(file => !IsJournal(file.Relative)).ToList();
-        var journals = files.Where(file => IsJournal(file.Relative)).ToList();
-        long totalBytes = files.Sum(file => file.Info.Length);
-
-        DateTimeOffset now = VaultService.UtcNow;
-        var set = new BackupSetDocument
+        IAsyncDisposable? access = await VaultService.AcquireVaultReadAsync(vaultPath, cancellationToken);
+        try
         {
-            Id = NewSetId(now, setIds),
-            VaultId = vaultId,
-            CreatedUtc = now.ToString("O", CultureInfo.InvariantCulture),
-            Machine = Environment.MachineName,
-            Generation = generation
-        };
+            VaultMetadata metadata = await ReadMetadataAsync(vaultPath, cancellationToken);
+            string vaultId = metadata.VaultId;
+            long? generation = knownState is not null && string.Equals(knownState.MetadataMac, metadata.MetadataMacBase64, StringComparison.Ordinal)
+                ? knownState.Generation
+                : null;
+            string root = Path.Combine(target, RootFolderName, vaultId);
+            Directory.CreateDirectory(root);
+            using FileStream folderLock = await LockFolderAsync(root, cancellationToken);
+            DeleteTempFiles(root);
 
-        int filesAdded = 0;
-        long bytesAdded = 0, done = 0;
-        foreach ((string relative, FileInfo info) in regular)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report(new VaultOperationProgress("Backing up", relative, done, totalBytes, "bytes"));
-            (string sha, bool added) = await StoreAsync(root, info, cancellationToken);
-            set.Files.Add(new BackupFileEntry { Path = relative, Sha256 = sha, Size = info.Length, ModifiedTicks = info.LastWriteTimeUtc.Ticks });
-            if (added)
+            List<string> setIds = ListSetIds(root);
+            BackupSetDocument? previous = setIds.Count == 0 ? null : await ReadSetAsync(root, setIds[^1], cancellationToken);
+            List<(string Relative, FileInfo Info)> files = await EnumerateVaultFilesAsync(vaultPath, metadata, cancellationToken);
+            var regular = files.Where(file => !IsJournal(file.Relative)).ToList();
+            var journals = files.Where(file => IsJournal(file.Relative)).ToList();
+            long totalBytes = files.Sum(file => file.Info.Length);
+
+            DateTimeOffset now = VaultService.UtcNow;
+            var set = new BackupSetDocument
             {
-                filesAdded++;
-                bytesAdded += info.Length;
+                Id = NewSetId(now, setIds),
+                VaultId = vaultId,
+                CreatedUtc = now.ToString("O", CultureInfo.InvariantCulture),
+                Machine = Environment.MachineName,
+                Generation = generation
+            };
+
+            int filesAdded = 0;
+            long bytesAdded = 0, done = 0;
+            var previousFiles = new Dictionary<string, BackupFileEntry>(StringComparer.Ordinal);
+            foreach (BackupFileEntry file in previous?.Files ?? [])
+                previousFiles.TryAdd(file.Path, file);
+            foreach ((string relative, FileInfo info) in regular)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new VaultOperationProgress("Backing up", relative, done, totalBytes, "bytes"));
+                previousFiles.TryGetValue(relative, out BackupFileEntry? before);
+                (string sha, bool added) = await StoreAsync(root, relative, info, fullCheck ? null : before, fullCheck, cancellationToken);
+                set.Files.Add(new BackupFileEntry { Path = relative, Sha256 = sha, Size = info.Length, ModifiedTicks = info.LastWriteTimeUtc.Ticks });
+                if (added)
+                {
+                    filesAdded++;
+                    bytesAdded += info.Length;
+                }
+                done += info.Length;
             }
-            done += info.Length;
-        }
 
-        var previousJournals = (previous?.Journals ?? []).ToDictionary(journal => journal.Path, StringComparer.OrdinalIgnoreCase);
-        foreach ((string relative, FileInfo info) in journals)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report(new VaultOperationProgress("Backing up", relative, done, totalBytes, "bytes"));
-            previousJournals.TryGetValue(relative, out BackupJournalEntry? before);
-            (BackupJournalEntry entry, long appended) = await CopyJournalAsync(root, relative, info.FullName, before, cancellationToken);
-            set.Journals.Add(entry);
-            bytesAdded += appended;
-            done += info.Length;
-        }
+            var previousJournals = (previous?.Journals ?? []).ToDictionary(journal => journal.Path, StringComparer.OrdinalIgnoreCase);
+            foreach ((string relative, FileInfo info) in journals)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new VaultOperationProgress("Backing up", relative, done, totalBytes, "bytes"));
+                previousJournals.TryGetValue(relative, out BackupJournalEntry? before);
+                (BackupJournalEntry entry, long appended) = await CopyJournalAsync(root, relative, info.FullName, before, cancellationToken);
+                set.Journals.Add(entry);
+                bytesAdded += appended;
+                done += info.Length;
+            }
 
-        set.AddedBytes = bytesAdded;
-        await WriteSetAsync(root, set, cancellationToken);
-        IReadOnlyList<string> removed = [];
-        try { removed = await PruneAsync(root, [.. setIds, set.Id], now, CancellationToken.None); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
-        {
-            VaultOutput.Warn("The backup was written, but older backup data could not be cleaned up: " + ex.Message);
+            set.AddedBytes = bytesAdded;
+            await WriteSetAsync(root, set, cancellationToken);
+            IReadOnlyList<string> removed = [];
+            try { removed = await PruneAsync(root, [.. setIds, set.Id], now, CancellationToken.None); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+            {
+                VaultOutput.Warn("The backup was written, but older backup data could not be cleaned up: " + ex.Message);
+            }
+            // The rotating check reads only the backup medium: writers need not wait for it.
+            await access.DisposeAsync();
+            access = null;
+            if (!fullCheck)
+            {
+                List<BackupFileEntry> damaged = await ScrubStoreAsync(root, set.Files, progress, cancellationToken);
+                if (damaged.Count > 0)
+                {
+                    // Locks are always taken vault first, backup folder second.
+                    folderLock.Dispose();
+                    await RepairStoredCopiesAsync(root, vaultPath, damaged, cancellationToken);
+                }
+            }
+            progress?.Report(new VaultOperationProgress("Backup complete", null, totalBytes, totalBytes, "bytes"));
+            return new VaultBackupResult(ToSummary(set), root, filesAdded, bytesAdded, removed);
         }
-        progress?.Report(new VaultOperationProgress("Backup complete", null, totalBytes, totalBytes, "bytes"));
-        return new VaultBackupResult(ToSummary(set), root, filesAdded, bytesAdded, removed);
+        finally
+        {
+            if (access is not null)
+                await access.DisposeAsync();
+        }
     }
 
     // --- Listing ---------------------------------------------------------------------------------
@@ -136,7 +175,16 @@ public static class VaultBackupService
         string root = ResolveRoot(target, vaultId);
         var sets = new List<VaultBackupSet>();
         foreach (string id in ListSetIds(root))
-            sets.Add(ToSummary(await ReadSetAsync(root, id, cancellationToken)));
+        {
+            try
+            {
+                sets.Add(ToSummary(await ReadSetAsync(root, id, cancellationToken)));
+            }
+            catch (FileNotFoundException)
+            {
+                // Removed by a backup that thinned out older ones while we listed.
+            }
+        }
         return sets;
     }
 
@@ -150,7 +198,32 @@ public static class VaultBackupService
         IProgress<VaultOperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         string root = ResolveRoot(target, vaultId);
+        // A backup running at the same time may thin out older sets and their files.
+        using FileStream folderLock = await LockFolderAsync(root, cancellationToken);
         BackupSetDocument set = await ReadSetAsync(root, ResolveSetId(root, setId), cancellationToken);
+        return await VerifySetAsync(root, set, progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="VerifyAsync"/>, then - when the backup is whole - <see cref="MaterializeAsync"/> of the same
+    /// set into <paramref name="destination"/>, under one lock of the backup folder: a backup running
+    /// meanwhile cannot thin out the set between the check and the copy (<c>backup-verify --deep</c>).
+    /// </summary>
+    internal static async Task<VaultBackupVerification> VerifyAndMaterializeAsync(string target, string? vaultId, string? setId,
+        string destination, IProgress<VaultOperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        string root = ResolveRoot(target, vaultId);
+        using FileStream folderLock = await LockFolderAsync(root, cancellationToken);
+        BackupSetDocument set = await ReadSetAsync(root, ResolveSetId(root, setId), cancellationToken);
+        VaultBackupVerification result = await VerifySetAsync(root, set, progress, cancellationToken);
+        if (result.IsValid)
+            await MaterializeSetAsync(root, set, destination, progress, cancellationToken);
+        return result;
+    }
+
+    private static async Task<VaultBackupVerification> VerifySetAsync(string root, BackupSetDocument set,
+        IProgress<VaultOperationProgress>? progress, CancellationToken cancellationToken)
+    {
         var problems = new List<string>();
         long total = set.Files.Sum(file => file.Size) + set.Journals.Sum(journal => journal.Length), done = 0;
         foreach (BackupFileEntry file in set.Files)
@@ -198,7 +271,16 @@ public static class VaultBackupService
         IProgress<VaultOperationProgress>? progress, CancellationToken cancellationToken)
     {
         string root = ResolveRoot(target, vaultId);
+        // A backup running at the same time may thin out older sets and their files.
+        using FileStream folderLock = await LockFolderAsync(root, cancellationToken);
         BackupSetDocument set = await ReadSetAsync(root, ResolveSetId(root, setId), cancellationToken);
+        await MaterializeSetAsync(root, set, destination, progress, cancellationToken);
+        return ToSummary(set);
+    }
+
+    private static async Task MaterializeSetAsync(string root, BackupSetDocument set, string destination,
+        IProgress<VaultOperationProgress>? progress, CancellationToken cancellationToken)
+    {
         destination = Path.GetFullPath(destination);
         bool created = !Directory.Exists(destination);
         if (!created && Directory.EnumerateFileSystemEntries(destination).Any())
@@ -235,7 +317,6 @@ public static class VaultBackupService
             TryClear(destination, created);
             throw;
         }
-        return ToSummary(set);
     }
 
     // --- Retention -------------------------------------------------------------------------------
@@ -406,9 +487,130 @@ public static class VaultBackupService
 
     private static bool IsJournal(string relative) => relative.StartsWith("journal/", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Verifies the content addressed copy, restoring it from the source if absent or damaged.</summary>
-    private static async Task<(string Sha256, bool Added)> StoreAsync(string root, FileInfo source, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether the vault never rewrites <paramref name="relative"/> in place: file objects and the layout-2
+    /// state files, whose names change with their content. <c>vault.json</c>, key files, the layout-1 index
+    /// and layout-1 segments are rewritten under the same name.
+    /// </summary>
+    private static bool IsImmutableVaultFile(string relative)
     {
+        string name = relative[(relative.LastIndexOf('/') + 1)..];
+        return relative.StartsWith("objects/", StringComparison.Ordinal)
+            || relative.StartsWith(VaultService.HistoryFolder + "/", StringComparison.Ordinal)
+            || relative.StartsWith(VaultService.TrashFolder + "/", StringComparison.Ordinal)
+            || (relative.StartsWith("segments/", StringComparison.Ordinal) && name.Contains('-'))
+            || (!relative.Contains('/') && name.StartsWith("index-", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Re-reads a share of the stored copies the new backup relies on, continuing where the last backup
+    /// stopped, so a copy the backup medium damaged (a bad sector, bit rot) is found within a few backups
+    /// and not only by <c>backup-verify</c>. Runs after the backup is written, with the vault unlocked, and
+    /// returns the damaged copies. It never fails the backup: a cancellation or an error ends it early.
+    /// </summary>
+    private static async Task<List<BackupFileEntry>> ScrubStoreAsync(string root, IReadOnlyList<BackupFileEntry> entries,
+        IProgress<VaultOperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        var damaged = new List<BackupFileEntry>();
+        try
+        {
+            await ScrubStoreCoreAsync(root, entries, damaged, progress, cancellationToken);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            VaultOutput.Warn("The backup was written, but checking the stored copies stopped: " + ex.Message);
+        }
+        return damaged;
+    }
+
+    private static async Task ScrubStoreCoreAsync(string root, IReadOnlyList<BackupFileEntry> entries, List<BackupFileEntry> damaged,
+        IProgress<VaultOperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        List<BackupFileEntry> copies = entries.GroupBy(entry => entry.Sha256, StringComparer.Ordinal).Select(group => group.First())
+            .OrderBy(entry => entry.Sha256, StringComparer.Ordinal).ToList();
+        if (copies.Count == 0)
+            return;
+
+        long total = copies.Sum(entry => entry.Size);
+        long budget = Math.Min(total, Math.Clamp(total / ScrubCycle, ScrubMinBytes, ScrubMaxBytes));
+        string cursorPath = Path.Combine(root, ScrubCursorFile);
+        string cursor = "";
+        try { cursor = File.Exists(cursorPath) ? (await File.ReadAllTextAsync(cursorPath, cancellationToken)).Trim() : ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        int start = Math.Max(0, copies.FindIndex(entry => string.CompareOrdinal(entry.Sha256, cursor) > 0));
+
+        long checkedBytes = 0;
+        string last = cursor;
+        try
+        {
+            for (int i = 0; i < copies.Count && (checkedBytes < budget || i == 0); i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                BackupFileEntry entry = copies[(start + i) % copies.Count];
+                progress?.Report(new VaultOperationProgress("Checking backup copies", entry.Path, checkedBytes, budget, "bytes"));
+                string stored = StorePath(root, entry.Sha256);
+                bool intact = File.Exists(stored) && new FileInfo(stored).Length == entry.Size
+                    && string.Equals(await HashFileAsync(stored, null, cancellationToken), entry.Sha256, StringComparison.Ordinal);
+                if (!intact)
+                    damaged.Add(entry);
+
+                checkedBytes += entry.Size;
+                last = entry.Sha256;
+            }
+        }
+        finally
+        {
+            try { AtomicFile.WriteAllText(cursorPath, last, System.Text.Encoding.UTF8); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Writes damaged stored copies again from the vault files that still have the content the
+    /// copies should hold. Takes the vault's read lock, then the backup folder's, like a backup.</summary>
+    private static async Task RepairStoredCopiesAsync(string root, string vaultPath, IReadOnlyList<BackupFileEntry> damaged,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using IAsyncDisposable access = await VaultService.AcquireVaultReadAsync(vaultPath, cancellationToken);
+            using FileStream folderLock = await LockFolderAsync(root, cancellationToken);
+            foreach (BackupFileEntry entry in damaged)
+            {
+                var source = new FileInfo(Path.Combine(vaultPath, entry.Path.Replace('/', Path.DirectorySeparatorChar)));
+                string? sha = null;
+                if (source.Exists && source.Length == entry.Size)
+                    (sha, _) = await StoreAsync(root, entry.Path, source, null, fullCheck: true, cancellationToken);
+                if (string.Equals(sha, entry.Sha256, StringComparison.Ordinal))
+                    VaultOutput.Warn($"The backup copy of {entry.Path} was damaged and has been written again; older backups that share it are whole again.");
+                else
+                    VaultOutput.Warn($"The backup copy of {entry.Path} is damaged, and the vault file has changed since. Backups that hold this version of it cannot restore it.");
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            VaultOutput.Warn("The backup was written, but a damaged stored copy could not be replaced: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Puts <paramref name="source"/> into the content-addressed store. A file the vault never rewrites that
+    /// <paramref name="before"/> (the previous backup) saw with the same size and time stamp is taken over
+    /// without reading it. A copy already in the store is trusted when its length matches, unless
+    /// <paramref name="fullCheck"/> asks to hash it (a damaged copy is then written again).
+    /// </summary>
+    private static async Task<(string Sha256, bool Added)> StoreAsync(string root, string relative, FileInfo source, BackupFileEntry? before,
+        bool fullCheck, CancellationToken cancellationToken)
+    {
+        if (before is not null && IsImmutableVaultFile(relative) && before.Size == source.Length
+            && before.ModifiedTicks == source.LastWriteTimeUtc.Ticks && before.Sha256.Length == 64)
+        {
+            string known = StorePath(root, before.Sha256);
+            if (File.Exists(known) && new FileInfo(known).Length == source.Length)
+                return (before.Sha256, false);
+        }
+
         await using FileStream input = OpenRead(source.FullName);
         if (input.Length != source.Length)
             throw new IOException("The vault file changed during backup: " + source.Name);
@@ -416,7 +618,7 @@ public static class VaultBackupService
         string sha = await HashPrefixAsync(input, hash, input.Length, cancellationToken);
         string stored = StorePath(root, sha);
         if (File.Exists(stored) && new FileInfo(stored).Length == input.Length
-            && string.Equals(await HashFileAsync(stored, null, cancellationToken), sha, StringComparison.Ordinal))
+            && (!fullCheck || string.Equals(await HashFileAsync(stored, null, cancellationToken), sha, StringComparison.Ordinal)))
             return (sha, false);
 
         string temp = Path.Combine(root, StoreFolder, "incoming" + TempMarker + Guid.NewGuid().ToString("N"));

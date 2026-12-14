@@ -22,17 +22,32 @@ public sealed class VaultMetadata
     /// <summary>Layout 2 with records, Post-Quantum.</summary>
     internal const int PostQuantumRecordsVersion = 10;
 
-    /// <summary>What every write since v0.12 produces (RSA): file objects may use format v5 (size hidden and
-    /// padded), which older readers cannot decrypt, so they must reject the vault.</summary>
-    internal const int RsaCurrentVersion = 11;
+    /// <summary>The first v0.12 format (RSA): file objects may use format v5 (size hidden and padded), which
+    /// older readers cannot decrypt, so they must reject the vault.</summary>
+    internal const int RsaPaddedObjectsVersion = 11;
 
-    /// <summary>The v0.12 format of a Post-Quantum vault.</summary>
-    internal const int PostQuantumCurrentVersion = 12;
+    /// <summary>The first v0.12 format of a Post-Quantum vault.</summary>
+    internal const int PostQuantumPaddedObjectsVersion = 12;
+
+    /// <summary>Layout 2 whose segment file names are keyed (HMAC of the folder path), so they reveal no
+    /// folder path. Older readers would look segments up under the unkeyed names and see empty folders,
+    /// so they must reject the vault.</summary>
+    internal const int RsaKeyedSegmentsVersion = 13;
+
+    /// <summary>Keyed segment names, Post-Quantum.</summary>
+    internal const int PostQuantumKeyedSegmentsVersion = 14;
+
+    /// <summary>What every write of this version produces (RSA).</summary>
+    internal const int RsaCurrentVersion = RsaKeyedSegmentsVersion;
+
+    /// <summary>What every write of this version produces (Post-Quantum).</summary>
+    internal const int PostQuantumCurrentVersion = PostQuantumKeyedSegmentsVersion;
 
     internal const int MaxSupportedVersion = PostQuantumCurrentVersion;
 
     internal static VaultCryptoProfile GetCryptoProfile(int version) =>
-        version is LegacyPostQuantumVersion or PostQuantumGcmSivVersion or PostQuantumShadowVersion or PostQuantumRecordsVersion or PostQuantumCurrentVersion
+        version is LegacyPostQuantumVersion or PostQuantumGcmSivVersion or PostQuantumShadowVersion or PostQuantumRecordsVersion
+            or PostQuantumPaddedObjectsVersion or PostQuantumKeyedSegmentsVersion
             ? VaultCryptoProfile.PostQuantum : VaultCryptoProfile.Rsa;
 
     /// <summary>Manifest key prefixes of the record stores.</summary>
@@ -44,6 +59,12 @@ public sealed class VaultMetadata
     /// <summary>Whether the vault uses layout 2 (shadow paging).</summary>
     [JsonIgnore]
     internal bool IsShadowLayout => IsShadowLayoutVersion(Version);
+
+    internal static bool IsKeyedSegmentsVersion(int version) => version >= RsaKeyedSegmentsVersion;
+
+    /// <summary>Whether segment file names are keyed (layout 2 from format 13/14 on).</summary>
+    [JsonIgnore]
+    internal bool HasKeyedSegmentNames => IsKeyedSegmentsVersion(Version);
 
     // --- Bootstrap (plaintext): needed before the vault key can be derived, or to find the vault ---
 
@@ -143,6 +164,35 @@ public sealed class VaultMetadata
     /// reports the older state the restore went back to.</summary>
     [JsonIgnore]
     public VaultRestoreInfo? LastRestore { get; set; }
+
+    /// <summary>
+    /// Random secret (Base64) that keys the MAC of every user's anti-rollback anchor. Unlike the vault key
+    /// it survives a password rotation, so the anchors of the other members stay valid. Created on the
+    /// first write of a vault that has none.
+    /// </summary>
+    [JsonIgnore]
+    public string? AnchorSecret { get; set; }
+
+    /// <summary>
+    /// Identifies the line of states this vault belongs to. A restore from a backup starts a new line, so
+    /// the restored copy and the original (if it stays in use) keep separate anti-rollback anchors instead
+    /// of reporting each other as rollbacks. <c>null</c> for the original line.
+    /// </summary>
+    [JsonIgnore]
+    public string? Lineage { get; set; }
+
+    /// <summary>Clock of the machine that wrote the last commit (UTC, round-trip format). Used to keep a
+    /// machine whose clock is wrong from expiring trash items early.</summary>
+    [JsonIgnore]
+    public string? LastCommitUtc { get; set; }
+
+    /// <summary>
+    /// File objects the last commit stopped referencing. They are deleted by the NEXT commit, so the state
+    /// before the last commit stays complete while the last commit's metadata may not be durable yet (or a
+    /// sync service has not delivered it everywhere).
+    /// </summary>
+    [JsonIgnore]
+    public List<string>? PendingObjectDeletes { get; set; }
 }
 
 /// <summary>Which backup a vault was restored from, when and by whom.</summary>
@@ -157,4 +207,13 @@ public sealed class VaultRestoreInfo
     public string RestoredBy { get; set; } = string.Empty;
 
     public string? RestoredByName { get; set; }
+
+    /// <summary>The generation of the state the backup holds (before the restore commit); <c>null</c> in
+    /// records written before v0.12.</summary>
+    public long? SourceGeneration { get; set; }
+
+    /// <summary>The line of states (<see cref="VaultMetadata.Lineage"/>) the backed-up state belonged to;
+    /// <c>null</c> for an original vault. Members whose anchor saw a newer state of that line are told about
+    /// the restore once.</summary>
+    public string? SourceLineage { get; set; }
 }

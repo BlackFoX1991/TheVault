@@ -19,10 +19,18 @@ public sealed class MigrationTests
         return int.Parse(line.Split(' ')[3]);
     }
 
-    private static void AssertLayout2Files(TestVault vault)
+    /// <summary>The committed state is in layout 2; the layout-1 files the migration replaced are kept for one
+    /// commit and are gone after the next one.</summary>
+    private static void AssertLayout2Files(TestVault vault, string? password = null)
+    {
+        Assert.Matches("^index-[0-9a-f]{32}\\.enc$", vault.ReadMetadata().IndexFile);
+        Assert.All(vault.CommittedStateFiles(password).Where(file => file.StartsWith("segments/", StringComparison.Ordinal)),
+            file => Assert.Matches("^segments/[0-9a-f]{64}-[0-9a-f]{32}\\.seg$", file));
+    }
+
+    private static void AssertLegacyFilesCollected(TestVault vault)
     {
         Assert.False(File.Exists(Path.Combine(vault.VaultPath, "index.enc")));
-        Assert.Matches("^index-[0-9a-f]{32}\\.enc$", vault.ReadMetadata().IndexFile);
         Assert.All(Directory.GetFiles(Path.Combine(vault.VaultPath, "segments")),
             file => Assert.Matches("^[0-9a-f]{64}-[0-9a-f]{32}\\.seg$", Path.GetFileName(file)));
     }
@@ -67,6 +75,7 @@ public sealed class MigrationTests
         await vault.RunAsync("move", ("from", "/root/shared/a.txt"), ("to", "/root/private/a.txt"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => vault.ReadTextAsAsync(vault.FixtureBob, "/root/private/a.txt"));
         Assert.Equal(10, JournalEntries(await vault.RunAsync("verify")));
+        AssertLegacyFilesCollected(vault);
     }
 
     [Theory]
@@ -97,12 +106,18 @@ public sealed class MigrationTests
         Assert.Equal("top secret", await vault.ReadTextAsync("/root/private/secret.txt"));
         Assert.Equal(8, JournalEntries(await vault.RunAsync("verify")));
 
-        // The retried write migrates and removes what the interrupted attempt left behind.
+        // The retried write migrates and removes what the interrupted attempt left behind; the legacy files
+        // stay for one more commit.
+        HashSet<string> legacy = vault.CommittedStateFiles();
         await vault.RunAsync("mkdir", ("vpath", "/root/new"));
         AssertLayout2Files(vault);
+        vault.AssertOnlyStateFilesOf(legacy);
+        Assert.Equal(9, JournalEntries(await vault.RunAsync("verify")));
+
+        await vault.RunAsync("mkdir", ("vpath", "/root/newer"));
+        AssertLegacyFilesCollected(vault);
         Assert.Single(Directory.GetFiles(vault.VaultPath, "index*.enc"));
         Assert.Matches("^journal-[0-9a-f]{32}\\.log$", Path.GetFileName(Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "journal")))));
-        Assert.Equal(9, JournalEntries(await vault.RunAsync("verify")));
     }
 
     [Fact]
@@ -113,9 +128,8 @@ public sealed class MigrationTests
         await vault.RunAsync("change-password", ("new-pass", NewPassword));
 
         Assert.Equal(VaultMetadata.RsaCurrentVersion, vault.ReadMetadata().Version);
-        AssertLayout2Files(vault);
-        string journal = Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "journal")));
-        Assert.Matches("^journal-[0-9a-f]{32}\\.log$", Path.GetFileName(journal));
+        AssertLayout2Files(vault, NewPassword);
+        Assert.Matches("^journal/journal-[0-9a-f]{32}\\.log$", vault.ReadDecryptedMetadata(NewPassword).JournalFile);
 
         CommandLine cat = vault.Cli("cat", ("vpath", "/root/shared/deep/er/nested.txt"));
         cat.Options["pass"] = NewPassword;
@@ -131,7 +145,8 @@ public sealed class MigrationTests
             await new VaultService().VerifyAsync(verify);
         }
 
-        Assert.Equal(8, JournalEntries(output));
+        // The rotation itself is journaled (signed by whoever rotated).
+        Assert.Equal(9, JournalEntries(output));
     }
 
     [Fact]

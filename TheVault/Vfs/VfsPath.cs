@@ -12,9 +12,19 @@ public static class VfsPath
         "<>:\"/\\|?*\0\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u0009\u000A\u000B\u000C\u000D\u000E\u000F" +
         "\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F");
 
+    // Device names Windows reserves in every folder, with or without an extension ("NUL.txt" too).
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM\u00B9", "COM\u00B2", "COM\u00B3",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT\u00B9", "LPT\u00B2", "LPT\u00B3"
+    };
+
     /// <summary>
     /// Validates the last segment of a path that is about to be CREATED (mkdir, import, new file, move or
-    /// copy target). Existing names are never re-validated, so they stay reachable on every platform.
+    /// copy target): no characters Windows rejects, no trailing dot or space and no reserved device name
+    /// (CON, NUL.txt, COM1, ...), so every new name can be exported to any file system. Existing names are
+    /// never re-validated, so they stay reachable on every platform.
     /// </summary>
     public static void ValidateNewName(string? path)
     {
@@ -22,6 +32,18 @@ public static class VfsPath
         if (name == "/" || name.AsSpan().IndexOfAny(InvalidNameChars) >= 0)
         {
             throw new ArgumentException("Invalid name: " + name + " (names must not contain < > : \" / \\ | ? * or control characters).");
+        }
+
+        if (name.EndsWith('.') || name.EndsWith(' '))
+        {
+            throw new ArgumentException("Invalid name: " + name + " (names must not end with a dot or a space).");
+        }
+
+        int dot = name.IndexOf('.');
+        string stem = (dot < 0 ? name : name[..dot]).TrimEnd(' ');
+        if (ReservedDeviceNames.Contains(stem))
+        {
+            throw new ArgumentException("Invalid name: " + name + " (" + stem.ToUpperInvariant() + " is a device name Windows reserves).");
         }
     }
 

@@ -66,6 +66,8 @@ public sealed class VerificationReportTests
         using TestVault vault = await TestVault.CreateInitializedAsync();
         await vault.ImportTextAsync("/a.txt", "alpha");
         long generation = (await VerifyReportAsync(vault)).Generation;
+        // The files of the state before the last commit, which a commit keeps for one more commit.
+        int previousState = vault.StateFilesOnDisk().Count(file => !vault.CommittedStateFiles().Contains(file));
         File.WriteAllText(Path.Combine(vault.VaultPath, "segments", "leftover.seg.tmp-1234"), "x");
         File.WriteAllText(Path.Combine(vault.VaultPath, "objects", new string('a', 32) + ".blob"), "orphan");
 
@@ -74,8 +76,10 @@ public sealed class VerificationReportTests
         Assert.Equal(VaultVerificationOutcome.Cleaned, report.Outcome);
         Assert.Equal(generation, report.Generation);
         Assert.Equal(generation, (await VerifyReportAsync(vault)).Generation);
-        Assert.Equal(1, report.RemovedStateFiles);
+        Assert.Equal(1 + previousState, report.RemovedStateFiles);
         Assert.Equal(1, report.RemovedObjects);
+        HashSet<string> committed = vault.CommittedStateFiles();
+        Assert.DoesNotContain(vault.StateFilesOnDisk(), file => !committed.Contains(file));
     }
 
     [Fact]

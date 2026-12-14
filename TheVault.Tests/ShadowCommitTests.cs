@@ -49,14 +49,15 @@ public sealed class ShadowCommitTests
         return int.Parse(line.Split(' ')[3]);
     }
 
-    /// <summary>Exactly one segment file per directory hash and one index file: nothing left over.</summary>
-    private static void AssertNoGarbage(TestVault vault)
+    /// <summary>
+    /// Runs one more commit and asserts that it left nothing over: only the files of the new state and of the
+    /// state before it (kept for one more commit) remain, no leftover of an interrupted write.
+    /// </summary>
+    private static async Task CommitAndAssertNoGarbageAsync(TestVault vault, Func<Task> commit, string? password = null)
     {
-        string[] segments = Directory.GetFiles(Path.Combine(vault.VaultPath, "segments")).Select(Path.GetFileName).ToArray()!;
-        Assert.DoesNotContain(segments, name => name.Contains(".tmp-", StringComparison.Ordinal));
-        Assert.All(segments.GroupBy(name => name.Split('-')[0]), group => Assert.Single(group));
-        Assert.Single(Directory.GetFiles(vault.VaultPath, "index*.enc"));
-        Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "journal")));
+        HashSet<string> previous = vault.CommittedStateFiles(password);
+        await commit();
+        vault.AssertOnlyStateFilesOf(previous, password);
     }
 
     [Theory]
@@ -77,10 +78,10 @@ public sealed class ShadowCommitTests
         Assert.Equal(entries, JournalEntries(await vault.RunAsync("verify")));
 
         // The next write succeeds (an uncommitted journal tail is cut off) and clears the leftovers.
-        List<string> output = await vault.RunAsync("mkdir", ("vpath", "/root/next"));
+        List<string> output = [];
+        await CommitAndAssertNoGarbageAsync(vault, async () => output = await vault.RunAsync("mkdir", ("vpath", "/root/next")));
         Assert.Equal(step == "journal", output.Any(line => line.Contains("never committed", StringComparison.Ordinal)));
         Assert.Equal(entries + 1, JournalEntries(await vault.RunAsync("verify")));
-        AssertNoGarbage(vault);
     }
 
     [Theory]
@@ -99,11 +100,10 @@ public sealed class ShadowCommitTests
         if (step == "metadata")
         {
             // The superseded segment of /root is still there until the next commit collects it.
-            Assert.Equal(2, Directory.GetFiles(Path.Combine(vault.VaultPath, "segments"), VaultNodeStore.HashDir("/root") + "-*.seg").Length);
+            Assert.Equal(2, Directory.GetFiles(Path.Combine(vault.VaultPath, "segments"), vault.SegmentHashOf("/root") + "-*.seg").Length);
         }
 
-        await vault.RunAsync("mkdir", ("vpath", "/root/next"));
-        AssertNoGarbage(vault);
+        await CommitAndAssertNoGarbageAsync(vault, () => vault.RunAsync("mkdir", ("vpath", "/root/next")));
         Assert.Contains(await vault.RunAsync("verify"), line => line.Contains("1 file(s) authenticated", StringComparison.Ordinal));
     }
 
@@ -148,8 +148,8 @@ public sealed class ShadowCommitTests
         await Assert.ThrowsAnyAsync<Exception>(() => ReadWithVaultPasswordAsync(vault, failing, "/root/a.txt"));
 
         // The vault keeps working under that password, and the next commit clears the leftovers.
-        await new VaultService().MakeDirectoryAsync(WithVaultPassword(vault.Cli("mkdir", ("vpath", "/root/next")), working));
-        AssertNoGarbage(vault);
+        await CommitAndAssertNoGarbageAsync(vault,
+            () => new VaultService().MakeDirectoryAsync(WithVaultPassword(vault.Cli("mkdir", ("vpath", "/root/next")), working)), working);
         Assert.Equal("payload", await ReadWithVaultPasswordAsync(vault, working, "/root/a.txt"));
     }
 
@@ -167,10 +167,14 @@ public sealed class ShadowCommitTests
 
         await vault.RunAsync("change-password", ("new-pass", NewPassword));
 
+        // Nothing the new state uses existed before; the old files stay for one commit (a medium that loses
+        // the metadata write still finds them), the next commit removes them.
+        HashSet<string> committed = vault.CommittedStateFiles(NewPassword);
+        Assert.All(before, file => Assert.DoesNotContain(Path.GetRelativePath(vault.VaultPath, file).Replace('\\', '/'), committed));
+        Assert.Matches("^journal/journal-[0-9a-f]{32}\\.log$", vault.ReadDecryptedMetadata(NewPassword).JournalFile);
+        await new VaultService().MakeDirectoryAsync(WithVaultPassword(vault.Cli("mkdir", ("vpath", "/root/next")), NewPassword));
         Assert.All(before, file => Assert.False(File.Exists(file), file));
-        string journal = Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "journal")));
-        Assert.Matches("^journal-[0-9a-f]{32}\\.log$", Path.GetFileName(journal));
-        AssertNoGarbage(vault);
+        Assert.Single(Directory.GetFiles(Path.Combine(vault.VaultPath, "journal")));
         Assert.Equal("payload", await ReadWithVaultPasswordAsync(vault, NewPassword, "/root/a.txt"));
     }
 
@@ -188,12 +192,16 @@ public sealed class ShadowCommitTests
         await vault.RunAsync("mkdir", ("vpath", "/root/a/b/c"));
 
         HashSet<string> after = Directory.GetFiles(Path.Combine(vault.VaultPath, "segments")).Select(Path.GetFileName).ToHashSet()!;
-        string removed = Assert.Single(before.Except(after));
         string added = Assert.Single(after.Except(before));
-        string parentHash = VaultNodeStore.HashDir("/root/a/b");
-        Assert.StartsWith(parentHash + "-", removed);
+        string parentHash = vault.SegmentHashOf("/root/a/b");
         Assert.StartsWith(parentHash + "-", added);
         Assert.Equal(indexBefore, vault.IndexPath); // the index (users) did not change, so it was not rewritten
+
+        // The superseded segment belongs to the previous commit's state: it is kept until the next commit.
+        string superseded = Assert.Single(before, name => name.StartsWith(parentHash + "-", StringComparison.Ordinal));
+        Assert.Contains(superseded, after);
+        await vault.RunAsync("mkdir", ("vpath", "/root/other/d"));
+        Assert.DoesNotContain(superseded, Directory.GetFiles(Path.Combine(vault.VaultPath, "segments")).Select(Path.GetFileName));
     }
 
     [Fact]

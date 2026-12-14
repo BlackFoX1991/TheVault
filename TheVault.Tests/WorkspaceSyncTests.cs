@@ -338,4 +338,88 @@ public sealed class WorkspaceSyncTests
     {
         Assert.Equal(ignored, new WorkspaceIgnore(WorkspaceIgnore.Defaults).IsIgnored(name, isDirectory));
     }
+
+    /// <summary>Forwards every call to a client and runs a callback before each export batch.</summary>
+    public class ExportHookProxy : System.Reflection.DispatchProxy
+    {
+        public IVaultClient Inner { get; set; } = null!;
+        public Action BeforeExport { get; set; } = () => { };
+        public List<string> Destinations { get; } = [];
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name is nameof(IVaultClient.ExportManyAsync) or nameof(IVaultClient.ExportFileAsync))
+            {
+                if (args![0] is IEnumerable<VaultExportRequest> requests)
+                    Destinations.AddRange(requests.Select(request => request.OutputPath));
+                else if (args[1] is string destination)
+                    Destinations.Add(destination);
+                BeforeExport();
+            }
+            try
+            {
+                return targetMethod.Invoke(Inner, args);
+            }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Pull_KeepsALocalEditSavedWhileTheDownloadRan()
+    {
+        using Fixture f = await CreateAsync();
+        await f.Vault.WriteTextAsync("/root/ws/readme.md", "# changed in the vault");
+        IVaultClient client = System.Reflection.DispatchProxy.Create<IVaultClient, ExportHookProxy>();
+        var proxy = (ExportHookProxy)client;
+        proxy.Inner = f.Client;
+        bool edited = false;
+        proxy.BeforeExport = () =>
+        {
+            if (edited)
+                return;
+            edited = true;
+            f.Write("readme.md", "# edited locally while downloading");
+        };
+
+        WorkspaceSyncReport report = await f.Workspace.SyncAsync(client);
+
+        Assert.Equal("# edited locally while downloading", f.Read("readme.md"));
+        Assert.Contains(report.Failed, failure => failure.Path == "readme.md" && failure.Message.Contains("Changed locally", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetFileSystemEntries(f.Local, "*.tmp-*", SearchOption.AllDirectories));
+
+        // The next round sees both changes and keeps both.
+        WorkspaceSyncReport next = await f.SyncAsync();
+        (string original, string copy) = Assert.Single(next.Conflicts);
+        Assert.Equal("readme.md", original);
+        Assert.Equal("# changed in the vault", f.Read("readme.md"));
+        Assert.Equal("# edited locally while downloading", f.Read(copy));
+    }
+
+    [Fact]
+    public async Task Pull_StagesDownloadsUnderShortPathsAtTheWorkspaceRoot()
+    {
+        using Fixture f = await CreateAsync(async vault =>
+        {
+            await vault.RunAsync("mkdir", ("vpath", "/root/ws/a-rather-long-folder-name"));
+            await vault.RunAsync("mkdir", ("vpath", "/root/ws/a-rather-long-folder-name/and-another-long-one"));
+        });
+        const string deep = "/root/ws/a-rather-long-folder-name/and-another-long-one/a-long-file-name-for-the-test.txt";
+        await f.Vault.ImportTextAsync(deep, "deep");
+        IVaultClient client = System.Reflection.DispatchProxy.Create<IVaultClient, ExportHookProxy>();
+        var proxy = (ExportHookProxy)client;
+        proxy.Inner = f.Client;
+
+        await f.Workspace.SyncAsync(client);
+
+        string staged = Assert.Single(proxy.Destinations);
+        string target = f.File(deep["/root/ws/".Length..]);
+        Assert.Equal(Path.Combine(f.Local, ".thevault.tmp-pull"), Path.GetDirectoryName(staged));
+        Assert.True(staged.Length < target.Length, $"{staged} is not shorter than {target}");
+        Assert.Equal("deep", f.Read(deep["/root/ws/".Length..]));
+        Assert.Empty(Directory.GetFileSystemEntries(f.Local, "*.tmp-*", SearchOption.AllDirectories));
+    }
 }

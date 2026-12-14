@@ -192,11 +192,11 @@ public sealed class ObjectPaddingTests : IDisposable
         await vault.RunAsync("mkdir", ("vpath", "/root/other"));
         await vault.ImportTextAsync("/root/docs/a.txt", "a");
         await vault.ImportTextAsync("/root/other/b.txt", "b");
-        string[] before = Directory.GetFiles(Path.Combine(vault.VaultPath, "segments"));
+        string[] before = vault.CommittedStateFiles().Where(file => file.StartsWith("segments/", StringComparison.Ordinal)).ToArray();
 
         await vault.WriteTextAsync("/root/other/b.txt", "b2");
 
-        string[] after = Directory.GetFiles(Path.Combine(vault.VaultPath, "segments"));
+        string[] after = vault.CommittedStateFiles().Where(file => file.StartsWith("segments/", StringComparison.Ordinal)).ToArray();
         // Only the listing of /root/other changed; every other segment file keeps its name.
         Assert.Equal(before.Length, after.Length);
         Assert.Single(after.Except(before));
@@ -222,8 +222,8 @@ public sealed class ObjectPaddingTests : IDisposable
             VaultObjectUpgradeResult result = await client.UpgradeObjectsAsync();
 
             Assert.Equal(new VaultObjectUpgradeResult(3, 0), result);
-            Assert.Equal(4, Directory.GetFiles(objects).Length);
-            Assert.All(Directory.GetFiles(objects), blob => Assert.Equal(5, File.ReadAllBytes(blob)[4]));
+            Assert.Equal(4, vault.LiveObjectFiles().Length);
+            Assert.All(vault.LiveObjectFiles(), blob => Assert.Equal(5, File.ReadAllBytes(blob)[4]));
             VaultJournalView journal = await client.GetJournalAsync();
             Assert.Equal(journalBefore + 1, journal.TotalEntries);
             Assert.True(journal.ChainValid);

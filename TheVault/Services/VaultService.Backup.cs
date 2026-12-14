@@ -9,10 +9,12 @@ public sealed partial class VaultService
 {
     private const string RestoreBackupAction = "restore-backup";
 
-    /// <summary>CLI <c>backup --path &lt;vault&gt; --to &lt;target&gt;</c>; needs no password.</summary>
+    /// <summary>CLI <c>backup --path &lt;vault&gt; --to &lt;target&gt; [--full]</c>; needs no password. <c>--full</c>
+    /// reads every vault file and every stored copy again instead of trusting the previous backup.</summary>
     public void Backup(CommandLine cli)
     {
-        VaultBackupResult result = VaultBackupService.BackupAsync(FullPath(cli.Need("path")), FullPath(cli.Need("to"))).GetAwaiter().GetResult();
+        VaultBackupResult result = VaultBackupService.BackupAsync(FullPath(cli.Need("path")), FullPath(cli.Need("to")), fullCheck: cli.Flag("full"))
+            .GetAwaiter().GetResult();
         VaultOutput.Write($"Backup {result.Set.Id} written to {result.Folder}: {result.FilesAdded} new file(s), {FormatBackupBytes(result.BytesAdded)} added.");
         if (result.RemovedSets.Count > 0)
             VaultOutput.Write($"Removed {result.RemovedSets.Count} older backup(s): {string.Join(", ", result.RemovedSets)}");
@@ -61,15 +63,17 @@ public sealed partial class VaultService
     {
         string target = FullPath(cli.Need("from"));
         string? vaultId = cli.Get("vault-id");
-        VaultBackupVerification result = await VaultBackupService.VerifyAsync(target, vaultId, cli.Get("set"), progress, cancellationToken);
-        if (!cli.Flag("deep") || !result.IsValid)
-            return result;
+        if (!cli.Flag("deep"))
+            return await VaultBackupService.VerifyAsync(target, vaultId, cli.Get("set"), progress, cancellationToken);
 
         string temp = Path.Combine(Path.GetTempPath(), "TheVault-backup-check-" + Guid.NewGuid().ToString("N"));
+        VaultBackupVerification? result = null;
         try
         {
             string restored = Path.Combine(temp, "vault");
-            await VaultBackupService.MaterializeAsync(target, vaultId, result.Set.Id, restored, progress, cancellationToken);
+            result = await VaultBackupService.VerifyAndMaterializeAsync(target, vaultId, cli.Get("set"), restored, progress, cancellationToken);
+            if (!result.IsValid)
+                return result;
             string? keyPath = cli.Get("key") is string key ? FullPath(key) : null;
             if (keyPath is not null && cli.Get("path") is { } sourceVault)
             {
@@ -82,7 +86,7 @@ public sealed partial class VaultService
                 VerifyStateAsync(RestoredVaultCli("verify", cli, restored, keyPath), cancellationToken, maxWorkers: null, useRollbackAnchor: false));
             return result with { Deep = report with { Warnings = warnings.ToList() } };
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException && result is not null)
         {
             return result with { Problems = [.. result.Problems, "The vault restored from this backup does not verify: " + ex.Message] };
         }
@@ -130,13 +134,24 @@ public sealed partial class VaultService
             VaultVerificationReport report;
             await using (IAsyncDisposable access = await AcquireWriteAccessAsync(vault, cancellationToken))
             {
-                using VaultContext snapshot = await LoadContextAsync(vault, cancellationToken, useRollbackAnchor: false);
-                await QuietlyAsync(() => VerifyContextAsync(snapshot, cancellationToken));
-                RecordRestore(snapshot, set);
-                await SaveIndexAsync(snapshot, cancellationToken);
+                VaultVerificationReport content;
+                using (VaultContext snapshot = await LoadContextAsync(vault, cancellationToken, useRollbackAnchor: false))
+                {
+                    content = await QuietlyAsync(() => VerifyContextAsync(snapshot, cancellationToken));
+                    RecordRestore(snapshot, set);
+                    await SaveIndexAsync(snapshot, cancellationToken);
+                }
 
+                // The restore commit changed the state and the journal, not the file objects (beyond deleting
+                // ones nothing referred to): check the committed state again, the objects for presence only.
                 restored = await LoadContextAsync(vault, cancellationToken, useRollbackAnchor: false);
-                report = await QuietlyAsync(() => VerifyContextAsync(restored, cancellationToken));
+                VaultVerificationReport state = await QuietlyAsync(() => VerifyContextAsync(restored, cancellationToken, checkContent: false));
+                report = state with
+                {
+                    FilesAuthenticated = content.FilesAuthenticated,
+                    FilesPresenceOnly = content.FilesPresenceOnly,
+                    VersionsAuthenticated = content.VersionsAuthenticated
+                };
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -146,7 +161,7 @@ public sealed partial class VaultService
             else
                 Directory.Move(stage, Path.TrimEndingDirectorySeparator(destination));
 
-            if (!VaultAnchorStore.TryRecord(keyPath, restored.VaultKey, restored.Metadata))
+            if (!await VaultAnchorStore.TryRecordAsync(keyPath, restored.VaultKey, restored.Metadata))
                 VaultOutput.Warn("The vault was restored, but the rollback anchor could not be updated next to " + keyPath);
             return new VaultBackupRestoreResult(set, destination, report with { Warnings = warnings.ToList() });
         }
@@ -169,16 +184,22 @@ public sealed partial class VaultService
         return result;
     }
 
+    /// <summary>Marks the restored vault: who restored which backup when (metadata and a signed journal
+    /// entry), and a new line of states, so its anti-rollback anchor is kept apart from the original's.</summary>
     private static void RecordRestore(VaultContext ctx, VaultBackupSet set)
     {
         string now = UtcNow.ToString("O");
+        string? sourceLineage = ctx.Metadata.Lineage;
+        ctx.Metadata.Lineage = Guid.NewGuid().ToString("N");
         ctx.Metadata.LastRestore = new VaultRestoreInfo
         {
             BackupId = set.Id,
             BackupUtc = set.CreatedUtc.ToString("O"),
             RestoredUtc = now,
             RestoredBy = ctx.ActorId,
-            RestoredByName = UserName(ctx, ctx.ActorId)
+            RestoredByName = UserName(ctx, ctx.ActorId),
+            SourceGeneration = ctx.Metadata.Generation,
+            SourceLineage = sourceLineage
         };
         AddJournal(ctx, RestoreBackupAction, "/", new { type = RestoreBackupAction, backup = set.Id, backupUtc = set.CreatedUtc.ToString("O"), machine = set.Machine });
     }

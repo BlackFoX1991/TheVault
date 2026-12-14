@@ -13,12 +13,19 @@ namespace TheVault.Services;
 /// segment is written under a NEW name and the old file stays untouched until the metadata - the single
 /// commit point - names the new one. Segments are found only through the MAC-protected manifest
 /// (hash -&gt; packet digest), so files that are not listed are never read.</para>
+///
+/// <para>The segment hash is a plain SHA-256 of the folder path in layout 1 and in layout 2 up to format
+/// 11/12; anyone could then confirm a guessed folder path from the file names. From format 13/14 on it is
+/// an HMAC keyed with a key derived from the vault key, so the names reveal nothing about the paths.</para>
 /// </summary>
 public sealed class VaultNodeStore
 {
     private readonly string _vaultPath;
     private readonly byte[] _segmentKey;
     private readonly string _vaultId;
+
+    // Key of the segment-name HMAC; null for the unkeyed (SHA-256) names of older formats.
+    private byte[]? _nameKey;
 
     // Layout 2: names come from the manifest; writes always go to new files.
     private bool _shadow;
@@ -49,11 +56,12 @@ public sealed class VaultNodeStore
     private long _countDelta;
 
     public VaultNodeStore(string vaultPath, byte[] segmentKey, string vaultId, IReadOnlyDictionary<string, string>? expectedDigests = null,
-        bool verifyDigests = false, long? baselineCount = null, bool shadowLayout = false)
+        bool verifyDigests = false, long? baselineCount = null, bool shadowLayout = false, byte[]? nameKey = null)
     {
         _vaultPath = vaultPath;
         _segmentKey = segmentKey;
         _vaultId = vaultId;
+        _nameKey = nameKey;
         _digests = new Dictionary<string, string>(StringComparer.Ordinal);
         if (expectedDigests is not null)
         {
@@ -62,6 +70,12 @@ public sealed class VaultNodeStore
                 // "index" and record entries ("h:…", "t:…") are not node segments.
                 if (entry.Key != IndexManifestKey && !entry.Key.Contains(':'))
                 {
+                    // The name becomes a file name: only the 64 hex digits a segment name has.
+                    if (!IsLegacySegmentHash(entry.Key))
+                    {
+                        throw new InvalidDataException(ShadowStateDamaged("The state manifest names an invalid node segment"));
+                    }
+
                     _digests[entry.Key] = entry.Value;
                 }
             }
@@ -156,6 +170,34 @@ public sealed class VaultNodeStore
             .ToList();
     }
 
+    /// <summary>
+    /// Another entry of <paramref name="path"/>'s folder whose name differs from its name only in upper and
+    /// lower case, or <c>null</c>. Walks the folder's segment without copying it, so a batch that checks
+    /// every new name stays cheap.
+    /// </summary>
+    public string? FindCaseTwin(string path)
+    {
+        string parent = VfsPath.ParentOf(path);
+        ReadOnlySpan<char> name = NameSpan(path);
+        foreach (VfsNode node in GetSegment(parent).Values)
+        {
+            string candidate = node.Path;
+            if (string.Equals(candidate, parent, StringComparison.Ordinal) || string.Equals(candidate, path, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (NameSpan(candidate).Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static ReadOnlySpan<char> NameSpan(string path) => path.AsSpan(path.LastIndexOf('/') + 1);
+
     public IEnumerable<VfsNode> Subtree(string rootPath)
     {
         List<VfsNode> result = new List<VfsNode>();
@@ -196,32 +238,43 @@ public sealed class VaultNodeStore
     // --- Layout changes ---------------------------------------------------------------------
 
     /// <summary>
-    /// Moves a layout-1 store to the shadow layout: every segment is loaded (and checked) under the old
-    /// naming, then forgotten as "persisted", so the next save writes all of them under new names and
-    /// <see cref="SegmentDigests"/> describes only the new files.
+    /// Moves the store to the current layout (layout 2 with keyed segment names): every segment is loaded
+    /// (and checked) under the old naming, then forgotten as "persisted", so the next save writes all of
+    /// them under the names <paramref name="nameKey"/> gives and <see cref="SegmentDigests"/> describes only
+    /// the new files.
     /// </summary>
-    internal void PrepareShadowRewrite()
+    /// <summary>How many folder listings are loaded (all of them after <see cref="PrepareRewrite"/>).</summary>
+    internal int LoadedSegmentCount => _loaded.Count;
+
+    internal void PrepareRewrite(byte[] nameKey)
     {
         EnsureAllLoaded();
         _shadow = true;
         _verifyDigests = true;
+        _nameKey = nameKey;
         _digests.Clear();
         _persistedHashes.Clear();
+        _loadedHashes.Clear();
+        foreach (string dirPath in _loaded)
+        {
+            _loadedHashes.Add(SegmentHash(dirPath));
+        }
     }
 
     /// <summary>
-    /// A copy of the complete node set bound to another segment key (password rotation). Nothing of the
-    /// copy is persisted yet, so its first save writes every segment under the new key and new names.
+    /// A copy of the complete node set bound to another segment key and segment-name key (password
+    /// rotation). Nothing of the copy is persisted yet, so its first save writes every segment under the
+    /// new key and new names.
     /// </summary>
-    internal VaultNodeStore CreateRekeyedCopy(byte[] newSegmentKey)
+    internal VaultNodeStore CreateRekeyedCopy(byte[] newSegmentKey, byte[] newNameKey)
     {
         EnsureAllLoaded();
-        VaultNodeStore copy = new VaultNodeStore(_vaultPath, newSegmentKey, _vaultId, null, verifyDigests: true, GetMaintainedCount(), shadowLayout: true);
+        VaultNodeStore copy = new VaultNodeStore(_vaultPath, newSegmentKey, _vaultId, null, verifyDigests: true, GetMaintainedCount(), shadowLayout: true, newNameKey);
         foreach (KeyValuePair<string, Dictionary<string, VfsNode>> segment in _cache)
         {
             copy._cache[segment.Key] = segment.Value;
             copy._loaded.Add(segment.Key);
-            copy._loadedHashes.Add(HashDir(segment.Key));
+            copy._loadedHashes.Add(copy.SegmentHash(segment.Key));
         }
 
         copy._allLoaded = true;
@@ -248,7 +301,7 @@ public sealed class VaultNodeStore
         List<string> removed = new();
         foreach (string dirPath in _loaded.ToList())
         {
-            string hash = HashDir(dirPath);
+            string hash = SegmentHash(dirPath);
             Dictionary<string, VfsNode> segment = _cache[dirPath];
             if (segment.Count == 0)
             {
@@ -302,7 +355,7 @@ public sealed class VaultNodeStore
             return cached;
         }
 
-        string hash = HashDir(dirPath);
+        string hash = SegmentHash(dirPath);
         Dictionary<string, VfsNode> segment = new(StringComparer.Ordinal);
         string? segmentPath = LocateSegmentFile(hash);
         if (segmentPath is not null)
@@ -364,7 +417,7 @@ public sealed class VaultNodeStore
 
                 string path = LocateSegmentFile(entry.Key)!;
                 (NodeSegment payload, byte[] plaintextHash) = DecodeSegmentFile(path, entry.Key);
-                if (!string.Equals(HashDir(payload.DirPath), entry.Key, StringComparison.Ordinal))
+                if (!string.Equals(SegmentHash(payload.DirPath), entry.Key, StringComparison.Ordinal))
                 {
                     throw new InvalidDataException(ShadowStateDamaged($"Node segment '{Path.GetFileName(path)}' belongs to another directory"));
                 }
@@ -409,7 +462,7 @@ public sealed class VaultNodeStore
 
         _cache[payload.DirPath] = segment;
         _loaded.Add(payload.DirPath);
-        _loadedHashes.Add(HashDir(payload.DirPath));
+        _loadedHashes.Add(SegmentHash(payload.DirPath));
         _persistedHashes[payload.DirPath] = plaintextHash;
     }
 
@@ -423,6 +476,7 @@ public sealed class VaultNodeStore
         {
             NodeSegment payload = JsonSerializer.Deserialize<NodeSegment>(plaintext, JsonOptions.Compact)
                 ?? throw new InvalidDataException("Invalid node segment content: " + segmentPath);
+            ValidateSegment(payload, expectedHash, segmentPath);
             // Hash the document without its padding: that is what the writer compares against.
             return (payload, SHA256.HashData(plaintext.AsSpan(0, SizePadding.JsonLength(plaintext))));
         }
@@ -430,6 +484,72 @@ public sealed class VaultNodeStore
         {
             CryptographicOperations.ZeroMemory(plaintext);
         }
+    }
+
+    /// <summary>
+    /// Anyone with the vault password can write segments, so their structure is checked, not trusted: a
+    /// segment belongs to the folder its name was derived from, and it lists only direct children of that
+    /// folder. A path with "..", "." or a backslash, or one that points elsewhere in the tree, could
+    /// otherwise make a workspace write outside its folder or make a walk of the tree run in circles.
+    /// </summary>
+    private void ValidateSegment(NodeSegment payload, string expectedHash, string segmentPath)
+    {
+        string? problem = payload.Children is null ? "has no entry list"
+            : !IsStoredPath(payload.DirPath) ? "names an invalid folder path"
+            : !string.Equals(SegmentHash(payload.DirPath), expectedHash, StringComparison.Ordinal) ? "belongs to another directory"
+            : payload.Children.Any(child => child is null || !IsChildPath(payload.DirPath, child.Path)) ? "lists an entry that is not a direct child of its folder"
+            : null;
+        if (problem is null)
+        {
+            return;
+        }
+
+        string what = $"Node segment '{Path.GetFileName(segmentPath)}' {problem}";
+        throw new InvalidDataException(_shadow ? ShadowStateDamaged(what) : what + ".");
+    }
+
+    /// <summary>A path as the vault stores it: "/" or "/" followed by names, none empty, "." or "..", and no
+    /// backslash.</summary>
+    internal static bool IsStoredPath(string? path)
+    {
+        if (path == "/")
+        {
+            return true;
+        }
+
+        if (string.IsNullOrEmpty(path) || path[0] != '/' || path.Contains('\\'))
+        {
+            return false;
+        }
+
+        foreach (string name in path[1..].Split('/'))
+        {
+            if (name.Length == 0 || name == "." || name == "..")
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether <paramref name="path"/> is a direct child of <paramref name="dirPath"/> (the root node
+    /// "/" counts as a child of itself: it is stored in the root's segment).</summary>
+    internal static bool IsChildPath(string dirPath, string? path)
+    {
+        if (dirPath == "/" && path == "/")
+        {
+            return true;
+        }
+
+        string prefix = dirPath == "/" ? "/" : dirPath + "/";
+        if (path is null || !path.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string name = path[prefix.Length..];
+        return name.Length > 0 && name != "." && name != ".." && name.IndexOfAny(['/', '\\']) < 0;
     }
 
     private void VerifySegmentDigest(string hash, EncryptedPacket packet, string segmentPath)
@@ -488,9 +608,24 @@ public sealed class VaultNodeStore
         return name.Length == 64 && name.All(char.IsAsciiHexDigitLower);
     }
 
+    /// <summary>The unkeyed segment hash of layout 1 and of layout 2 before format 13/14.</summary>
     internal static string HashDir(string dirPath)
     {
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(VfsPath.Normalize(dirPath)))).ToLowerInvariant();
+        return SegmentName(dirPath, nameKey: null);
+    }
+
+    /// <summary>The segment hash of <paramref name="dirPath"/>: an HMAC-SHA256 keyed with
+    /// <paramref name="nameKey"/>, or the plain SHA-256 of older formats when it is <c>null</c>.</summary>
+    internal static string SegmentName(string dirPath, byte[]? nameKey)
+    {
+        byte[] path = Encoding.UTF8.GetBytes(VfsPath.Normalize(dirPath));
+        byte[] hash = nameKey is null ? SHA256.HashData(path) : HMACSHA256.HashData(nameKey, path);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private string SegmentHash(string dirPath)
+    {
+        return SegmentName(dirPath, _nameKey);
     }
 
     private byte[] BuildAad(string hash)

@@ -269,6 +269,49 @@ internal static class VaultJournalStore
         return entries;
     }
 
+    /// <summary>
+    /// Reads the committed records between byte <paramref name="start"/> (a record boundary, e.g. an earlier
+    /// committed length) and <paramref name="end"/> (the committed length). Every record must decode.
+    /// </summary>
+    public static async Task<List<JournalEntry>> ReadRangeAsync(string vaultPath, string relativeFile, long start, long end, byte[] journalKey, string vaultId,
+        CancellationToken cancellationToken)
+    {
+        if (start < 0 || end < start)
+        {
+            throw new ArgumentOutOfRangeException(nameof(start));
+        }
+
+        var entries = new List<JournalEntry>();
+        if (end == start)
+        {
+            return entries;
+        }
+
+        await using FileStream stream = new FileStream(GetLogPath(vaultPath, relativeFile), FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 64, FileOptions.Asynchronous);
+        if (stream.Length < end)
+        {
+            throw new InvalidDataException($"Vault journal was truncated: the metadata records {end} committed bytes but the file has {stream.Length}.");
+        }
+
+        stream.Position = start;
+        byte[] bytes = new byte[end - start];
+        await ReadExactlyAsync(stream, bytes, cancellationToken);
+        byte[] aad = BuildAad(vaultId);
+        string[] lines = Encoding.UTF8.GetString(bytes).Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].TrimEnd('\r');
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            entries.Add(TryDecodeEntry(line, journalKey, aad) ?? throw new InvalidDataException("Vault journal is corrupt or tampered."));
+        }
+
+        return entries;
+    }
+
     public static async Task<int> CountAsync(string vaultPath, Location location, byte[] journalKey, string vaultId, CancellationToken cancellationToken)
     {
         return (await ReadAllAsync(vaultPath, location, journalKey, vaultId, strict: false, cancellationToken)).Count;

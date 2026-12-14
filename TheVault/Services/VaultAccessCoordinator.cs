@@ -2,22 +2,96 @@ namespace TheVault.Services;
 
 internal static class VaultAccessCoordinator
 {
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, AsyncReaderWriterLock> Locks = new(StringComparer.OrdinalIgnoreCase);
+    // One lock per vault folder while anyone holds or waits for it. An entry is dropped when its last user
+    // is done, so the temporary folders of restores and backup checks do not pile up for the process's life.
+    private static readonly Dictionary<string, LockEntry> Locks = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class LockEntry(string vaultPath)
+    {
+        public AsyncReaderWriterLock Lock { get; } = new(Path.Combine(vaultPath, ".lock"));
+
+        public int Users;
+    }
+
+    /// <summary>Whether <paramref name="vaultPath"/> has a lock entry, i.e. someone holds or waits for its lock (tests).</summary>
+    internal static bool IsTracked(string vaultPath)
+    {
+        lock (Locks)
+        {
+            return Locks.ContainsKey(Path.GetFullPath(vaultPath));
+        }
+    }
 
     public static Task<IAsyncDisposable> AcquireReadAsync(string vaultPath, CancellationToken cancellationToken = default)
     {
-        return GetLock(vaultPath).AcquireReadAsync(cancellationToken);
+        return AcquireAsync(vaultPath, write: false, cancellationToken);
     }
 
     public static Task<IAsyncDisposable> AcquireWriteAsync(string vaultPath, CancellationToken cancellationToken = default)
     {
-        return GetLock(vaultPath).AcquireWriteAsync(cancellationToken);
+        return AcquireAsync(vaultPath, write: true, cancellationToken);
     }
 
-    private static AsyncReaderWriterLock GetLock(string vaultPath)
+    private static async Task<IAsyncDisposable> AcquireAsync(string vaultPath, bool write, CancellationToken cancellationToken)
     {
         string normalizedPath = Path.GetFullPath(vaultPath);
-        return Locks.GetOrAdd(normalizedPath, static path => new AsyncReaderWriterLock(Path.Combine(path, ".lock")));
+        LockEntry entry;
+        lock (Locks)
+        {
+            if (!Locks.TryGetValue(normalizedPath, out entry!))
+            {
+                entry = new LockEntry(normalizedPath);
+                Locks[normalizedPath] = entry;
+            }
+
+            entry.Users++;
+        }
+
+        try
+        {
+            IAsyncDisposable held = write
+                ? await entry.Lock.AcquireWriteAsync(cancellationToken)
+                : await entry.Lock.AcquireReadAsync(cancellationToken);
+            return new Lease(held, normalizedPath, entry);
+        }
+        catch
+        {
+            Return(normalizedPath, entry);
+            throw;
+        }
+    }
+
+    private static void Return(string normalizedPath, LockEntry entry)
+    {
+        lock (Locks)
+        {
+            if (--entry.Users == 0 && Locks.TryGetValue(normalizedPath, out LockEntry? current) && ReferenceEquals(current, entry))
+            {
+                Locks.Remove(normalizedPath);
+            }
+        }
+    }
+
+    private sealed class Lease(IAsyncDisposable held, string normalizedPath, LockEntry entry) : IAsyncDisposable
+    {
+        private int _disposed;
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                await held.DisposeAsync();
+            }
+            finally
+            {
+                Return(normalizedPath, entry);
+            }
+        }
     }
 
     /// <summary>

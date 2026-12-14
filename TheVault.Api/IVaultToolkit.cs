@@ -51,9 +51,11 @@ public interface IVaultToolkit
     /// (<c>&lt;target&gt;\TheVault-Backup\&lt;vault id&gt;</c>). Incremental and without password: the
     /// encrypted files are copied as they are. Older backups are thinned out (7 days, 4 weeks, 12 months).
     /// The generation of <paramref name="knownState"/> (<see cref="VaultOverview.StateStamp"/> of an open session)
-    /// is recorded for display while the vault is still in that state.</summary>
+    /// is recorded for display while the vault is still in that state. Files the vault never rewrites that the
+    /// previous backup saw unchanged are not read again; <paramref name="fullCheck"/> reads and hashes every file
+    /// and every stored copy (and replaces a damaged copy).</summary>
     Task<VaultBackupResult> BackupAsync(string vaultPath, string target, IProgress<VaultOperationProgress>? progress = null,
-        CancellationToken cancellationToken = default, VaultStateStamp? knownState = null);
+        CancellationToken cancellationToken = default, VaultStateStamp? knownState = null, bool fullCheck = false);
 
     /// <summary>The backups under <paramref name="target"/>, oldest first. <paramref name="vaultId"/> may be
     /// omitted when the folder holds backups of one vault only.</summary>

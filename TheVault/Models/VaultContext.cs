@@ -30,9 +30,33 @@ public sealed class VaultContext : IDisposable
     /// journal log after the index has been persisted.</summary>
     public List<JournalEntry> PendingJournal { get; } = new List<JournalEntry>();
 
-    /// <summary>Objects that stop being referenced by this operation's commit (e.g. expired trash), deleted
-    /// right after it.</summary>
-    internal List<string> ObjectsToDeleteAfterCommit { get; } = new List<string>();
+    /// <summary>Objects that stop being referenced by this operation's commit (replaced content, purged trash,
+    /// dropped versions). The commit records them in the metadata; the NEXT commit deletes them, so the state
+    /// before this commit stays complete until this commit is surely on disk.</summary>
+    internal HashSet<string> ObjectsToDeleteAfterCommit { get; } = new HashSet<string>(StringComparer.Ordinal);
+
+    // The retention policy as checked for this context (its owner signature is verified once), and the
+    // stored policy object it was computed from.
+    private VaultRetentionPolicy? _retention;
+    private SignedRetentionPolicy? _retentionSource;
+
+    internal bool TryGetCachedRetention([NotNullWhen(true)] out VaultRetentionPolicy? policy)
+    {
+        policy = _retention;
+        return policy is not null && ReferenceEquals(_retentionSource, Index.Retention);
+    }
+
+    internal void CacheRetention(VaultRetentionPolicy policy)
+    {
+        _retention = policy;
+        _retentionSource = Index.Retention;
+    }
+
+    internal void InvalidateRetention()
+    {
+        _retention = null;
+        _retentionSource = null;
+    }
 
     public VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, RSA actorKey, string actorId, byte[] vaultKey)
         : this(vaultPath, metadata, index, new VaultIdentity(actorKey), actorId, vaultKey)

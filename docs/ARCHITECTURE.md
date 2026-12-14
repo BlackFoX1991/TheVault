@@ -36,9 +36,10 @@ MyVault/
 +- vault.json                 # MAC-protected metadata: the single commit point (see Crash safety)
 +- index-<tag>.enc            # authenticated encrypted index (users); <tag> comes from its digest
 +- segments/
-|  +- <sha256(dirPath)>-<tag>.seg  # encrypted listing of one directory's children
+|  +- <name(dirPath)>-<tag>.seg    # encrypted listing of one directory's children; <name> is a
+|                                  # keyed HMAC of the folder path (see The node index)
 +- objects/
-|  +- <guid>.blob             # encrypted, chunked file content (legacy: <guid>.json)
+|  +- <guid>.blob             # encrypted, chunked file content (legacy: <guid>.blob.json)
 +- history/
 |  +- <hash(nodeId)>-<tag>.rec      # encrypted version list of one file (see Versions and trash)
 +- trash/
@@ -53,11 +54,12 @@ MyVault/
 +- .lock                      # cross-process exclusive lock file (transient)
 ```
 
-This is layout 2 (metadata version 7 for RSA, 8 for Post-quantum; 9 and 10 once the vault holds a
-version history or a trash entry, which v0.10 and older refuse). Vaults written by v0.8 and
-earlier use layout 1: `index.enc`, `segments/<sha256(dirPath)>.seg` and files that are overwritten in
-place. TheVault reads layout 1 as it is and moves a vault to layout 2 on its first write (see
-*Crash safety*). Older TheVault versions refuse layout-2 vaults.
+This is layout 2. Its metadata versions: 7 (RSA) and 8 (Post-quantum); 9 and 10 once the vault holds
+a version history or a trash entry, which v0.10 and older refuse; 11 and 12 with padded objects; 13
+and 14 with keyed segment names. Each version is read as it is, and the first write moves the vault to
+13 or 14. Vaults written by v0.8 and earlier use layout 1: `index.enc`, `segments/<sha256(dirPath)>.seg`
+and files that are overwritten in place. TheVault reads layout 1 as it is and moves a vault to layout 2
+on its first write (see *Crash safety*). Older TheVault versions refuse vaults in a newer version.
 
 Nothing on disk reveals file names, sizes, contents, or the tree structure in the clear.
 
@@ -71,8 +73,10 @@ vault password --Argon2id--> vault key (32 bytes)
                  v              v                            v            v
           segment key     journal key                metadata MAC    index encryption
        (segments/*.seg) (journal records)               key            key
-                                                          |
-                                                   anchor MAC key (HKDF)
+          segment name key
+       (segment file names)
+
+anchor secret (random, kept in the encrypted metadata) --HKDF--> anchor MAC key
 
 per file: random 32-byte content key --vault crypto profile--> wrapped into a KeySlot per user
 ```
@@ -108,10 +112,11 @@ per file: random 32-byte content key --vault crypto profile--> wrapped into a Ke
 - **Asymmetric:** RSA-3072 by default (keygen minimum 2048), OAEP-SHA256 for key wrapping, PSS for
   journal signatures. The Post-quantum profile uses ML-KEM-768 for key encapsulation with HKDF-SHA256
   and AES-256-GCM-SIV for file-key wrapping. ML-DSA-65 signs the journal.
-- Current vaults use metadata version 7 for RSA and 8 for Post-quantum (GCM-SIV, layout 2).
-  Versions 5 and 6 are GCM-SIV vaults in layout 1; the reader also supports GCM vaults in versions
-  1 to 4. Writing updates the format to 7 or 8 and may leave older objects and journal entries
-  alongside GCM-SIV records. The crypto profile stays the same as in the original vault.
+- Current vaults use metadata version 13 for RSA and 14 for Post-quantum (GCM-SIV, layout 2; see
+  *On-disk layout* for 7 to 12). Versions 5 and 6 are GCM-SIV vaults in layout 1; the reader also
+  supports GCM vaults in versions 1 to 4. Writing updates the format to 13 or 14 and may leave older
+  objects and journal entries alongside GCM-SIV records. The crypto profile stays the same as in the
+  original vault.
 - Post-quantum sharing requires Post-quantum keys. Each key container holds two encrypted
   private seeds and exports both public keys in a PEM bundle covered by a single fingerprint.
   The profile uses native .NET cryptography when both algorithms are available and Bouncy Castle on other systems, including Windows 10.
@@ -121,15 +126,28 @@ per file: random 32-byte content key --vault crypto profile--> wrapped into a Ke
 The VFS metadata (directories, files, ACLs, key slots) is **not** one monolithic blob:
 
 - Each directory's direct children live in their own encrypted segment file,
-  `segments/<sha256(dirPath)>-<tag>.seg`. A node lives in exactly one segment - the one keyed by its
-  parent path. Segments are found only through the freshness manifest (directory hash -> digest);
-  the `<tag>` in the name is derived from that digest, and files the manifest does not name are
-  never read.
+  `segments/<name>-<tag>.seg`. A node lives in exactly one segment - the one keyed by its parent
+  path. `<name>` is HMAC-SHA256 of the folder path under a segment name key derived from the vault
+  key (format 13/14), so the file names do not let anyone confirm a guessed folder path; formats up
+  to 12 used the plain SHA-256 and are renamed with their first write (once: that save writes every
+  folder listing and says so; the old files stay until the next commit). Segments are found only
+  through the freshness manifest (directory name -> digest); the `<tag>` in the name is derived from
+  that digest, and files the manifest does not name are never read.
+- Segments are written by anyone with the vault password, so their structure is checked when they
+  are loaded: a segment belongs to the folder its name was derived from, and every entry in it is a
+  direct child of that folder (no `.`, `..`, empty name or backslash). A segment that fails is
+  refused like a damaged one, so a crafted path can neither reach outside a folder (a workspace, an
+  export) nor make a walk of the tree run in circles. Trash records are checked the same way before
+  a restore.
 - Point operations load only the segment(s) they touch. On save, a loaded segment is re-serialized
   and compared with what is on disk; only segments whose content changed are written, each under a
   new name. A directory without children has no segment at all.
 - An encrypted index file holds the user table and seeds the node store; it is rewritten only when
   the user table changes.
+- **New names** must be storable on every file system the vault may be exported or synced to: no
+  characters Windows rejects, no trailing dot or space, no reserved device name (`CON`, `NUL.txt`,
+  `COM1`, ...) and no second entry in a folder whose name differs only in upper and lower case.
+  Existing names are never re-validated, so vaults with such names stay readable.
 - The total node count is maintained incrementally (baseline + delta) in the metadata, so summary
   screens never have to load and decrypt every segment.
 
@@ -137,6 +155,9 @@ The VFS metadata (directories, files, ACLs, key slots) is **not** one monolithic
 
 File bytes are stored in `objects/<guid>.blob`, independent of the node metadata:
 
+- An object name comes from state anyone with the vault password can write, so only names of that
+  exact shape (a GUID in lower-case hex, `.blob`, or `.blob.json` / `.json` of the first versions) are
+  ever turned into paths, read or deleted; any other name is refused as damaged state.
 - Content is split into 4 MiB plaintext chunks; each chunk is optionally LZMA2-compressed
   (lossless; skipped below 8 KiB and for already-compressed extensions), then AES-256-GCM-SIV
   encrypted. Version 3+ objects derive a key from the file key and their fresh binding identifier.
@@ -165,7 +186,13 @@ segments, so listing a folder never loads them:
 - A **version** keeps the replaced object (nothing is copied), its size, time, author and a copy of
   the file's key slots at that time. Overwriting archives the current content; a write by the same
   user within the version interval replaces the newest state instead of adding a version, and beyond
-  the limit the oldest versions go. Their objects are deleted after the commit.
+  the limit the oldest versions go. Their objects are deleted with the next commit.
+- Times come from the clock of the computer that writes. A version stamped in the future (written on a
+  computer whose clock ran ahead) does not count as recent. When the clock is behind the vault's last
+  change, deletions are stamped with the time of that change and expired trash is not purged; the
+  user is told to check the clocks. A computer whose clock runs far ahead can still purge trash early
+  on its own commits: without a trusted time source, a clock that is ahead cannot be told from a vault
+  that was idle. The computers with a correct clock then see a change stamped in the future and warn.
 - **Access to versions only shrinks.** Reading a version needs a key slot in that version **and** the
   read right on the file today. Revoking a user, or a move or folder change that removes an inherited
   reader, removes that user's slot from every version too (removing a slot needs no key). New readers
@@ -175,10 +202,10 @@ segments, so listing a folder never loads them:
 - **Deleting** moves the subtree (nodes with slots and ACLs, plus the histories of its files) into a
   trash record and a small catalog in the index; no object is deleted. Restoring puts it back and
   recomputes rights for the target folder as a move does. Entries older than the trash period are
-  removed before the next commit; their objects are deleted after it.
+  removed before the next commit; their objects are deleted with the commit after it.
 - The retention policy (versions, interval, trash days) is stored in the index and **signed by the
-  owner**; an invalid signature is reported and the defaults (10 versions, 15 minutes, 30 days)
-  apply.
+  owner**; an invalid signature is reported (once per operation) and the defaults (10 versions, 15
+  minutes, 30 days) apply.
 - `verify` checks that every history belongs to an existing file, that catalog and records match,
   that all version objects exist, and authenticates the versions the caller can read.
 
@@ -209,10 +236,20 @@ Three complementary layers, all opt-in-by-presence so older vaults keep loading:
    segment. On load, a file whose digest is missing or mismatched is rejected. Detects rolling an
    individual file/segment back to an older valid version.
 3. **Portable anti-rollback anchor** - a tiny MAC-protected record (vault id + generation + journal
-   head) stored **next to the private key** (`*.anchors.json`), which travels with the user rather
-   than the vault folder. On open, a generation that regressed below the anchored value is a
+   head + owner id) stored **next to the private key** (`*.anchors.json`), which travels with the user
+   rather than the vault folder. On open, a generation that regressed below the anchored value is a
    confirmed full-snapshot rollback. Trust-on-first-use and best-effort: a missing anchor is simply
    established; only a verified regression blocks the open.
+   - Every operation that opens the vault checks it, password rotation and `verify --repair`
+     included, so neither can work on (or delete objects of) a rolled-back state.
+   - An anchor only moves forward: recording an older state, a fork or another owner needs
+     `reset-anchor`. The file is updated under a lock file, so two vaults sharing one key folder do not
+     lose each other's entries; an unreadable anchor file is kept aside, not overwritten.
+   - Anchor v3 entries are keyed by a random anchor secret in the encrypted metadata instead of the
+     vault key, so a password rotation does not invalidate the anchors of the other members.
+   - A restore starts a new **line of states** (lineage) with its own anchor entry, so a restored
+     copy and the original can both stay in use. A member whose key saw a newer state of the original
+     is told once that the copy is an older, restored state, and accepts it with `reset-anchor`.
 
 ## Crash safety
 
@@ -226,8 +263,14 @@ Three complementary layers, all opt-in-by-presence so older vaults keep loading:
   4. append the journal entries (flushed to disk);
   5. **write `vault.json`** naming the new files, the journal's committed length and the chain
      anchor - the single commit point;
-  6. delete the files the new metadata no longer names, plus temp files of interrupted writes;
+  6. delete the state files neither the new nor the previous metadata names, temp files of
+     interrupted writes, and the file objects the **previous** commit stopped using;
   7. advance the anti-rollback anchor next to the key.
+
+  The files of the state just replaced, and the objects this commit stopped using, stay until the
+  next commit. A medium that loses the metadata write (a power cut without a file-system journal, a
+  sync service that delivers files out of order) still finds every file the previous `vault.json`
+  names. `verify --repair` removes them at once.
 
   A crash before step 5 leaves the previous state fully valid: the new files are unreferenced and the
   journal bytes past the committed length are ignored. A crash after step 5 leaves the new state. No
@@ -240,10 +283,11 @@ Three complementary layers, all opt-in-by-presence so older vaults keep loading:
 - **Moving to layout 2** happens on the first write of a layout-1 vault: every segment and the index
   are written under the new naming and the journal is copied into a new file, then the metadata
   commits all of it at once. A crash during the move leaves the layout-1 vault untouched.
-- **Password rotation** writes the index, every segment and the journal re-encrypted under the new
-  key as new files, then commits the metadata with the new KDF. Until that write the old password
-  works; afterwards the new one does. A rotation that v0.8 left interrupted (`.rotatebak/` with a
-  marker) is still rolled back on the next open.
+- **Password rotation** checks the anti-rollback anchor, adds a signed `change-password` journal
+  entry, writes the index, every segment (under new names) and the journal re-encrypted under the
+  new key as new files, then commits the metadata with the new KDF. Until that write the old password
+  works; afterwards the new one does. The old files are removed with the next commit. A rotation that
+  v0.8 left interrupted (`.rotatebak/` with a marker) is still rolled back on the next open.
 
 ## Concurrency
 
@@ -253,7 +297,8 @@ Three complementary layers, all opt-in-by-presence so older vaults keep loading:
 - a cross-process OS-level exclusive lock on a `.lock` file held by the active "resource owner".
 
 So multiple in-process readers run concurrently, writers are serialized, and a second process
-(e.g. the GUI while the CLI runs) blocks instead of corrupting shared state.
+(e.g. the GUI while the CLI runs) blocks instead of corrupting shared state. A path's gate exists only
+while someone holds or waits for it.
 
 ## Threat model & guarantees
 
@@ -284,7 +329,11 @@ So multiple in-process readers run concurrently, writers are serialized, and a s
   is encrypted with BitLocker or similar) can read them. Ending a workspace overwrites each file
   before deleting it; on SSDs and with file system snapshots or backups, old copies may survive.
   The sync itself cannot weaken the vault: every change goes through the normal permission checks,
-  is guarded by the file's revision, and is signed in the journal like any other write.
+  is guarded by the file's revision, and is signed in the journal like any other write. Files are
+  only ever written inside the workspace folder: vault paths that are not plain names below the
+  synced folder are skipped, and every local path is checked to stay inside it. Downloads are staged
+  in `.thevault.tmp-pull` at the workspace root and moved in place only if the local file did not
+  change meanwhile.
 - Drag and drop and clipboard copies to Windows hand files over as virtual files: Windows asks for
   the content while it writes the destination file, and the content is decrypted straight into that
   transfer, never into a temporary file. What the destination program does with the copy is outside
@@ -309,6 +358,10 @@ user table, node layout). The format therefore distinguishes:
 - **Detected per user: owner replacement.** The anti-rollback anchor next to each user's key pins
   the vault owner's id. A replaced owner (who would receive a slot for every new file) is reported
   on that user's next open; re-trusting it is an explicit `reset-anchor`.
+- **Not detected: rollback by a member.** The anchor guards against someone who can replace the
+  vault folder but does not know the vault password. A member knows it, and with it the anchor
+  secret: they can write metadata with any generation, so a rollback that a member prepares is not
+  reliably detected.
 - **Enforced by the honest client only: rights other than read.** `list`, `create`, `write`,
   `delete` and `admin` are checked by TheVault itself. A member who edits the encrypted metadata
   directly can bypass them, e.g. delete nodes or change ACLs. Such edits cannot grant read access to

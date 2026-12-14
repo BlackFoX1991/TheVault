@@ -141,7 +141,28 @@ public sealed class VaultWorkspace
 
     public string ToVaultPath(string relative) => State.VaultFolder == "/" ? "/" + relative : State.VaultFolder + "/" + relative;
 
-    public string ToLocalPath(string relative) => Path.Combine(State.LocalPath, relative.Replace('/', Path.DirectorySeparatorChar));
+    /// <summary>The local path of <paramref name="relative"/>. Refuses anything that would leave the workspace
+    /// folder (a "..", a rooted path): vault paths come from state that anyone with the vault password can
+    /// write.</summary>
+    public string ToLocalPath(string relative)
+    {
+        string root = Path.GetFullPath(State.LocalPath);
+        string full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+        string prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("A vault path points outside the workspace folder: " + relative);
+        }
+
+        return full;
+    }
+
+    /// <summary>Whether <paramref name="relative"/> is a plain relative path of names (no "..", ".", empty
+    /// name or backslash). Names Windows cannot store (a drive letter, a stream ':') are left to the
+    /// availability check, which keeps them out of the folder.</summary>
+    private static bool IsPlainRelative(string relative) =>
+        relative.Length > 0 && !relative.Contains('\\')
+        && relative.Split('/').All(name => name.Length > 0 && name != "." && name != "..");
 
     private enum DeletionMode { Guard, Approve, Restore }
 
@@ -525,31 +546,67 @@ public sealed class VaultWorkspace
         return Task.CompletedTask;
     }
 
-    /// <summary>Downloads in batches (one vault access per batch); a batch that fails is retried file by file,
-    /// so one busy file does not hold back the others.</summary>
+    /// <summary>
+    /// Downloads in batches (one vault access per batch); a batch that fails is retried file by file, so one
+    /// busy file does not hold back the others. Each file is exported into a staging folder at the workspace
+    /// root first (a ".tmp-" name the scan skips; short paths, whatever the depth of the target) and only then
+    /// moved in place, right after checking that the local file is still what the scan saw: an edit saved
+    /// while the batch was exporting is kept, not overwritten.
+    /// </summary>
     private async Task PullAsync(IVaultClient client, List<string> pulls, Dictionary<string, RemoteItem> remote,
         Dictionary<string, LocalItem> scanned, WorkspaceSyncReport report, CancellationToken cancellationToken)
     {
-        var ready = new List<(string Relative, RemoteItem Item)>();
+        if (pulls.Count == 0)
+            return;
+        string staging = Path.Combine(State.LocalPath, StagingFolder);
+        try
+        {
+            Directory.CreateDirectory(staging);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            foreach (string relative in pulls)
+                report.Failed.Add((relative, ex.Message));
+            return;
+        }
+
+        try
+        {
+            await PullStagedAsync(client, pulls, remote, scanned, staging, report, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(staging).Any())
+                    Directory.Delete(staging);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The staging folder of downloads, at the workspace root.</summary>
+    private const string StagingFolder = ".thevault.tmp-pull";
+
+    private async Task PullStagedAsync(IVaultClient client, List<string> pulls, Dictionary<string, RemoteItem> remote,
+        Dictionary<string, LocalItem> scanned, string staging, WorkspaceSyncReport report, CancellationToken cancellationToken)
+    {
+        var ready = new List<(string Relative, RemoteItem Item, string Staged)>();
         foreach (string relative in pulls.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!remote.TryGetValue(relative, out RemoteItem? item))
                 continue;
             string path = ToLocalPath(relative);
             // Only overwrite what the scan saw: a file edited since then waits for the next round.
-            scanned.TryGetValue(relative, out LocalItem? seen);
-            bool exists = File.Exists(path);
-            if (exists != (seen is not null) || (exists && (new FileInfo(path).Length != seen!.Size || File.GetLastWriteTimeUtc(path).Ticks != seen.Ticks)))
+            if (!IsAsScanned(relative, scanned))
             {
-                report.Failed.Add((relative, "Changed locally during the round; retried next time."));
+                report.Failed.Add((relative, ChangedLocally));
                 continue;
             }
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if (exists)
-                    File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
-                ready.Add((relative, item));
+                ready.Add((relative, item, Path.Combine(staging, Guid.NewGuid().ToString("N"))));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -560,47 +617,126 @@ public sealed class VaultWorkspace
         var options = new VaultExecutionOptions { CancellationToken = cancellationToken };
         foreach (var batch in ready.Chunk(200))
         {
-            var done = new List<(string Relative, RemoteItem Item)>();
+            var exported = new List<(string Relative, RemoteItem Item, string Staged)>();
             try
             {
-                await client.ExportManyAsync(batch.Select(pull => new VaultExportRequest(ToVaultPath(pull.Relative), ToLocalPath(pull.Relative))).ToList(), options);
-                done.AddRange(batch);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                foreach (var pull in batch)
-                {
-                    try
-                    {
-                        await client.ExportFileAsync(ToVaultPath(pull.Relative), ToLocalPath(pull.Relative), options);
-                        done.Add(pull);
-                    }
-                    catch (Exception single) when (single is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
-                    {
-                        report.Failed.Add((pull.Relative, single.Message));
-                    }
-                }
-            }
-
-            foreach (var (relative, item) in done)
-            {
-                string path = ToLocalPath(relative);
                 try
                 {
-                    var info = new FileInfo(path);
-                    State.Entries[relative] = new WorkspaceEntry
-                    {
-                        Revision = item.Entry.Revision, Size = info.Length, LastWriteTicks = info.LastWriteTimeUtc.Ticks, Sha256 = HashFile(path),
-                        ReadOnly = !item.Entry.CanWrite
-                    };
-                    if (!item.Entry.CanWrite)
-                        File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
-                    report.Downloaded++;
+                    await client.ExportManyAsync(batch.Select(pull => new VaultExportRequest(ToVaultPath(pull.Relative), pull.Staged)).ToList(), options);
+                    exported.AddRange(batch);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    report.Failed.Add((relative, ex.Message));
+                    foreach (var pull in batch)
+                    {
+                        try
+                        {
+                            DeleteStaged(pull.Staged);
+                            await client.ExportFileAsync(ToVaultPath(pull.Relative), pull.Staged, options);
+                            exported.Add(pull);
+                        }
+                        catch (Exception single) when (single is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
+                        {
+                            report.Failed.Add((pull.Relative, single.Message));
+                        }
+                    }
                 }
+
+                var done = new List<(string Relative, RemoteItem Item)>();
+                foreach (var (relative, item, staged) in exported)
+                {
+                    if (TryPlacePulledFile(relative, staged, scanned, report))
+                        done.Add((relative, item));
+                }
+
+                RecordPulled(done, report);
+            }
+            finally
+            {
+                foreach (var pull in batch)
+                    DeleteStaged(pull.Staged);
+            }
+        }
+    }
+
+    private const string ChangedLocally = "Changed locally during the round; retried next time.";
+
+    /// <summary>Whether the local file at <paramref name="relative"/> is still exactly what the scan saw
+    /// (absent, or the same size and time stamp).</summary>
+    private bool IsAsScanned(string relative, Dictionary<string, LocalItem> scanned)
+    {
+        string path = ToLocalPath(relative);
+        scanned.TryGetValue(relative, out LocalItem? seen);
+        var info = new FileInfo(path);
+        if (!info.Exists)
+            return seen is null && !Directory.Exists(path);
+        return seen is { IsDirectory: false } && info.Length == seen.Size && info.LastWriteTimeUtc.Ticks == seen.Ticks;
+    }
+
+    /// <summary>Puts a downloaded file in place unless the local file changed since the scan. The check and
+    /// the rename follow each other directly; a new file never replaces one created meanwhile.</summary>
+    private bool TryPlacePulledFile(string relative, string staged, Dictionary<string, LocalItem> scanned, WorkspaceSyncReport report)
+    {
+        string path = ToLocalPath(relative);
+        try
+        {
+            if (!IsAsScanned(relative, scanned))
+            {
+                report.Failed.Add((relative, ChangedLocally));
+                return false;
+            }
+
+            bool exists = File.Exists(path);
+            if (exists)
+                File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+            File.Move(staged, path, overwrite: exists);
+            return true;
+        }
+        catch (IOException) when (File.Exists(path) && !scanned.ContainsKey(relative))
+        {
+            report.Failed.Add((relative, ChangedLocally));
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report.Failed.Add((relative, ex.Message));
+            return false;
+        }
+    }
+
+    private static void DeleteStaged(string staged)
+    {
+        try
+        {
+            if (File.Exists(staged))
+            {
+                File.SetAttributes(staged, FileAttributes.Normal);
+                File.Delete(staged);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private void RecordPulled(List<(string Relative, RemoteItem Item)> done, WorkspaceSyncReport report)
+    {
+        foreach (var (relative, item) in done)
+        {
+            string path = ToLocalPath(relative);
+            try
+            {
+                var info = new FileInfo(path);
+                State.Entries[relative] = new WorkspaceEntry
+                {
+                    Revision = item.Entry.Revision, Size = info.Length, LastWriteTicks = info.LastWriteTimeUtc.Ticks, Sha256 = HashFile(path),
+                    ReadOnly = !item.Entry.CanWrite
+                };
+                if (!item.Entry.CanWrite)
+                    File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+                report.Downloaded++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                report.Failed.Add((relative, ex.Message));
             }
         }
     }
@@ -615,7 +751,7 @@ public sealed class VaultWorkspace
             var info = new FileInfo(path);
             if (!scanned.TryGetValue(relative, out LocalItem? seen) || info.Length != seen.Size || info.LastWriteTimeUtc.Ticks != seen.Ticks)
             {
-                report.Failed.Add((relative, "Changed locally during the round; retried next time."));
+                report.Failed.Add((relative, ChangedLocally));
                 return false;
             }
             File.SetAttributes(path, info.Attributes & ~FileAttributes.ReadOnly);
@@ -640,19 +776,28 @@ public sealed class VaultWorkspace
         {
             if (entry.Path == root)
                 continue;
-            string relative = root == "/" ? entry.Path[1..] : entry.Path[(root.Length + 1)..];
+            string prefix = root == "/" ? "/" : root + "/";
+            string relative = entry.Path.StartsWith(prefix, StringComparison.Ordinal) ? entry.Path[prefix.Length..] : "";
+            if (!IsPlainRelative(relative))
+            {
+                report.Warnings.Add($"{entry.Path}: not a plain path below the workspace folder; it is not synced.");
+                continue;
+            }
             string parent = ParentOf(relative);
             if (parent.Length > 0 && skipped.Contains(parent))
             {
                 if (entry.IsDirectory) skipped.Add(relative);
                 continue;
             }
-            if (_ignore.IsIgnored(entry.Name, entry.IsDirectory))
+            // The local file is named after the path, so the checks look at the path's last name rather
+            // than the node's separate name field.
+            string name = relative[(relative.LastIndexOf('/') + 1)..];
+            if (_ignore.IsIgnored(name, entry.IsDirectory))
             {
                 if (entry.IsDirectory) skipped.Add(relative);
                 continue;
             }
-            bool available = VaultExportPlan.SafeName(entry.Name) == entry.Name &&
+            bool available = VaultExportPlan.SafeName(name) == name &&
                 (entry.IsDirectory ? entry.CanList : entry.CanRead);
             if (remote.ContainsKey(relative))
             {

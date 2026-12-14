@@ -28,7 +28,7 @@ public sealed class TrashTests
         return vault;
     }
 
-    private static int ObjectCount(TestVault vault) => Directory.GetFiles(Path.Combine(vault.VaultPath, "objects")).Length;
+    private static int ObjectCount(TestVault vault) => vault.LiveObjectFiles().Length;
 
     private static async Task<bool> Exists(VaultClient client, string vpath) =>
         (await client.GetSnapshotAsync("/root")).Entries.Any(entry => entry.Path == vpath);

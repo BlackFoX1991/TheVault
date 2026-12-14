@@ -46,8 +46,18 @@ public sealed partial class VaultService
     // --- Retention policy --------------------------------------------------------------------
 
     /// <summary>The owner-signed retention policy of the vault, or the defaults. A policy whose signature does
-    /// not verify is ignored with a warning.</summary>
+    /// not verify is ignored with a warning. The result is kept for the context, so a batch that writes many
+    /// files checks the signature (and warns) once.</summary>
     private static VaultRetentionPolicy GetRetention(VaultContext ctx)
+    {
+        if (ctx.TryGetCachedRetention(out VaultRetentionPolicy? cached))
+            return cached;
+        VaultRetentionPolicy result = CheckRetention(ctx);
+        ctx.CacheRetention(result);
+        return result;
+    }
+
+    private static VaultRetentionPolicy CheckRetention(VaultContext ctx)
     {
         if (ctx.Index.Retention is not { } stored)
             return VaultRetentionPolicy.Default;
@@ -93,7 +103,8 @@ public sealed partial class VaultService
             SignedBy = ctx.ActorId,
             SignatureBase64 = ctx.Identity.Sign(RetentionPayload(ctx.Metadata.VaultId, policy))
         };
-        var orphans = new HashSet<string>(StringComparer.Ordinal);
+        ctx.InvalidateRetention();
+        ISet<string> orphans = ctx.ObjectsToDeleteAfterCommit;
         foreach (string nodeId in ctx.Index.History.Keys)
         {
             FileHistory history = ctx.Index.History.Get(nodeId)!;
@@ -102,7 +113,6 @@ public sealed partial class VaultService
         }
         AddJournal(ctx, RetentionAction, "/", new { type = RetentionAction, policy.MaxVersions, policy.VersionIntervalMinutes, policy.TrashDays });
         await SaveIndexAsync(ctx, CancellationToken.None);
-        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphans);
     }
 
     // --- Keeping versions --------------------------------------------------------------------
@@ -110,7 +120,8 @@ public sealed partial class VaultService
     /// <summary>
     /// The current content of <paramref name="node"/> is about to be replaced: keep it as an earlier version,
     /// unless the same user wrote it within the version interval (rapid saves keep one version, not many) or
-    /// the vault keeps no versions. Whatever is not kept, and versions beyond the limit, become orphan
+    /// the vault keeps no versions. A write time in the future (a clock that differs between machines) does
+    /// not count as recent: the version is kept. Whatever is not kept, and versions beyond the limit, become orphan
     /// candidates (deleted after the commit). <paramref name="always"/> keeps it regardless of the interval
     /// (restoring an old version must not lose the current one).
     /// </summary>
@@ -125,7 +136,7 @@ public sealed partial class VaultService
         bool recentSameWriter = !always && policy.VersionIntervalMinutes > 0 &&
             string.Equals(node.ModifiedBy, ctx.ActorId, StringComparison.OrdinalIgnoreCase) &&
             DateTimeOffset.TryParse(written, null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset at) &&
-            UtcNow - at < TimeSpan.FromMinutes(policy.VersionIntervalMinutes);
+            UtcNow - at is { } age && age >= TimeSpan.Zero && age < TimeSpan.FromMinutes(policy.VersionIntervalMinutes);
         if (!keepable || policy.MaxVersions == 0 || recentSameWriter)
         {
             TrackOrphanCandidate(orphanCandidates, node.ObjectName);
@@ -282,7 +293,7 @@ public sealed partial class VaultService
         (VfsNode node, FileVersion version) = GetReadableVersion(ctx, cli);
         EnsureRight(ctx, node.Path, "write");
 
-        var orphans = new HashSet<string>(StringComparer.Ordinal);
+        ISet<string> orphans = ctx.ObjectsToDeleteAfterCommit;
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
         byte[] versionKey = ctx.Identity.UnwrapFileKey(version.KeySlots[ctx.ActorId]);
@@ -313,7 +324,6 @@ public sealed partial class VaultService
             CryptographicOperations.ZeroMemory(versionKey);
             CryptographicOperations.ZeroMemory(newKey);
         }
-        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphans);
         VaultOutput.Write($"Restored version {cli.Need("version")} of {node.Path} (from {version.ModifiedUtc}).");
     }
 
@@ -331,8 +341,8 @@ public sealed partial class VaultService
         history.Versions.RemoveAt(index);
         SetOrRemoveHistory(ctx, history);
         AddJournal(ctx, "delete-version", node.Path, new { type = "delete-version", path = node.Path, version = version.ModifiedUtc });
+        ctx.ObjectsToDeleteAfterCommit.Add(version.ObjectName);
         await SaveIndexAsync(ctx, cancellationToken);
-        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, [version.ObjectName]);
         VaultOutput.Write($"Deleted version {cli.Need("version")} of {node.Path}.");
     }
 

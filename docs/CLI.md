@@ -91,9 +91,16 @@ TheVault -p verify --path C:\Vault --pass "secret" --repair
 ### `mkdir` - create a virtual directory
 `--path --pass --vpath`
 
+New names (here and for `import`, `write`, `move`, `copy`) must be valid on Windows: no
+`< > : " / \ | ? *` or control characters, no trailing dot or space, no reserved device name such as
+`CON`, `NUL.txt` or `COM1`, and no name that differs from another entry of the same folder only in
+upper and lower case. Changing only the case of a name with `move` is allowed.
+
 ### `import` - import a real file or directory
 Encrypts and stores a file or (recursively) a directory. `--src` is the source on disk; `--vpath` is
-the destination. If `--vpath` is an existing directory, the source name is appended.
+the destination. If `--vpath` is an existing directory, the source name is appended. Symbolic links
+and junctions inside an imported directory are skipped with a warning: they may lead outside it or
+back into it.
 
 ```
 TheVault -p import --path C:\Vault --pass "secret" --src C:\Temp\photos --vpath /root/archive
@@ -182,7 +189,7 @@ Generate the recipient's key with the same profile as the vault.
 |---|---|
 | `--path`, `--pass`, `--vpath` | required |
 | `--user-public <file>` | the recipient's public key (`.pub.pem`) |
-| `--rights <list>` | comma/space separated: `read,write,create,delete,list,admin,owner` (default `read`) |
+| `--rights <list>` | comma/space separated: `read,write,create,delete,list,admin,owner` (default `read`); on a file the list must include `read` or `write` |
 | `--name <text>` | a friendly name for the user |
 
 ```
@@ -231,9 +238,13 @@ TheVault keygen --key C:\Keys\member.key.json --profile post-quantum
 `--path --pass [--name <text>]` (omit/empty `--name` to clear).
 
 ### `change-password` - rotate the vault password
-`--path --pass --new-pass`. Writes the index, node segments, and journal under the new key as new
+`--path --pass --new-pass [--key --key-pass]`. Needs the key of a vault member, who signs the
+rotation. Writes the index, node segments, and journal under the new key as new
 files and then commits the new metadata in one step, so an interruption leaves either the old or the
-new password working, never neither. The private key and its password are unaffected.
+new password working, never neither. The private key and its password are unaffected. The rotation
+is refused when the anti-rollback anchor reports an older vault state, it is recorded as a signed
+`change-password` journal entry, and the files encrypted under the old key are removed with the
+next write (or at once by `verify --repair`).
 
 ### `change-key-password` - re-wrap the owner key
 `--key --pass --new-pass [--allow-unencrypted-key]`. Independent of any vault.
@@ -241,7 +252,7 @@ new password working, never neither. The private key and its password are unaffe
 ### `backup`, `backup-list`, `backup-verify`, `backup-restore` - incremental backups
 
 ```powershell
-TheVault backup --path C:\Vault --to E:\VaultBackups
+TheVault backup --path C:\Vault --to E:\VaultBackups [--full]
 TheVault backup-list --from E:\VaultBackups
 TheVault backup-verify --from E:\VaultBackups --set 20261214-120000
 TheVault backup-restore --from E:\VaultBackups --set 20261214-120000 --to C:\RestoredVault
@@ -252,11 +263,24 @@ recognized vault files and encrypted key containers with their public keys under
 keys stored elsewhere available separately. In a folder containing several vaults, select one
 with `--vault-id`. Omit `--set` to check or restore the latest backup.
 
+A backup reads only what changed: files the vault never rewrites (objects and state files) that the
+previous backup saw with the same size and time stamp are taken over without reading them, and a
+stored copy is trusted when its length matches. Each backup also re-reads a share of the stored copies
+it relies on (about a sixteenth, at least 64 MB, at most 4 GB), continuing where the last one
+stopped, and replaces a damaged copy from the vault; so damage on the backup medium is found within
+a few backups. `--full` reads and hashes every vault file and every stored copy at once;
+`backup-verify` checks the stored copies without touching the vault. `backup-verify` and
+`backup-restore` wait while a backup into the same folder thins out older sets; `--deep` checks and
+stages the backup under one lock of the folder.
+
 Use `backup-verify --deep` to check the staged vault with its password and key. A restore needs the
 password and key valid for the selected backup, including the key password if different. Use
 `--key` to select an external key. The restore verifies the staged vault and records a signed
 journal entry before it publishes into a new or empty destination. It updates the selected key's
-rollback anchor after publication. A failed restore leaves the external anchor untouched.
+rollback anchor after publication. A failed restore leaves the external anchor untouched. The
+restored vault starts a new line of states: it and the original can both stay in use. Other
+members whose key saw a newer state of the original are told once that this is an older, restored
+state; `reset-anchor` accepts it.
 
 ### `reset-anchor` - re-trust the current vault state
 `--path --pass [--key]`. Overwrites the portable anti-rollback anchor with the current generation -

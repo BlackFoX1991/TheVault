@@ -18,7 +18,7 @@ public sealed partial class VaultService
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
 
         List<VaultChangeResult> results = new(changes.Count);
-        HashSet<string> orphanCandidates = new(StringComparer.Ordinal);
+        HashSet<string> orphanCandidates = ctx.ObjectsToDeleteAfterCommit;
         List<string> writtenObjects = new();
         List<string> batchTrashItems = new();
         bool mutated = false;
@@ -47,7 +47,6 @@ public sealed partial class VaultService
             throw;
         }
 
-        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphanCandidates);
         return results;
     }
 
@@ -196,7 +195,7 @@ public sealed partial class VaultService
                     {
                         return Result(change, VaultChangeStatus.Conflict, null, "The destination already exists.");
                     }
-                    VaultChangeResult? target = CheckNewEntry(ctx, change, destination);
+                    VaultChangeResult? target = CheckNewEntry(ctx, change, destination, movingFrom: path);
                     if (target is not null)
                     {
                         return target;
@@ -223,13 +222,17 @@ public sealed partial class VaultService
     }
 
     /// <summary>A new entry at <paramref name="path"/>: valid name, an existing parent folder, the create right there.</summary>
-    private static VaultChangeResult? CheckNewEntry(VaultContext ctx, VaultChange change, string path)
+    private static VaultChangeResult? CheckNewEntry(VaultContext ctx, VaultChange change, string path, string? movingFrom = null)
     {
         VfsPath.ValidateNewName(path);
         string parent = VfsPath.ParentOf(path);
         if (!ctx.Index.Nodes.TryGetValue(parent, out VfsNode? folder) || folder.Type != "dir")
         {
             return Result(change, VaultChangeStatus.Conflict, null, "The parent folder no longer exists.");
+        }
+        if (FindCaseTwin(ctx.Index, path) is { } twin && !string.Equals(twin, movingFrom, StringComparison.Ordinal))
+        {
+            return Result(change, VaultChangeStatus.Conflict, null, $"{twin} already exists in another upper/lower case.");
         }
         EnsureRight(ctx, parent, "create");
         return null;

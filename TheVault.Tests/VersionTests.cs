@@ -47,7 +47,7 @@ public sealed class VersionTests
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    private static int ObjectCount(TestVault vault) => Directory.GetFiles(Path.Combine(vault.VaultPath, "objects")).Length;
+    private static int ObjectCount(TestVault vault) => vault.LiveObjectFiles().Length;
 
     [Fact]
     public async Task Writing_KeepsThePreviousContent()

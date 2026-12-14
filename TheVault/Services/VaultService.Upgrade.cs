@@ -31,7 +31,7 @@ public sealed partial class VaultService
         if (!IsOwner(ctx, ctx.ActorId))
             throw new UnauthorizedAccessException("Only the vault owner can re-encrypt the file objects of the vault.");
 
-        var orphans = new HashSet<string>(StringComparer.Ordinal);
+        ISet<string> orphans = ctx.ObjectsToDeleteAfterCommit;
         var written = new List<string>();
         int upgraded = 0, skipped = 0;
         try
@@ -117,7 +117,6 @@ public sealed partial class VaultService
             throw;
         }
 
-        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphans);
         return new VaultObjectUpgradeResult(upgraded, skipped);
     }
 

@@ -58,7 +58,11 @@ public sealed partial class VaultService
         try
         {
             VerifyMetadataMac(metadata, vaultKey);
-            VaultAnchorStore.Record(keyPath, vaultKey, metadata);
+            if (!await VaultAnchorStore.TryRecordAsync(keyPath, vaultKey, metadata, allowRegression: true))
+            {
+                throw new IOException("The anti-rollback anchor next to the key could not be written: " + keyPath);
+            }
+
             VaultOutput.Write("Anti-rollback anchor reset to the current vault state.");
         }
         finally
@@ -103,12 +107,14 @@ public sealed partial class VaultService
     /// <para>Atomic (shadow paging): the re-encrypted index, segments and journal are written as NEW files;
     /// the old ones stay valid until the metadata with the new KDF - the single commit point - replaces
     /// vault.json. A crash before that leaves the old password working, a crash after it the new one.
-    /// A layout-1 vault moves to layout 2 in the same step.</para>
+    /// A vault in an older layout moves to the current one in the same step.</para>
+    /// <para>The vault is opened like for any other change: the anti-rollback anchor is checked (a rotation
+    /// must not bless a rolled-back copy) and the rotation is recorded as a signed journal entry, so it
+    /// needs the caller's key.</para>
     /// </summary>
     public async Task ChangeVaultPasswordAsync(CommandLine cli, CancellationToken cancellationToken = default)
     {
         string vaultPath = FullPath(cli.Need("path"));
-        string oldPassword = cli.Need("pass");
         string newPassword = cli.Need("new-pass");
         if (string.IsNullOrWhiteSpace(newPassword))
         {
@@ -116,20 +122,21 @@ public sealed partial class VaultService
         }
 
         await using IAsyncDisposable access = await AcquireVaultWriteAsync(vaultPath, cancellationToken);
-        VaultMetadata metadata = await LoadMetadataAsync(vaultPath, cancellationToken);
+        using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
+        VaultMetadata metadata = ctx.Metadata;
+        VaultIndex index = ctx.Index;
         string vaultId = metadata.VaultId;
+        HashSet<string> previousFiles = CommittedStateFiles(vaultPath, metadata);
 
-        byte[] oldKey = CryptoService.DeriveKey(oldPassword, metadata.Kdf);
         byte[]? newKey = null;
         byte[]? newSegmentKey = null;
+        byte[]? newNameKey = null;
+        byte[]? newRecordKey = null;
         try
         {
-            VerifyMetadataMac(metadata, oldKey);
-
-            // Load and check the complete state under the old key before anything is written.
-            VaultIndex index = await LoadIndexAsync(vaultPath, metadata, oldKey, cancellationToken);
+            // Load and check the complete journal under the old key before anything is written.
             List<JournalEntry> journal;
-            byte[] oldJournalKey = CryptoService.DeriveSubKey(oldKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
+            byte[] oldJournalKey = CryptoService.DeriveSubKey(ctx.VaultKey, VaultJournalStore.GetJournalKeyInfo(vaultId));
             try
             {
                 journal = await VaultJournalStore.ReadAllAsync(vaultPath, GetJournalLocation(metadata), oldJournalKey, vaultId, strict: true, cancellationToken);
@@ -147,18 +154,27 @@ public sealed partial class VaultService
                 metadata.JournalHeadHash = head;
             }
 
+            // The rotation itself is signed into the journal like every other change.
+            AddJournal(ctx, ChangePasswordAction, "/", new { type = ChangePasswordAction });
+            PreparedJournal? prepared = await PrepareJournalAsync(ctx, cancellationToken);
+            journal.AddRange(ctx.PendingJournal);
+            ctx.PendingJournal.Clear();
+            if (prepared is { Chained: true })
+            {
+                metadata.JournalCount = prepared.Count;
+                metadata.JournalHeadHash = prepared.HeadHash;
+            }
+
             KdfInfo newKdf = CryptoService.NewKdf();
             newKey = CryptoService.DeriveKey(newPassword, newKdf);
             newSegmentKey = DeriveSegmentKey(newKey, vaultId);
-            index.Nodes = index.Nodes.CreateRekeyedCopy(newSegmentKey);
-            byte[] newRecordKey = DeriveRecordKey(newKey, vaultId);
+            newNameKey = DeriveSegmentNameKey(newKey, vaultId);
+            index.Nodes = index.Nodes.CreateRekeyedCopy(newSegmentKey, newNameKey);
+            newRecordKey = DeriveRecordKey(newKey, vaultId);
             index.History = index.History.CreateRekeyedCopy(newRecordKey);
             index.TrashItems = index.TrashItems.CreateRekeyedCopy(newRecordKey);
             index.PersistedHash = null;
-            if (!metadata.IsShadowLayout)
-            {
-                SetShadowLayout(metadata);
-            }
+            SetCurrentLayout(metadata);
 
             // 1) + 2) Index and every segment under the new key, as new files.
             await WriteStateAsync(vaultPath, metadata, index, newKey, cancellationToken);
@@ -179,26 +195,28 @@ public sealed partial class VaultService
 
             // 4) Commit: metadata with the new KDF, manifest and journal file, MAC'd under the new key.
             metadata.Kdf = newKdf;
+            metadata.LastCommitUtc = UtcNow.ToString("O");
             await SaveMetadataAsync(vaultPath, metadata, newKey, CancellationToken.None);
             CommitStep("metadata");
-            CollectCommittedStateGarbage(vaultPath, metadata);
+            _credentials?.EvictVaultKey();
+            CollectCommittedStateGarbage(vaultPath, metadata, previousFiles);
             CommitStep("gc");
-            // Re-stamp the anchor under the new key (its MAC is keyed by the vault key, which just changed).
-            VaultAnchorStore.Record(FullPath(GetKeyPath(cli, vaultPath)), newKey, metadata);
+            // The anchor MAC is keyed by the vault's anchor secret, which the rotation keeps; recording moves
+            // the anchor to the rotation's generation (and upgrades an entry still keyed by the old key).
+            await VaultAnchorStore.RecordAsync(ctx.KeyPath, newKey, metadata);
             VaultOutput.Write("Vault password changed. Re-encrypted index, segments and journal under the new key.");
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(oldKey);
-            if (newKey is not null)
+            foreach (byte[]? key in new[] { newKey, newSegmentKey, newNameKey, newRecordKey })
             {
-                CryptographicOperations.ZeroMemory(newKey);
-            }
-
-            if (newSegmentKey is not null)
-            {
-                CryptographicOperations.ZeroMemory(newSegmentKey);
+                if (key is not null)
+                {
+                    CryptographicOperations.ZeroMemory(key);
+                }
             }
         }
     }
+
+    private const string ChangePasswordAction = "change-password";
 }

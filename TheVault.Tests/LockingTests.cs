@@ -37,4 +37,28 @@ public sealed class LockingTests
         Assert.Equal("original", await vault.ReadTextAsync("/root/a.txt"));
         Assert.False(Directory.Exists(Path.Combine(vault.VaultPath, ".rotatebak")));
     }
+
+    [Fact]
+    public async Task LockEntries_AreReleasedWhenNobodyUsesThem()
+    {
+        using TestVault vault = await TestVault.CreateInitializedAsync();
+        await vault.RunAsync("mkdir", ("vpath", "/root/a"));
+        Assert.False(VaultAccessCoordinator.IsTracked(vault.VaultPath));
+
+        IAsyncDisposable reader = await VaultAccessCoordinator.AcquireReadAsync(vault.VaultPath);
+        Task<IAsyncDisposable> writer = VaultAccessCoordinator.AcquireWriteAsync(vault.VaultPath);
+        Assert.True(VaultAccessCoordinator.IsTracked(vault.VaultPath));
+        await reader.DisposeAsync();
+        Assert.True(VaultAccessCoordinator.IsTracked(vault.VaultPath)); // the writer still waits or holds it
+        await (await writer.WaitAsync(TimeSpan.FromSeconds(30))).DisposeAsync();
+        Assert.False(VaultAccessCoordinator.IsTracked(vault.VaultPath));
+
+        using var cancel = new CancellationTokenSource();
+        IAsyncDisposable held = await VaultAccessCoordinator.AcquireWriteAsync(vault.VaultPath);
+        Task<IAsyncDisposable> waiting = VaultAccessCoordinator.AcquireReadAsync(vault.VaultPath, cancel.Token);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        await held.DisposeAsync();
+        Assert.False(VaultAccessCoordinator.IsTracked(vault.VaultPath));
+    }
 }

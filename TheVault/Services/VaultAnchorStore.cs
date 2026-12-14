@@ -16,14 +16,28 @@ namespace TheVault.Services;
 /// slot for every new file, and anyone with the vault password can rewrite the metadata; a changed
 /// owner id is therefore reported like a rollback, and re-trusting it is an explicit decision
 /// ('reset-anchor').</para>
+///
+/// <para>Anchor v3 is keyed by the vault's anchor secret instead of the vault key, so a password rotation
+/// no longer invalidates the anchors of the other members, and it is kept per line of states: a vault
+/// restored from a backup starts a new line (<see cref="VaultMetadata.Lineage"/>), so the restored copy and
+/// the original can both stay in use without reporting each other as rollbacks. An anchor only ever moves
+/// forward; only 'reset-anchor' may record an older state.</para>
+///
+/// <para>The anchor protects against someone who can replace the vault folder but not the key folder. It
+/// does not protect against a member who knows the vault password: that member can rewrite the metadata,
+/// including its generation.</para>
 /// </summary>
 internal static class VaultAnchorStore
 {
-    private const int CurrentVersion = 2;
+    private const int CurrentVersion = 3;
+    private const int OwnerPinVersion = 2;
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(25);
 
     public sealed class AnchorEntry
     {
-        /// <summary>0/1 = legacy entry (no owner pin), 2 = owner id pinned and covered by the MAC.</summary>
+        /// <summary>0/1 = legacy entry (no owner pin), 2 = owner id pinned, MAC keyed by the vault key,
+        /// 3 = MAC keyed by the vault's anchor secret (survives password rotations).</summary>
         public int Version { get; set; }
 
         public string? OwnerId { get; set; }
@@ -37,6 +51,13 @@ internal static class VaultAnchorStore
         public string UpdatedUtc { get; set; } = string.Empty;
     }
 
+    private enum MapState
+    {
+        Missing,
+        Loaded,
+        Unreadable
+    }
+
     private static string GetAnchorPath(string keyPath)
     {
         string directory = Path.GetDirectoryName(keyPath) ?? ".";
@@ -44,19 +65,49 @@ internal static class VaultAnchorStore
         return Path.Combine(directory, name + ".anchors.json");
     }
 
-    private static byte[] AnchorMacKey(byte[] vaultKey, string vaultId)
+    /// <summary>The map key of a vault's line of states: the vault id, plus the lineage of a restored copy.</summary>
+    private static string EntryKey(VaultMetadata metadata) => EntryKey(metadata.VaultId, metadata.Lineage);
+
+    private static string EntryKey(string vaultId, string? lineage)
     {
-        return CryptoService.DeriveSubKey(vaultKey, "TheVault.AnchorMac:v1:" + vaultId);
+        return string.IsNullOrEmpty(lineage) ? vaultId : vaultId + "/" + lineage;
     }
 
-    private static string ComputeMac(byte[] vaultKey, string vaultId, int version, long generation, string? journalHeadHash, string? ownerId)
+    /// <summary>The MAC of an entry of <paramref name="version"/> stored under <paramref name="entryKey"/>, or
+    /// <c>null</c> when this metadata cannot compute it (a v3 entry and a vault state without an anchor
+    /// secret).</summary>
+    private static string? ComputeMac(int version, byte[] vaultKey, VaultMetadata metadata, string entryKey, long generation, string? journalHeadHash, string? ownerId)
     {
-        byte[] macKey = AnchorMacKey(vaultKey, vaultId);
+        byte[] macKey;
+        string text;
+        if (version >= CurrentVersion)
+        {
+            if (!TryGetAnchorSecret(metadata, out byte[]? secret))
+            {
+                return null;
+            }
+
+            try
+            {
+                macKey = CryptoService.DeriveSubKey(secret, "TheVault.AnchorMac:v3:" + metadata.VaultId);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(secret);
+            }
+
+            text = $"v3|{entryKey}|{generation}|{journalHeadHash ?? string.Empty}|{(ownerId ?? string.Empty).ToLowerInvariant()}";
+        }
+        else
+        {
+            macKey = CryptoService.DeriveSubKey(vaultKey, "TheVault.AnchorMac:v1:" + metadata.VaultId);
+            text = version >= OwnerPinVersion
+                ? $"v2|{metadata.VaultId}|{generation}|{journalHeadHash ?? string.Empty}|{(ownerId ?? string.Empty).ToLowerInvariant()}"
+                : $"{metadata.VaultId}|{generation}|{journalHeadHash ?? string.Empty}";
+        }
+
         try
         {
-            string text = version >= CurrentVersion
-                ? $"v2|{vaultId}|{generation}|{journalHeadHash ?? string.Empty}|{(ownerId ?? string.Empty).ToLowerInvariant()}"
-                : $"{vaultId}|{generation}|{journalHeadHash ?? string.Empty}";
             return CryptoService.ComputeMac(macKey, Encoding.UTF8.GetBytes(text));
         }
         finally
@@ -65,22 +116,50 @@ internal static class VaultAnchorStore
         }
     }
 
-    private static Dictionary<string, AnchorEntry> LoadMap(string anchorPath)
+    private static bool TryGetAnchorSecret(VaultMetadata metadata, [NotNullWhen(true)] out byte[]? secret)
+    {
+        secret = null;
+        if (string.IsNullOrEmpty(metadata.AnchorSecret))
+        {
+            return false;
+        }
+
+        try
+        {
+            secret = Convert.FromBase64String(metadata.AnchorSecret);
+            return secret.Length >= 16;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether <paramref name="entry"/>, stored under <paramref name="entryKey"/> (default: this
+    /// state's own key), carries a valid MAC for this vault.</summary>
+    private static bool IsAuthentic(AnchorEntry entry, byte[] vaultKey, VaultMetadata metadata, string? entryKey = null)
+    {
+        string? expected = ComputeMac(entry.Version, vaultKey, metadata, entryKey ?? EntryKey(metadata), entry.Generation, entry.JournalHeadHash, entry.OwnerId);
+        return expected is not null && CryptoService.FixedTimeEqualsBase64(expected, entry.MacBase64);
+    }
+
+    private static (Dictionary<string, AnchorEntry> Map, MapState State) LoadMap(string anchorPath)
     {
         try
         {
             if (!File.Exists(anchorPath))
             {
-                return new Dictionary<string, AnchorEntry>(StringComparer.Ordinal);
+                return (new Dictionary<string, AnchorEntry>(StringComparer.Ordinal), MapState.Missing);
             }
 
-            return JsonSerializer.Deserialize<Dictionary<string, AnchorEntry>>(File.ReadAllText(anchorPath, Encoding.UTF8), JsonOptions.Pretty)
-                ?? new Dictionary<string, AnchorEntry>(StringComparer.Ordinal);
+            Dictionary<string, AnchorEntry>? map = JsonSerializer.Deserialize<Dictionary<string, AnchorEntry>>(File.ReadAllText(anchorPath, Encoding.UTF8), JsonOptions.Pretty);
+            return map is null
+                ? (new Dictionary<string, AnchorEntry>(StringComparer.Ordinal), MapState.Unreadable)
+                : (new Dictionary<string, AnchorEntry>(map, StringComparer.Ordinal), MapState.Loaded);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
-            // An unreadable/corrupt anchor file is treated as "no anchor" (trust-on-first-use).
-            return new Dictionary<string, AnchorEntry>(StringComparer.Ordinal);
+            return (new Dictionary<string, AnchorEntry>(StringComparer.Ordinal), MapState.Unreadable);
         }
     }
 
@@ -97,21 +176,52 @@ internal static class VaultAnchorStore
         }
 
         string anchorPath = GetAnchorPath(keyPath);
-        if (!LoadMap(anchorPath).TryGetValue(metadata.VaultId, out AnchorEntry? entry))
+        (Dictionary<string, AnchorEntry> map, MapState state) = LoadMap(anchorPath);
+        if (state == MapState.Unreadable)
         {
+            VaultOutput.Warn($"The anti-rollback anchor file next to your key cannot be read ({anchorPath}). A rollback of the vault to an older copy is not detected until it is replaced.");
+            return;
+        }
+
+        if (!map.TryGetValue(EntryKey(metadata), out AnchorEntry? entry))
+        {
+            // First sight of this line of states. A restored copy whose original this key saw in a newer
+            // state is an older state, which its member is told about once (then 'reset-anchor').
+            if (metadata.LastRestore is { SourceGeneration: long source } restore && !string.IsNullOrEmpty(metadata.Lineage))
+            {
+                string parentKey = EntryKey(metadata.VaultId, restore.SourceLineage);
+                if (map.TryGetValue(parentKey, out AnchorEntry? parent) && parent.Generation > source
+                    && IsAuthentic(parent, vaultKey, metadata, parentKey))
+                {
+                    throw new InvalidDataException(
+                        $"Rollback detected: this is an older state of the vault (generation {source}) than the one you last saw (generation {parent.Generation}). " +
+                        RestoreNote(metadata) +
+                        "If you accept the restored state, re-trust it with 'reset-anchor': " + anchorPath);
+                }
+            }
+
             return; // first sight
         }
 
-        string expectedMac = ComputeMac(vaultKey, metadata.VaultId, entry.Version, entry.Generation, entry.JournalHeadHash, entry.OwnerId);
-        if (!CryptoService.FixedTimeEqualsBase64(expectedMac, entry.MacBase64))
+        if (!IsAuthentic(entry, vaultKey, metadata))
         {
+            if (entry.Version >= CurrentVersion && !TryGetAnchorSecret(metadata, out _) && metadata.Generation < entry.Generation)
+            {
+                // The anchor was written for a state that has the anchor secret; this state is older than
+                // the secret and older than the anchor.
+                throw new InvalidDataException(
+                    $"Rollback detected: the vault is at generation {metadata.Generation} but the anchor next to the key recorded {entry.Generation}. " +
+                    RestoreNote(metadata) +
+                    "The vault folder may have been restored from an older copy. If this is intentional, re-trust it with 'reset-anchor': " + anchorPath);
+            }
+
             // Tampered or stale anchor; do not block (TOFU), but make it visible.
             // The open that follows re-records the anchor from the current state (trust on first use).
             VaultOutput.Warn($"The anti-rollback anchor for this vault could not be verified ({anchorPath}). It is replaced with the current vault state, so a rollback to an older copy before this point is not detected. If you did not change the key folder, check that the vault was not restored from an older copy.");
             return;
         }
 
-        if (entry.Version >= CurrentVersion
+        if (entry.Version >= OwnerPinVersion
             && !string.Equals(entry.OwnerId ?? string.Empty, metadata.OwnerId ?? string.Empty, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException(
@@ -151,10 +261,16 @@ internal static class VaultAnchorStore
 
     /// <summary>Records the vault's current generation in the anchor next to the key. Best-effort: any
     /// failure (e.g. a read-only key medium) is swallowed so it never breaks an operation.</summary>
-    public static void Record(string keyPath, byte[] vaultKey, VaultMetadata metadata) =>
-        TryRecord(keyPath, vaultKey, metadata);
+    public static async Task RecordAsync(string keyPath, byte[] vaultKey, VaultMetadata metadata) =>
+        await TryRecordAsync(keyPath, vaultKey, metadata);
 
-    internal static bool TryRecord(string keyPath, byte[] vaultKey, VaultMetadata metadata)
+    /// <summary>
+    /// Records the vault's current state in the anchor next to the key. An anchor only moves forward: an
+    /// authentic entry for a newer generation, a different journal head at the same generation or another
+    /// owner is kept, unless <paramref name="allowRegression"/> ('reset-anchor') says to trust this state.
+    /// Returns whether the anchor now describes this state.
+    /// </summary>
+    internal static async Task<bool> TryRecordAsync(string keyPath, byte[] vaultKey, VaultMetadata metadata, bool allowRegression = false)
     {
         if (string.IsNullOrWhiteSpace(keyPath))
         {
@@ -164,24 +280,57 @@ internal static class VaultAnchorStore
         try
         {
             string anchorPath = GetAnchorPath(keyPath);
-            Dictionary<string, AnchorEntry> map = LoadMap(anchorPath);
-
-            // Skip a redundant write (e.g. on a read-only open) when the anchor is already current.
-            string mac = ComputeMac(vaultKey, metadata.VaultId, CurrentVersion, metadata.Generation, metadata.JournalHeadHash, metadata.OwnerId);
-            if (map.TryGetValue(metadata.VaultId, out AnchorEntry? current)
-                && current.Version == CurrentVersion
-                && current.Generation == metadata.Generation
-                && string.Equals(current.JournalHeadHash ?? string.Empty, metadata.JournalHeadHash ?? string.Empty, StringComparison.Ordinal)
-                && string.Equals(current.OwnerId ?? string.Empty, metadata.OwnerId ?? string.Empty, StringComparison.OrdinalIgnoreCase)
-                && CryptoService.FixedTimeEqualsBase64(mac, current.MacBase64))
+            using FileStream? anchorLock = await AcquireLockAsync(anchorPath);
+            if (anchorLock is null)
             {
-                return true;
+                return false;
             }
 
-            // Writing always upgrades a legacy (v1) entry to v2 and pins the owner it was verified against.
-            map[metadata.VaultId] = new AnchorEntry
+            (Dictionary<string, AnchorEntry> map, MapState state) = LoadMap(anchorPath);
+            if (state == MapState.Unreadable)
             {
-                Version = CurrentVersion,
+                // Keep the damaged file for inspection instead of overwriting the anchors of other vaults.
+                File.Move(anchorPath, anchorPath + ".unreadable-" + DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture), overwrite: true);
+            }
+
+            string key = EntryKey(metadata);
+            int version = TryGetAnchorSecret(metadata, out byte[]? secret) ? CurrentVersion : OwnerPinVersion;
+            if (secret is not null)
+            {
+                CryptographicOperations.ZeroMemory(secret);
+            }
+
+            string mac = ComputeMac(version, vaultKey, metadata, key, metadata.Generation, metadata.JournalHeadHash, metadata.OwnerId)!;
+            if (map.TryGetValue(key, out AnchorEntry? current))
+            {
+                bool sameState = current.Generation == metadata.Generation
+                    && string.Equals(current.JournalHeadHash ?? string.Empty, metadata.JournalHeadHash ?? string.Empty, StringComparison.Ordinal)
+                    && string.Equals(current.OwnerId ?? string.Empty, metadata.OwnerId ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                if (sameState && current.Version == version && CryptoService.FixedTimeEqualsBase64(mac, current.MacBase64))
+                {
+                    return true; // already current (e.g. a read-only open)
+                }
+
+                if (!allowRegression)
+                {
+                    bool authentic = IsAuthentic(current, vaultKey, metadata);
+                    bool newer = current.Generation > metadata.Generation
+                        || (current.Generation == metadata.Generation && !sameState);
+                    if (authentic && newer)
+                    {
+                        return false; // never move an anchor back or onto a fork
+                    }
+
+                    if (!authentic && current.Version >= CurrentVersion && version < CurrentVersion)
+                    {
+                        return false; // a state without the anchor secret must not replace a v3 entry
+                    }
+                }
+            }
+
+            map[key] = new AnchorEntry
+            {
+                Version = version,
                 OwnerId = metadata.OwnerId,
                 Generation = metadata.Generation,
                 JournalHeadHash = metadata.JournalHeadHash,
@@ -192,10 +341,38 @@ internal static class VaultAnchorStore
             AtomicFile.WriteAllText(anchorPath, JsonSerializer.Serialize(map, JsonOptions.Pretty), Encoding.UTF8);
             return true;
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or CryptographicException or FormatException)
         {
             // Anchor maintenance is best-effort and must never fail the surrounding operation.
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Serializes the read-modify-write of the anchor file across threads and processes (two vaults opened
+    /// with the same key, say). <c>null</c> when the lock is not free within a few seconds or cannot be
+    /// created (a read-only key medium): the anchor is then left as it is.
+    /// </summary>
+    private static async Task<FileStream?> AcquireLockAsync(string anchorPath)
+    {
+        string lockPath = anchorPath + ".lock";
+        DateTime deadline = DateTime.UtcNow + LockTimeout;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1,
+                    OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None);
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline)
+            {
+                // Waits without holding a thread: the caller may be the GUI's.
+                await Task.Delay(LockRetryDelay);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
     }
 }

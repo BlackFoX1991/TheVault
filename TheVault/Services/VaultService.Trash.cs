@@ -13,10 +13,13 @@ public sealed partial class VaultService
     private static string MoveToTrash(VaultContext ctx, string path, ICollection<string>? batchItems)
     {
         List<VfsNode> nodes = GetSubtreeSnapshot(ctx.Index, path).OrderBy(node => PathDepth(node.Path)).ThenBy(node => node.Path, StringComparer.Ordinal).ToList();
+        // Never stamped before the last commit: a machine whose clock is behind would otherwise hand in
+        // items that already look expired to everyone else.
+        DateTimeOffset deletedAt = LastCommitTime(ctx.Metadata) is { } last && last > UtcNow ? last : UtcNow;
         var item = new TrashItem
         {
             OriginalPath = path,
-            DeletedUtc = UtcNow.ToString("O"),
+            DeletedUtc = deletedAt.ToString("O"),
             DeletedBy = ctx.ActorId,
             Nodes = nodes
         };
@@ -83,15 +86,34 @@ public sealed partial class VaultService
         RemoveTrashItem(ctx, id);
     }
 
+    /// <summary>How far this machine's clock may be behind the last commit's before it is not trusted to
+    /// expire trash items.</summary>
+    private static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(10);
+
+    /// <summary>The clock of the machine that made the last commit, if the metadata records it.</summary>
+    private static DateTimeOffset? LastCommitTime(VaultMetadata metadata) =>
+        metadata.LastCommitUtc is { } text && DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset time) ? time : null;
+
     /// <summary>
     /// Before a commit: items older than the retention period leave the trash. Costs a look at the catalog;
-    /// only expired items are loaded. Their objects are deleted after the commit.
+    /// only expired items are loaded. Their objects are deleted later (see <see cref="SaveIndexAsync"/>).
+    /// A clock that is behind the last commit's is not trusted: nothing expires until the clocks agree, and
+    /// the user is told, since either this machine or the one before is set wrong.
     /// </summary>
     private static void PurgeExpiredTrash(VaultContext ctx)
     {
         if (ctx.Index.Trash.Count == 0)
             return;
-        DateTimeOffset cutoff = UtcNow - TimeSpan.FromDays(GetRetention(ctx).TrashDays);
+        DateTimeOffset now = UtcNow;
+        if (LastCommitTime(ctx.Metadata) is { } lastCommit && now < lastCommit - ClockTolerance)
+        {
+            VaultOutput.Warn($"This computer's clock ({now:yyyy-MM-dd HH:mm} UTC) is behind the time of the vault's last change ({lastCommit:yyyy-MM-dd HH:mm} UTC). " +
+                "Expired items stay in the trash until the clocks agree. Check the date and time of this computer and of the one that made the last change.");
+            return;
+        }
+
+        DateTimeOffset cutoff = now - TimeSpan.FromDays(GetRetention(ctx).TrashDays);
         foreach (TrashSummary entry in ctx.Index.Trash.ToList())
         {
             if (DateTimeOffset.TryParse(entry.DeletedUtc, null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset deleted) && deleted < cutoff)
@@ -134,6 +156,12 @@ public sealed partial class VaultService
         EnsureRight(ctx, folder, "create");
 
         string target = FreeName(ctx, folder, VfsPath.NameOf(entry.OriginalPath));
+        // Trash records are written by anyone with the vault password: every path must lie at or below the
+        // deleted entry, so the restored entries land below the target and nowhere else.
+        if (!VaultNodeStore.IsStoredPath(entry.OriginalPath) || item.Nodes.Any(node =>
+                !VaultNodeStore.IsStoredPath(node.Path) ||
+                !(node.Path == entry.OriginalPath || node.Path.StartsWith(entry.OriginalPath + "/", StringComparison.Ordinal))))
+            throw new InvalidDataException("The trash record is damaged: it holds a path outside the deleted entry.");
         foreach (VfsNode node in item.Nodes.OrderBy(node => PathDepth(node.Path)))
         {
             string path = target + node.Path[entry.OriginalPath.Length..];
@@ -161,11 +189,9 @@ public sealed partial class VaultService
         TrashSummary entry = FindTrashEntry(ctx, cli.Need("id"));
         if (!CanPurge(ctx, entry))
             throw new UnauthorizedAccessException($"Missing right 'delete' to remove {entry.OriginalPath} from the trash.");
-        var orphans = new List<string>();
-        PurgeTrashItem(ctx, entry.Id, orphans);
+        PurgeTrashItem(ctx, entry.Id, ctx.ObjectsToDeleteAfterCommit);
         AddJournal(ctx, "purge", entry.OriginalPath, new { type = "purge", path = entry.OriginalPath, id = entry.Id });
         await SaveIndexAsync(ctx, cancellationToken);
-        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphans);
         VaultOutput.Write($"Deleted {entry.OriginalPath} from the trash for good.");
     }
 
@@ -179,12 +205,10 @@ public sealed partial class VaultService
         int count = ctx.Index.Trash.Count;
         if (count == 0)
             return;
-        var orphans = new List<string>();
         foreach (TrashSummary entry in ctx.Index.Trash.ToList())
-            PurgeTrashItem(ctx, entry.Id, orphans);
+            PurgeTrashItem(ctx, entry.Id, ctx.ObjectsToDeleteAfterCommit);
         AddJournal(ctx, "purge", "/", new { type = "purge", items = count, reason = "emptied" });
         await SaveIndexAsync(ctx, cancellationToken);
-        DeleteUnreferencedObjects(ctx.VaultPath, ctx.Index, orphans);
         VaultOutput.Write($"Emptied the trash ({count} item(s)).");
     }
 
@@ -216,16 +240,19 @@ public sealed partial class VaultService
     }
 
     /// <summary><paramref name="name"/> in <paramref name="folder"/>, or "name (restored).ext", "name (restored 2).ext" …</summary>
+    /// <summary>A free path for <paramref name="name"/> in <paramref name="folder"/>; also free in another
+    /// upper/lower case, so a restore never creates a case-only twin.</summary>
     private static string FreeName(VaultContext ctx, string folder, string name)
     {
         string Combine(string candidate) => folder == "/" ? "/" + candidate : folder + "/" + candidate;
-        if (!ctx.Index.Nodes.ContainsKey(Combine(name)))
+        bool IsFree(string path) => !ctx.Index.Nodes.ContainsKey(path) && FindCaseTwin(ctx.Index, path) is null;
+        if (IsFree(Combine(name)))
             return Combine(name);
         string stem = Path.GetFileNameWithoutExtension(name), extension = Path.GetExtension(name);
         for (int number = 1; ; number++)
         {
             string candidate = Combine($"{stem} (restored{(number == 1 ? "" : " " + number)}){extension}");
-            if (!ctx.Index.Nodes.ContainsKey(candidate))
+            if (IsFree(candidate))
                 return candidate;
         }
     }

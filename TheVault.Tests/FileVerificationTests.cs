@@ -92,7 +92,8 @@ public sealed class FileVerificationTests
     {
         using TestVault vault = await TestVault.CreateInitializedAsync();
         const string filePath = "/root/legacy.txt";
-        const string legacyName = "legacy.json";
+        // The name the first versions gave their JSON objects.
+        string legacyName = Guid.NewGuid().ToString("N") + ".blob.json";
         byte[] content = Encoding.UTF8.GetBytes("Legacy JSON fixture");
         await vault.WriteTextAsync(filePath, Encoding.UTF8.GetString(content));
 

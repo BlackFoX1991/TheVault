@@ -66,7 +66,7 @@ public sealed class FreshnessManifestTests
         string hex = new('a', 32);
         string[] planted =
         {
-            Path.Combine(vault.VaultPath, "segments", VaultNodeStore.HashDir("/root/x") + "-" + hex + ".seg"),
+            Path.Combine(vault.VaultPath, "segments", vault.SegmentHashOf("/root/x") + "-" + hex + ".seg"),
             Path.Combine(vault.VaultPath, "segments", "whatever.seg.tmp-" + hex),
             Path.Combine(vault.VaultPath, "index-" + hex + ".enc"),
             Path.Combine(vault.VaultPath, "vault.json.tmp-" + hex),

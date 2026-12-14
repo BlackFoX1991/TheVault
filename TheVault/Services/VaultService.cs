@@ -532,7 +532,10 @@ public sealed partial class VaultService : IDisposable
         return source.ToDictionary<KeyValuePair<string, List<string>>, string, List<string>>((KeyValuePair<string, List<string>> pair) => pair.Key, (KeyValuePair<string, List<string>> pair) => new List<string>(pair.Value), StringComparer.OrdinalIgnoreCase);
     }
 
-    private static void EnsureDestinationAvailable(VaultContext ctx, string destinationPath)
+    /// <summary>A new entry may go to <paramref name="destinationPath"/>: valid new name, free (also in another
+    /// upper/lower case, except for <paramref name="movingFrom"/> itself), an existing parent folder and the
+    /// create right there.</summary>
+    private static void EnsureDestinationAvailable(VaultContext ctx, string destinationPath, string? movingFrom = null)
     {
         if (destinationPath == "/")
         {
@@ -545,7 +548,22 @@ public sealed partial class VaultService : IDisposable
         }
         string path = VfsPath.ParentOf(destinationPath);
         EnsureDirectory(ctx.Index, path);
+        EnsureNoCaseTwin(ctx.Index, destinationPath, movingFrom);
         EnsureRight(ctx, path, "create");
+    }
+
+    /// <summary>
+    /// Another entry of the same folder whose name differs from <paramref name="path"/>'s only in upper and
+    /// lower case. Such twins cannot both exist on Windows (export, workspaces), so new ones are refused.
+    /// </summary>
+    private static string? FindCaseTwin(VaultIndex index, string path) => index.Nodes.FindCaseTwin(path);
+
+    private static void EnsureNoCaseTwin(VaultIndex index, string path, string? movingFrom = null)
+    {
+        if (FindCaseTwin(index, path) is { } twin && !string.Equals(twin, movingFrom, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"{twin} already exists; names in one folder must differ in more than upper and lower case: {path}");
+        }
     }
 
     private static void EnsurePathMutationAllowed(string sourcePath, string destinationPath, string action)
@@ -599,7 +617,9 @@ public sealed partial class VaultService : IDisposable
     private static VaultNodeStore CreateNodeStore(string vaultPath, byte[] vaultKey, VaultMetadata metadata)
     {
         byte[] segmentKey = DeriveSegmentKey(vaultKey, metadata.VaultId);
-        return new VaultNodeStore(vaultPath, segmentKey, metadata.VaultId, metadata.StateDigests, IsStateManifestEnabled(metadata), metadata.NodeCount, metadata.IsShadowLayout);
+        byte[]? nameKey = metadata.HasKeyedSegmentNames ? DeriveSegmentNameKey(vaultKey, metadata.VaultId) : null;
+        return new VaultNodeStore(vaultPath, segmentKey, metadata.VaultId, metadata.StateDigests, IsStateManifestEnabled(metadata), metadata.NodeCount,
+            metadata.IsShadowLayout, nameKey);
     }
 
     internal const string HistoryFolder = "history";
@@ -630,12 +650,19 @@ public sealed partial class VaultService : IDisposable
         return CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentKey:v1:" + vaultId);
     }
 
-    /// <summary>Switches the metadata to layout 2, keeping the crypto profile.</summary>
-    private static void SetShadowLayout(VaultMetadata metadata)
+    /// <summary>Key of the HMAC that names the segment files (format 13/14 on).</summary>
+    internal static byte[] DeriveSegmentNameKey(byte[] vaultKey, string vaultId)
+    {
+        return CryptoService.DeriveSubKey(vaultKey, "TheVault.SegmentName:v1:" + vaultId);
+    }
+
+    /// <summary>Switches the metadata to the current layout (layout 2, keyed segment names), keeping the
+    /// crypto profile. The caller must write every segment under the keyed names in the same commit.</summary>
+    private static void SetCurrentLayout(VaultMetadata metadata)
     {
         metadata.Version = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum
-            ? VaultMetadata.PostQuantumShadowVersion
-            : VaultMetadata.RsaShadowVersion;
+            ? VaultMetadata.PostQuantumCurrentVersion
+            : VaultMetadata.RsaCurrentVersion;
     }
 
     private static VaultJournalStore.Location GetJournalLocation(VaultMetadata metadata)
@@ -698,9 +725,12 @@ public sealed partial class VaultService : IDisposable
         return path.Count((char ch) => ch == '/');
     }
 
+    /// <summary>Deletes the file object <paramref name="objectName"/>. A name that is not an object file name
+    /// (anyone with the vault password can write the metadata, e.g. "..\\vault.json" or an absolute path) is
+    /// ignored, so it can never delete a file outside the objects folder.</summary>
     private static void DeleteObjectIfPresent(string vaultPath, string? objectName)
     {
-        if (!string.IsNullOrWhiteSpace(objectName))
+        if (!string.IsNullOrWhiteSpace(objectName) && VaultObjectStorageService.IsObjectFileName(objectName))
         {
             string path = Path.Combine(vaultPath, "objects", objectName);
             if (File.Exists(path))
@@ -1169,8 +1199,6 @@ public sealed partial class VaultService : IDisposable
             };
         }
 
-        if (useRollbackAnchor)
-            VaultAnchorStore.Record(keyPath, vaultKey, metadata);
         return new VaultContext(vaultPath, metadata, index, identity, actorId, vaultKey, releaseIdentity)
         {
             KeyPath = keyPath,
@@ -1222,10 +1250,16 @@ public sealed partial class VaultService : IDisposable
     {
         bool postQuantum = metadata.CryptoProfile == VaultCryptoProfile.PostQuantum;
         // A layout-2 vault written by this version may hold v5 objects, which older readers cannot
-        // decrypt: it always gets the current version, so they refuse it instead of failing on a file.
+        // decrypt: it gets at least the padded-objects version, so they refuse it instead of failing on a
+        // file. Keyed segment names are kept apart: only a commit that rewrote every segment under the
+        // keyed names (WriteStateAsync) moves a vault to 13/14.
         metadata.Version = metadata.IsShadowLayout
-            ? (postQuantum ? VaultMetadata.PostQuantumCurrentVersion : VaultMetadata.RsaCurrentVersion)
+            ? metadata.HasKeyedSegmentNames
+                ? (postQuantum ? VaultMetadata.PostQuantumCurrentVersion : VaultMetadata.RsaCurrentVersion)
+                : (postQuantum ? VaultMetadata.PostQuantumPaddedObjectsVersion : VaultMetadata.RsaPaddedObjectsVersion)
             : (postQuantum ? VaultMetadata.PostQuantumGcmSivVersion : VaultMetadata.RsaGcmSivVersion);
+        // The anchor secret outlives password rotations; a vault that has none gets one now.
+        metadata.AnchorSecret ??= Convert.ToBase64String(CryptoService.RandomBytes(32));
         // Pack the confidential fields into the encrypted blob before they are authenticated by the MAC.
         EncryptConfidentialMetadata(metadata, vaultKey);
         metadata.MetadataMacBase64 = null;
@@ -1293,6 +1327,10 @@ public sealed partial class VaultService : IDisposable
         public string? JournalFile { get; set; }
         public long? JournalLength { get; set; }
         public VaultRestoreInfo? LastRestore { get; set; }
+        public string? AnchorSecret { get; set; }
+        public string? Lineage { get; set; }
+        public string? LastCommitUtc { get; set; }
+        public List<string>? PendingObjectDeletes { get; set; }
     }
 
     private static byte[] MetadataAad(string vaultId)
@@ -1316,7 +1354,11 @@ public sealed partial class VaultService : IDisposable
             NodeCount = metadata.NodeCount,
             JournalFile = metadata.JournalFile,
             JournalLength = metadata.JournalLength,
-            LastRestore = metadata.LastRestore
+            LastRestore = metadata.LastRestore,
+            AnchorSecret = metadata.AnchorSecret,
+            Lineage = metadata.Lineage,
+            LastCommitUtc = metadata.LastCommitUtc,
+            PendingObjectDeletes = metadata.PendingObjectDeletes is { Count: > 0 } pending ? pending : null
         };
 
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(dto, JsonOptions.Compact);
@@ -1330,7 +1372,7 @@ public sealed partial class VaultService : IDisposable
         }
     }
 
-    private static void DecryptConfidentialMetadata(VaultMetadata metadata, byte[] vaultKey)
+    internal static void DecryptConfidentialMetadata(VaultMetadata metadata, byte[] vaultKey)
     {
         if (metadata.EncryptedMeta is null)
         {
@@ -1362,6 +1404,10 @@ public sealed partial class VaultService : IDisposable
         metadata.JournalFile = dto.JournalFile;
         metadata.JournalLength = dto.JournalLength;
         metadata.LastRestore = dto.LastRestore;
+        metadata.AnchorSecret = dto.AnchorSecret;
+        metadata.Lineage = dto.Lineage;
+        metadata.LastCommitUtc = dto.LastCommitUtc;
+        metadata.PendingObjectDeletes = dto.PendingObjectDeletes;
     }
 
     private static string NewObjectName()

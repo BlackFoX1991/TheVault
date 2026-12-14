@@ -35,9 +35,9 @@ public sealed class AnchorStoreTests : IDisposable
     }
 
     [Fact]
-    public void GenerationRegression_IsDetectedAsRollback()
+    public async Task GenerationRegression_IsDetectedAsRollback()
     {
-        VaultAnchorStore.Record(_keyPath, _vaultKey, Meta(5, "h5"));
+        await VaultAnchorStore.RecordAsync(_keyPath, _vaultKey, Meta(5, "h5"));
 
         InvalidDataException ex = Assert.Throws<InvalidDataException>(
             () => VaultAnchorStore.VerifyNoRollback(_keyPath, _vaultKey, Meta(3, "h3")));
@@ -45,27 +45,27 @@ public sealed class AnchorStoreTests : IDisposable
     }
 
     [Fact]
-    public void SameGenerationDifferentHead_IsDetectedAsFork()
+    public async Task SameGenerationDifferentHead_IsDetectedAsFork()
     {
-        VaultAnchorStore.Record(_keyPath, _vaultKey, Meta(5, "h5"));
+        await VaultAnchorStore.RecordAsync(_keyPath, _vaultKey, Meta(5, "h5"));
 
         Assert.Throws<InvalidDataException>(
             () => VaultAnchorStore.VerifyNoRollback(_keyPath, _vaultKey, Meta(5, "different-head")));
     }
 
     [Fact]
-    public void CurrentOrForwardGeneration_DoesNotThrow()
+    public async Task CurrentOrForwardGeneration_DoesNotThrow()
     {
-        VaultAnchorStore.Record(_keyPath, _vaultKey, Meta(5, "h5"));
+        await VaultAnchorStore.RecordAsync(_keyPath, _vaultKey, Meta(5, "h5"));
 
         VaultAnchorStore.VerifyNoRollback(_keyPath, _vaultKey, Meta(5, "h5"));
         VaultAnchorStore.VerifyNoRollback(_keyPath, _vaultKey, Meta(6, "h6"));
     }
 
     [Fact]
-    public void ChangedOwner_IsDetected()
+    public async Task ChangedOwner_IsDetected()
     {
-        VaultAnchorStore.Record(_keyPath, _vaultKey, Meta(5, "h5", ownerId: "owner-a"));
+        await VaultAnchorStore.RecordAsync(_keyPath, _vaultKey, Meta(5, "h5", ownerId: "owner-a"));
 
         InvalidDataException ex = Assert.Throws<InvalidDataException>(
             () => VaultAnchorStore.VerifyNoRollback(_keyPath, _vaultKey, Meta(6, "h6", ownerId: "owner-b")));
@@ -73,7 +73,7 @@ public sealed class AnchorStoreTests : IDisposable
     }
 
     [Fact]
-    public void LegacyAnchor_IsVerified_ThenUpgradedWithOwnerPin()
+    public async Task LegacyAnchor_IsVerified_ThenUpgradedWithOwnerPin()
     {
         // A v1 entry as written by v0.8: no version/owner fields, MAC over "vaultId|gen|head".
         byte[] macKey = CryptoService.DeriveSubKey(_vaultKey, "TheVault.AnchorMac:v1:vault-under-test");
@@ -83,7 +83,7 @@ public sealed class AnchorStoreTests : IDisposable
         Assert.Throws<InvalidDataException>(() => VaultAnchorStore.VerifyNoRollback(_keyPath, _vaultKey, Meta(4, "h4")));
         VaultAnchorStore.VerifyNoRollback(_keyPath, _vaultKey, Meta(6, "h6", ownerId: "anyone"));
 
-        VaultAnchorStore.Record(_keyPath, _vaultKey, Meta(6, "h6", ownerId: "owner-a"));
+        await VaultAnchorStore.RecordAsync(_keyPath, _vaultKey, Meta(6, "h6", ownerId: "owner-a"));
         Assert.Contains("\"ownerId\": \"owner-a\"", File.ReadAllText(AnchorPath), StringComparison.Ordinal);
         Assert.Throws<InvalidDataException>(() => VaultAnchorStore.VerifyNoRollback(_keyPath, _vaultKey, Meta(7, "h7", ownerId: "owner-b")));
     }
