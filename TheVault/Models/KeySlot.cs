@@ -15,6 +15,37 @@ public sealed class KeySlot
     /// origins existed; they are classified on their next permission change.
     /// </summary>
     public string? Origin { get; set; }
+
+    /// <summary>The signature of a direct grant (inherited slots are not signed: their rights come from the
+    /// folder grants above the file).</summary>
+    public GrantSignature? Grant { get; set; }
+}
+
+/// <summary>
+/// Who granted a set of rights to a user on a node, and when, signed by the granter over
+/// <c>TheVault.Grant:v1|vaultId|nodeId|user|rights|creator|by|utc</c>. A creator grant is the one a user
+/// gives himself for a node he created.
+/// </summary>
+public sealed class GrantSignature
+{
+    public string By { get; set; } = string.Empty;
+
+    public string Utc { get; set; } = string.Empty;
+
+    public bool Creator { get; set; }
+
+    public string Signature { get; set; } = string.Empty;
+}
+
+/// <summary>An admin's or the owner's confirmation of a file's current content, signed over
+/// <c>TheVault.Endorse:v1|by|utc|&lt;content statement&gt;</c>.</summary>
+public sealed class ContentEndorsement
+{
+    public string By { get; set; } = string.Empty;
+
+    public string Utc { get; set; } = string.Empty;
+
+    public string Signature { get; set; } = string.Empty;
 }
 
 public static class KeySlotOrigin

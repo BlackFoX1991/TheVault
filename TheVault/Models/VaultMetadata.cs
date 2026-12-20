@@ -193,6 +193,14 @@ public sealed class VaultMetadata
     /// </summary>
     [JsonIgnore]
     public List<string>? PendingObjectDeletes { get; set; }
+
+    /// <summary>
+    /// Rights and contents are signed and the signatures are enforced: grants that do not verify are
+    /// ignored, content that does not verify is not handed out. Set for new vaults and by
+    /// <c>sign-permissions</c>; the anchor next to each key pins it, so turning it off is noticed.
+    /// </summary>
+    [JsonIgnore]
+    public bool PermissionsSigned { get; set; }
 }
 
 /// <summary>Which backup a vault was restored from, when and by whom.</summary>

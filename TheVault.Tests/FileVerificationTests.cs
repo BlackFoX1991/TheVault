@@ -97,7 +97,8 @@ public sealed class FileVerificationTests
         byte[] content = Encoding.UTF8.GetBytes("Legacy JSON fixture");
         await vault.WriteTextAsync(filePath, Encoding.UTF8.GetString(content));
 
-        // Point the node at a legacy JSON object, committed like a pre-v0.5 vault would have it.
+        // Point the node at a legacy JSON object, committed like a pre-v0.5 vault would have it (from before
+        // content signatures, so without a fingerprint).
         KeySlot? ownerSlot = null;
         await VaultService.MutateStateAsInsiderAsync(vault.VaultPath, TestVault.Password,
             (_, index) => ownerSlot = Assert.Single(index.Nodes[filePath].KeySlots).Value, commit: false);
@@ -111,6 +112,8 @@ public sealed class FileVerificationTests
             VfsNode node = index.Nodes[filePath];
             node.ObjectName = legacyName;
             node.ObjectBindingId = null;
+            node.ObjectSha256 = null;
+            node.ContentSignature = null;
         });
 
         Assert.Contains(await vault.RunAsync("verify"), line => line.Contains("1 file(s) authenticated", StringComparison.Ordinal));

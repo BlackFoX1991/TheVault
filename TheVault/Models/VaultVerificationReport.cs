@@ -50,6 +50,18 @@ public sealed record VaultVerificationReport
     /// <summary>Trash items whose record and objects were checked (Verified).</summary>
     public int TrashItems { get; init; }
 
+    /// <summary>The vault enforces signed rights and contents (Verified).</summary>
+    public bool PermissionsSigned { get; init; }
+
+    /// <summary>Grants no valid signature backs: they are ignored (Verified, signed vaults).</summary>
+    public int RejectedGrants { get; init; }
+
+    /// <summary>Files whose current content no valid signature covers: it is not handed out (Verified, signed vaults).</summary>
+    public int RejectedContent { get; init; }
+
+    /// <summary>Earlier versions no valid signature covers (Verified, signed vaults).</summary>
+    public int RejectedVersions { get; init; }
+
     /// <summary>Segments re-blessed into the manifest (ManifestRebuilt).</summary>
     public int SegmentCount { get; init; }
 

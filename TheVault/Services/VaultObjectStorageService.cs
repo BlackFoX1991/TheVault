@@ -95,7 +95,9 @@ internal static class VaultObjectStorageService
         return read == head.Length && head.AsSpan(0, Magic.Length).SequenceEqual(Magic) && head[Magic.Length] >= CurrentFormatVersion;
     }
 
-    public static async Task<long> WriteObjectFromFileAsync(
+    /// <summary>Encrypts a file into a new object. Returns the content size and the SHA-256 of the object
+    /// file as written (its fingerprint for the content signature).</summary>
+    public static async Task<(long Size, string Sha256)> WriteObjectFromFileAsync(
         string sourcePath,
         string objectPath,
         string bindingId,
@@ -115,8 +117,10 @@ internal static class VaultObjectStorageService
         await using FileStream sourceStream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
         long totalBytes = sourceStream.Length;
         PaddedLayout layout = PaddedLayout.For(totalBytes);
-        await AtomicFile.WriteAsync(objectPath, async destinationStream =>
+        string sha256 = string.Empty;
+        await AtomicFile.WriteAsync(objectPath, async fileStream =>
         {
+            using Sha256Stream destinationStream = new(fileStream);
             await WriteHeaderAsync(destinationStream, layout.ChunkCount, cancellationToken);
 
             long processedBytes = 0L;
@@ -129,11 +133,13 @@ internal static class VaultObjectStorageService
                     processedBytes += chunk.UncompressedLength;
                     reportProgress?.Invoke(processedBytes, totalBytes);
                 });
+            sha256 = destinationStream.HashHex;
         }, cancellationToken, 1024 * 128);
-        return totalBytes;
+        return (totalBytes, sha256);
     }
 
-    public static async Task WriteObjectFromBytesAsync(
+    /// <summary>Encrypts bytes into a new object. Returns the SHA-256 of the object file as written.</summary>
+    public static async Task<string> WriteObjectFromBytesAsync(
         byte[] content,
         string objectPath,
         string bindingId,
@@ -151,8 +157,10 @@ internal static class VaultObjectStorageService
         ArgumentNullException.ThrowIfNull(fileKey);
 
         PaddedLayout layout = PaddedLayout.For(content.LongLength);
-        await AtomicFile.WriteAsync(objectPath, async destinationStream =>
+        string sha256 = string.Empty;
+        await AtomicFile.WriteAsync(objectPath, async fileStream =>
         {
+            using Sha256Stream destinationStream = new(fileStream);
             await WriteHeaderAsync(destinationStream, layout.ChunkCount, cancellationToken);
 
             long processedBytes = 0L;
@@ -170,7 +178,9 @@ internal static class VaultObjectStorageService
                     processedBytes += chunk.UncompressedLength;
                     reportProgress?.Invoke(processedBytes, content.LongLength);
                 });
+            sha256 = destinationStream.HashHex;
         }, cancellationToken, 1024 * 128);
+        return sha256;
     }
 
     /// <param name="expectedSize">The file size recorded in the (authenticated) vault metadata; the
@@ -182,13 +192,15 @@ internal static class VaultObjectStorageService
         long? expectedSize,
         CancellationToken cancellationToken,
         Action<long, long>? reportProgress = null,
-        int? maxWorkers = null)
+        int? maxWorkers = null,
+        string? expectedSha256 = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
         ArgumentNullException.ThrowIfNull(fileKey);
 
-        await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using FileStream fileStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using Sha256Stream sourceStream = new(fileStream);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
         header = EnsureExpectedSize(header, expectedSize);
         if (header.UncompressedSize > int.MaxValue)
@@ -200,6 +212,7 @@ internal static class VaultObjectStorageService
         try
         {
             await ReadObjectToStreamCoreAsync(sourceStream, outputStream, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers);
+            EnsureFingerprint(sourceStream, expectedSha256);
             return outputStream.ToArray();
         }
         finally
@@ -218,17 +231,20 @@ internal static class VaultObjectStorageService
         long expectedSize,
         CancellationToken cancellationToken,
         Action<long, long>? reportProgress = null,
-        int? maxWorkers = null)
+        int? maxWorkers = null,
+        string? expectedSha256 = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
         ArgumentNullException.ThrowIfNull(fileKey);
 
-        await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using FileStream fileStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using Sha256Stream sourceStream = new(fileStream);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
         header = EnsureExpectedSize(header, expectedSize);
         await ReadObjectToStreamCoreAsync(sourceStream, destination, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers);
+        EnsureFingerprint(sourceStream, expectedSha256);
     }
 
     public static async Task ReadObjectToFileAsync(
@@ -239,18 +255,24 @@ internal static class VaultObjectStorageService
         long? expectedSize,
         CancellationToken cancellationToken,
         Action<long, long>? reportProgress = null,
-        int? maxWorkers = null)
+        int? maxWorkers = null,
+        string? expectedSha256 = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(objectPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
         ArgumentNullException.ThrowIfNull(fileKey);
 
-        await using FileStream sourceStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using FileStream fileStream = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using Sha256Stream sourceStream = new(fileStream);
         StoredObjectHeader header = await ReadHeaderAsync(sourceStream, cancellationToken);
         header = EnsureExpectedSize(header, expectedSize);
-        await AtomicFile.WriteAsync(outputPath, destinationStream =>
-            ReadObjectToStreamCoreAsync(sourceStream, destinationStream, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers),
+        // The fingerprint is checked before the output is put in place: a mismatch leaves no file.
+        await AtomicFile.WriteAsync(outputPath, async destinationStream =>
+            {
+                await ReadObjectToStreamCoreAsync(sourceStream, destinationStream, bindingId, fileKey, header, cancellationToken, reportProgress, maxWorkers);
+                EnsureFingerprint(sourceStream, expectedSha256);
+            },
             cancellationToken, 1024 * 128, flushToDisk: false);
     }
 
@@ -258,19 +280,23 @@ internal static class VaultObjectStorageService
     /// Re-encrypts an object chunk by chunk into a new object (new binding, and for a copy a new file
     /// key), never materializing the whole plaintext.
     /// </summary>
-    internal static async Task CopyObjectAsync(
+    /// <returns>The SHA-256 of the new object file.</returns>
+    internal static async Task<string> CopyObjectAsync(
         string sourcePath, string destinationPath, string sourceBindingId, string destinationBindingId,
         string virtualPath, long expectedSize, byte[] sourceFileKey, byte[] destinationFileKey, bool compress,
-        CancellationToken cancellationToken, Action<long, long> reportProgress, int? maxWorkers)
+        CancellationToken cancellationToken, Action<long, long> reportProgress, int? maxWorkers, string? expectedSourceSha256 = null)
     {
-        await using FileStream source = new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128,
+        await using FileStream sourceFile = new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using Sha256Stream source = new(sourceFile);
         StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
         header = EnsureExpectedSize(header, expectedSize);
         PaddedLayout layout = PaddedLayout.For(expectedSize);
+        string sha256 = string.Empty;
 
-        await AtomicFile.WriteAsync(destinationPath, async destination =>
+        await AtomicFile.WriteAsync(destinationPath, async destinationFile =>
         {
+            using Sha256Stream destination = new(destinationFile);
             await WriteHeaderAsync(destination, layout.ChunkCount, cancellationToken);
             long writtenBytes = 0;
             // Content sits at the same 4 MiB offsets in every format; a v5 object may end in chunks of pure
@@ -304,16 +330,45 @@ internal static class VaultObjectStorageService
                 });
             if (source.Position != source.Length)
                 throw new InvalidDataException("Unexpected trailing data in the object.");
+            EnsureFingerprint(source, expectedSourceSha256);
+            sha256 = destination.HashHex;
         }, cancellationToken, 1024 * 128);
+        return sha256;
     }
 
     internal static async Task VerifyObjectAsync(
-        string objectPath, string bindingId, byte[] fileKey, long expectedSize, CancellationToken cancellationToken, int? maxWorkers = null)
+        string objectPath, string bindingId, byte[] fileKey, long expectedSize, CancellationToken cancellationToken, int? maxWorkers = null,
+        string? expectedSha256 = null)
     {
-        await using FileStream source = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using FileStream sourceFile = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using Sha256Stream source = new(sourceFile);
         StoredObjectHeader header = await ReadHeaderAsync(source, cancellationToken);
         header = EnsureExpectedSize(header, expectedSize);
         await ReadObjectToStreamCoreAsync(source, Stream.Null, bindingId, fileKey, header, cancellationToken, null, maxWorkers);
+        EnsureFingerprint(source, expectedSha256);
+    }
+
+    /// <summary>The SHA-256 of an object file (lower-case hex), read without decrypting it.</summary>
+    internal static async Task<string> ComputeFingerprintAsync(string objectPath, CancellationToken cancellationToken)
+    {
+        await using FileStream source = new FileStream(objectPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using SHA256 sha = SHA256.Create();
+        return Convert.ToHexStringLower(await sha.ComputeHashAsync(source, cancellationToken));
+    }
+
+    /// <summary>
+    /// Compares the hash of the object file just read with the fingerprint the content signature names.
+    /// Anyone who can read a file knows its file key and could encrypt other content under it; only the
+    /// fingerprint tells the object the writer signed from such a substitute.
+    /// </summary>
+    private static void EnsureFingerprint(Sha256Stream source, string? expectedSha256)
+    {
+        if (expectedSha256 is null)
+            return;
+        if (source.CanSeek && source.Position != source.Length)
+            throw new InvalidDataException("Unexpected trailing data in the object.");
+        if (!string.Equals(source.HashHex, expectedSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The file object does not match the fingerprint its content signature names: it was replaced or damaged.");
     }
 
     /// <summary>

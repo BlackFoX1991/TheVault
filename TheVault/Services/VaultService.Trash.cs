@@ -174,6 +174,10 @@ public sealed partial class VaultService
             ctx.Index.History.Set(history);
         RemoveTrashItem(ctx, entry.Id);
         RecomputeInheritedSlotsInSubtree(ctx, target, addMissing: true);
+        // A trash record can be written by anyone with the vault password, so nothing in it is signed again
+        // here: what was valid before the delete is valid again in its original place; elsewhere an admin
+        // there confirms it.
+        WarnUntrustedBelow(ctx, target);
 
         AddJournal(ctx, "restore", target, new { type = "restore", id = entry.Id, from = entry.OriginalPath, to = target });
         await SaveIndexAsync(ctx, cancellationToken);

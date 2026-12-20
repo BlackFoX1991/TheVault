@@ -57,6 +57,7 @@ public sealed partial class VaultService
         }
 
         EnsureRight(ctx, vpath, "read");
+        EnsureTrustedContent(ctx, node, cli.Flag("allow-unverified"));
         byte[] fileKey = GetFileKeyForActor(ctx, node);
         try
         {
@@ -64,11 +65,11 @@ public sealed partial class VaultService
             if (!string.IsNullOrWhiteSpace(node.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
             {
                 await VaultObjectStorageService.ReadObjectToStreamAsync(GetObjectFilePath(ctx.VaultPath, objectName), destination,
-                    node.ObjectBindingId, fileKey, node.Size, cancellationToken, null, options?.MaxDegreeOfParallelism);
+                    node.ObjectBindingId, fileKey, node.Size, cancellationToken, null, options?.MaxDegreeOfParallelism, node.ObjectSha256);
                 return;
             }
 
-            EncryptedPacket packet = await LoadLegacyObjectAsync(ctx.VaultPath, objectName, cancellationToken);
+            EncryptedPacket packet = await LoadLegacyObjectAsync(ctx.VaultPath, objectName, cancellationToken, node.ObjectSha256);
             byte[] bytes = VaultCompressionService.ReadDecryptedFilePacket(fileKey, vpath, packet);
             try
             {

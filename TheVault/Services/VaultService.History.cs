@@ -151,6 +151,11 @@ public sealed partial class VaultService
             Size = node.Size,
             ModifiedUtc = written,
             ModifiedBy = node.ModifiedBy,
+            // The content statement goes with the content, so the version keeps its writer's signature.
+            WrittenUtc = node.WrittenUtc,
+            ObjectSha256 = node.ObjectSha256,
+            ContentSignature = node.ContentSignature,
+            ContentEndorsements = node.ContentEndorsements?.ToList(),
             KeySlots = node.KeySlots.ToDictionary(slot => slot.Key, slot => CloneSlot(slot.Value), StringComparer.OrdinalIgnoreCase)
         });
         Trim(history, policy.MaxVersions, orphanCandidates);
@@ -251,7 +256,7 @@ public sealed partial class VaultService
         try
         {
             await VaultObjectStorageService.ReadObjectToFileAsync(GetObjectFilePath(ctx.VaultPath, version.ObjectName), outputPath,
-                version.ObjectBindingId, fileKey, version.Size, cancellationToken, null, options?.MaxDegreeOfParallelism);
+                version.ObjectBindingId, fileKey, version.Size, cancellationToken, null, options?.MaxDegreeOfParallelism, version.ObjectSha256);
         }
         finally
         {
@@ -272,7 +277,7 @@ public sealed partial class VaultService
         try
         {
             await VaultObjectStorageService.ReadObjectToStreamAsync(GetObjectFilePath(ctx.VaultPath, version.ObjectName), destination,
-                version.ObjectBindingId, fileKey, version.Size, cancellationToken, null, options?.MaxDegreeOfParallelism);
+                version.ObjectBindingId, fileKey, version.Size, cancellationToken, null, options?.MaxDegreeOfParallelism, version.ObjectSha256);
         }
         finally
         {
@@ -301,16 +306,17 @@ public sealed partial class VaultService
         try
         {
             Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(ctx, node, newKey);
-            await VaultObjectStorageService.CopyObjectAsync(GetObjectFilePath(ctx.VaultPath, version.ObjectName), GetObjectFilePath(ctx.VaultPath, objectName),
+            string sha256 = await VaultObjectStorageService.CopyObjectAsync(GetObjectFilePath(ctx.VaultPath, version.ObjectName), GetObjectFilePath(ctx.VaultPath, objectName),
                 version.ObjectBindingId, bindingId, node.Path, version.Size, versionKey, newKey, ctx.Metadata.ContentCompression, cancellationToken,
-                (_, _) => { }, options?.MaxDegreeOfParallelism);
+                (_, _) => { }, options?.MaxDegreeOfParallelism, version.ObjectSha256);
             ArchiveCurrentVersion(ctx, node, orphans, always: true);
             node.KeySlots = slots;
             node.ObjectName = objectName;
             node.ObjectBindingId = bindingId;
             node.Size = version.Size;
             node.ModifiedUtc = node.WrittenUtc = UtcNow.ToString("O");
-            node.ModifiedBy = ctx.ActorId;
+            // Restoring is writing: the restoring user signs the restored content as its writer.
+            SignContent(ctx, node, sha256);
             AddJournal(ctx, "restore-version", node.Path, new { type = "restore-version", path = node.Path, version = version.ModifiedUtc, objectName, size = version.Size });
             await SaveIndexAsync(ctx, CancellationToken.None);
         }
@@ -354,6 +360,7 @@ public sealed partial class VaultService
         FileVersion version = history.Versions[VersionIndex(history, cli)];
         if (!version.KeySlots.ContainsKey(ctx.ActorId))
             throw new UnauthorizedAccessException("This version was not readable for your key when it was written.");
+        EnsureTrustedVersion(ctx, node, version, cli.Flag("allow-unverified"));
         return (node, version);
     }
 

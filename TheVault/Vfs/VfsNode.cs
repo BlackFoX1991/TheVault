@@ -32,4 +32,23 @@ public sealed class VfsNode
     public Dictionary<string, KeySlot> KeySlots { get; set; } = new Dictionary<string, KeySlot>(StringComparer.OrdinalIgnoreCase);
 
     public Dictionary<string, List<string>> Acl { get; set; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Signatures of the folder grants in <see cref="Acl"/>, keyed like it (folders).</summary>
+    public Dictionary<string, Models.GrantSignature>? AclGrants { get; set; }
+
+    /// <summary>Who created this node, when the node was created with signatures. Together with
+    /// <see cref="CreatorNonce"/> it determines <see cref="Id"/>, so nobody can claim afterwards to have
+    /// created an existing node without changing its id (which breaks every other signature bound to it).</summary>
+    public string? CreatedBy { get; set; }
+
+    public string? CreatorNonce { get; set; }
+
+    /// <summary>SHA-256 (lower-case hex) of the current object file, as written (files).</summary>
+    public string? ObjectSha256 { get; set; }
+
+    /// <summary>The writer's signature (<see cref="ModifiedBy"/>) of the content statement (files).</summary>
+    public string? ContentSignature { get; set; }
+
+    /// <summary>Admins or the owner who confirmed the current content (files).</summary>
+    public List<Models.ContentEndorsement>? ContentEndorsements { get; set; }
 }

@@ -111,6 +111,7 @@ public sealed class VaultNodeStore
         set
         {
             Dictionary<string, VfsNode> segment = GetSegment(VfsPath.ParentOf(path));
+            Version++;
             // Only a brand-new path changes the node count; overwriting an existing node does not.
             if (!segment.ContainsKey(path))
             {
@@ -130,6 +131,7 @@ public sealed class VaultNodeStore
             return false;
         }
 
+        Version++;
         _countDelta--;
 
         if (node.Type == "dir" && !string.Equals(path, parent, StringComparison.Ordinal))
@@ -149,6 +151,9 @@ public sealed class VaultNodeStore
     /// verification) must enumerate explicitly via <see cref="All"/> rather than rely on this.
     /// </summary>
     public int Count => checked((int)GetMaintainedCount());
+
+    /// <summary>Bumped by every node added, replaced or removed: what was derived from the tree before is stale.</summary>
+    public long Version { get; private set; }
 
     /// <summary>
     /// The authoritative total node count to persist into the metadata. Equals baseline + delta when a

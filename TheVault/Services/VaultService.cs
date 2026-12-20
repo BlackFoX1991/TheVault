@@ -249,7 +249,7 @@ public sealed partial class VaultService : IDisposable
         }
         VfsPath.ValidateNewName(path);
         EnsureDestinationAvailable(ctx, path);
-        ctx.Index.Nodes[path] = new VfsNode
+        VfsNode folder = new VfsNode
         {
             Type = "dir",
             Name = VfsPath.NameOf(path),
@@ -257,6 +257,10 @@ public sealed partial class VaultService : IDisposable
             ParentPath = VfsPath.ParentOf(path),
             Acl = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { [ctx.ActorId] = AllRights.ToList() }
         };
+        // The creator's rights on his folder rest on the creator rule (he may create in the parent).
+        AssignCreatedNodeId(ctx, folder);
+        SignFolderGrant(ctx, folder, ctx.ActorId, creator: true);
+        ctx.Index.Nodes[path] = folder;
         if (!string.IsNullOrWhiteSpace(journalType))
         {
             AddJournal(ctx, journalType, path, new
@@ -300,16 +304,19 @@ public sealed partial class VaultService : IDisposable
     }
 
     /// <summary>
-    /// Slots for a newly created file: the creator and the owner directly, then everyone with read/write
-    /// through the folder ACLs above <paramref name="vpath"/> as inherited (which also replaces the
-    /// creator's or owner's slot when they are part of that chain, as before origins existed).
+    /// Slots for a newly created <paramref name="file"/> (its id already assigned): the creator (with a
+    /// signed creator grant) and the owner directly, then everyone with read/write through the folder grants
+    /// above it as inherited (which also replaces the creator's or owner's slot when they are part of that
+    /// chain, as before origins existed).
     /// </summary>
-    private static Dictionary<string, KeySlot> BuildInitialFileKeySlots(VaultContext ctx, string vpath, byte[] fileKey)
+    private static Dictionary<string, KeySlot> BuildInitialFileKeySlots(VaultContext ctx, VfsNode file, byte[] fileKey)
     {
         Dictionary<string, KeySlot> dictionary = new Dictionary<string, KeySlot>(StringComparer.OrdinalIgnoreCase);
         UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.ActorId, ResolvePublicPem(ctx, ctx.ActorId), AllRights, fileKey, KeySlotOrigin.Direct);
+        if (!IsOwner(ctx, ctx.ActorId))
+            dictionary[ctx.ActorId].Grant = SignGrant(ctx, file, ctx.ActorId, AllRights, creator: true);
         UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, ctx.Metadata.OwnerId, ResolvePublicPem(ctx, ctx.Metadata.OwnerId), AllRights, fileKey, KeySlotOrigin.Direct);
-        foreach (KeyValuePair<string, List<string>> item in CollectInheritedDirectoryRights(ctx.Index, vpath))
+        foreach (KeyValuePair<string, List<string>> item in InheritedFileRights(ctx, file.Path))
         {
             string publicPem = ResolvePublicPem(ctx, item.Key);
             UpsertFileKeySlot(ctx.Metadata.CryptoProfile, dictionary, item.Key, publicPem, item.Value, fileKey, KeySlotOrigin.Inherited);
@@ -351,7 +358,7 @@ public sealed partial class VaultService : IDisposable
     /// </summary>
     private static void RecomputeInheritedSlots(VaultContext ctx, VfsNode file, bool addMissing, string? addOnlyUser = null)
     {
-        Dictionary<string, List<string>> desired = CollectInheritedDirectoryRights(ctx.Index, file.Path);
+        Dictionary<string, List<string>> desired = InheritedFileRights(ctx, file.Path);
         bool changed = false;
         foreach ((string userId, KeySlot slot) in file.KeySlots.ToList())
         {
@@ -432,18 +439,22 @@ public sealed partial class VaultService : IDisposable
 
     /// <summary>
     /// Re-encrypts nothing but replaces the file key: wraps <paramref name="newFileKey"/> for every current
-    /// slot holder (keeping rights and origin). Used on every content write, so a user whose slot was
-    /// removed cannot decrypt later versions even with a copy of the old wrapped key.
+    /// slot holder (keeping rights, origin and grant). Used on every content write, so a user whose slot was
+    /// removed cannot decrypt later versions even with a copy of the old wrapped key. In a vault that
+    /// enforces signatures, slots that no valid grant backs (forged ones) get no new key.
     /// </summary>
     private static Dictionary<string, KeySlot> RewrapSlotsWithNewKey(VaultContext ctx, VfsNode file, byte[] newFileKey)
     {
         Dictionary<string, KeySlot> slots = new(StringComparer.OrdinalIgnoreCase);
         foreach ((string userId, KeySlot slot) in file.KeySlots)
         {
+            if (!IsSlotBacked(ctx, file, userId))
+                continue;
             using VaultIdentity recipient = VaultIdentity.ImportPublicKey(ResolvePublicPem(ctx, userId));
             EnsureProfile(recipient, ctx.Metadata.CryptoProfile);
             KeySlot fresh = recipient.WrapFileKey(newFileKey, NormalizeRights(slot.Rights));
             fresh.Origin = slot.Origin;
+            fresh.Grant = slot.Grant;
             slots[userId] = fresh;
         }
 
@@ -515,16 +526,45 @@ public sealed partial class VaultService : IDisposable
         }
     }
 
-    private static VfsNode CloneDirectoryNode(VfsNode sourceNode, string destinationPath)
+    /// <summary>
+    /// The copy of a folder: a new folder created by the copying user (who gets every right on it, as with
+    /// mkdir) with the grants of the source. The copier signs them anew; in a vault that enforces signatures
+    /// only grants that are valid on the source are copied, so a copy never turns a forged grant into a
+    /// signed one.
+    /// </summary>
+    private static VfsNode CloneDirectoryNode(VaultContext ctx, VfsNode sourceNode, string destinationPath)
     {
-        return new VfsNode
+        Dictionary<string, List<string>> acl = CloneAcl(sourceNode.Acl);
+        if (ctx.Metadata.PermissionsSigned)
+        {
+            // What the grants are worth on the source, so a creator grant does not become a full one.
+            Dictionary<string, List<string>> effective = EffectiveGrants(ctx, sourceNode);
+            foreach (string user in acl.Keys.ToList())
+            {
+                if (IsOwner(ctx, user))
+                    continue;
+                if (effective.TryGetValue(user, out List<string>? rights) && rights.Count > 0)
+                    acl[user] = rights.ToList();
+                else
+                    acl.Remove(user);
+            }
+        }
+        acl[ctx.ActorId] = AllRights.ToList();
+        VfsNode folder = new VfsNode
         {
             Type = "dir",
             Name = VfsPath.NameOf(destinationPath),
             Path = destinationPath,
             ParentPath = VfsPath.ParentOf(destinationPath),
-            Acl = CloneAcl(sourceNode.Acl)
+            Acl = acl
         };
+        AssignCreatedNodeId(ctx, folder);
+        foreach (string user in acl.Keys.ToList())
+        {
+            if (!IsOwner(ctx, user))
+                SignFolderGrant(ctx, folder, user, creator: user.Equals(ctx.ActorId, StringComparison.OrdinalIgnoreCase));
+        }
+        return folder;
     }
 
     private static Dictionary<string, List<string>> CloneAcl(IReadOnlyDictionary<string, List<string>> source)
@@ -881,6 +921,10 @@ public sealed partial class VaultService : IDisposable
         if (ctx.ActorId.Equals(ctx.Metadata.OwnerId, StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+        if (ctx.Metadata.PermissionsSigned)
+        {
+            return HasValidRight(ctx, path, ctx.ActorId, right);
         }
         if (ctx.Index.Nodes.TryGetValue(path, out VfsNode? value) && value is not null)
         {
@@ -1331,6 +1375,7 @@ public sealed partial class VaultService : IDisposable
         public string? Lineage { get; set; }
         public string? LastCommitUtc { get; set; }
         public List<string>? PendingObjectDeletes { get; set; }
+        public bool PermissionsSigned { get; set; }
     }
 
     private static byte[] MetadataAad(string vaultId)
@@ -1358,7 +1403,8 @@ public sealed partial class VaultService : IDisposable
             AnchorSecret = metadata.AnchorSecret,
             Lineage = metadata.Lineage,
             LastCommitUtc = metadata.LastCommitUtc,
-            PendingObjectDeletes = metadata.PendingObjectDeletes is { Count: > 0 } pending ? pending : null
+            PendingObjectDeletes = metadata.PendingObjectDeletes is { Count: > 0 } pending ? pending : null,
+            PermissionsSigned = metadata.PermissionsSigned
         };
 
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(dto, JsonOptions.Compact);
@@ -1408,6 +1454,7 @@ public sealed partial class VaultService : IDisposable
         metadata.Lineage = dto.Lineage;
         metadata.LastCommitUtc = dto.LastCommitUtc;
         metadata.PendingObjectDeletes = dto.PendingObjectDeletes;
+        metadata.PermissionsSigned = dto.PermissionsSigned;
     }
 
     private static string NewObjectName()

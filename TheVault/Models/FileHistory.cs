@@ -19,6 +19,16 @@ public sealed class FileVersion
     /// <summary>Who wrote this version, when known.</summary>
     public string? ModifiedBy { get; set; }
 
+    /// <summary>The content statement of this version as it was current: fingerprint, the writer's
+    /// signature and confirmations. <see cref="WrittenUtc"/> is the time the statement names.</summary>
+    public string? WrittenUtc { get; set; }
+
+    public string? ObjectSha256 { get; set; }
+
+    public string? ContentSignature { get; set; }
+
+    public List<ContentEndorsement>? ContentEndorsements { get; set; }
+
     public Dictionary<string, KeySlot> KeySlots { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 

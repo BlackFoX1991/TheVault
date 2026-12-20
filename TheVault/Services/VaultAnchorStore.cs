@@ -49,6 +49,10 @@ internal static class VaultAnchorStore
         public string MacBase64 { get; set; } = string.Empty;
 
         public string UpdatedUtc { get; set; } = string.Empty;
+
+        /// <summary>The vault enforces signed rights and contents (v3 entries; part of the MAC when set). A
+        /// state without them after this is a downgrade.</summary>
+        public bool PermissionsSigned { get; set; }
     }
 
     private enum MapState
@@ -76,7 +80,8 @@ internal static class VaultAnchorStore
     /// <summary>The MAC of an entry of <paramref name="version"/> stored under <paramref name="entryKey"/>, or
     /// <c>null</c> when this metadata cannot compute it (a v3 entry and a vault state without an anchor
     /// secret).</summary>
-    private static string? ComputeMac(int version, byte[] vaultKey, VaultMetadata metadata, string entryKey, long generation, string? journalHeadHash, string? ownerId)
+    private static string? ComputeMac(int version, byte[] vaultKey, VaultMetadata metadata, string entryKey, long generation, string? journalHeadHash, string? ownerId,
+        bool permissionsSigned)
     {
         byte[] macKey;
         string text;
@@ -96,7 +101,8 @@ internal static class VaultAnchorStore
                 CryptographicOperations.ZeroMemory(secret);
             }
 
-            text = $"v3|{entryKey}|{generation}|{journalHeadHash ?? string.Empty}|{(ownerId ?? string.Empty).ToLowerInvariant()}";
+            text = $"v3|{entryKey}|{generation}|{journalHeadHash ?? string.Empty}|{(ownerId ?? string.Empty).ToLowerInvariant()}"
+                + (permissionsSigned ? "|signed" : string.Empty);
         }
         else
         {
@@ -139,7 +145,8 @@ internal static class VaultAnchorStore
     /// state's own key), carries a valid MAC for this vault.</summary>
     private static bool IsAuthentic(AnchorEntry entry, byte[] vaultKey, VaultMetadata metadata, string? entryKey = null)
     {
-        string? expected = ComputeMac(entry.Version, vaultKey, metadata, entryKey ?? EntryKey(metadata), entry.Generation, entry.JournalHeadHash, entry.OwnerId);
+        string? expected = ComputeMac(entry.Version, vaultKey, metadata, entryKey ?? EntryKey(metadata), entry.Generation, entry.JournalHeadHash, entry.OwnerId,
+            entry.Version >= CurrentVersion && entry.PermissionsSigned);
         return expected is not null && CryptoService.FixedTimeEqualsBase64(expected, entry.MacBase64);
     }
 
@@ -229,6 +236,14 @@ internal static class VaultAnchorStore
                 "Someone with the vault password may have replaced the owner key. If this change is intended, re-trust the vault with 'reset-anchor': " + anchorPath);
         }
 
+        if (entry.Version >= CurrentVersion && entry.PermissionsSigned && !metadata.PermissionsSigned)
+        {
+            throw new InvalidDataException(
+                "Signatures turned off: the anchor next to your key recorded that this vault enforces signed rights and contents, but the vault no longer does. " +
+                "Someone with the vault password may have switched the checks off to slip in forged rights or content. " +
+                "If this is intended (an older copy of the vault), re-trust it with 'reset-anchor': " + anchorPath);
+        }
+
         if (metadata.Generation < entry.Generation)
         {
             throw new InvalidDataException(
@@ -300,12 +315,14 @@ internal static class VaultAnchorStore
                 CryptographicOperations.ZeroMemory(secret);
             }
 
-            string mac = ComputeMac(version, vaultKey, metadata, key, metadata.Generation, metadata.JournalHeadHash, metadata.OwnerId)!;
+            bool signed = version >= CurrentVersion && metadata.PermissionsSigned;
+            string mac = ComputeMac(version, vaultKey, metadata, key, metadata.Generation, metadata.JournalHeadHash, metadata.OwnerId, signed)!;
             if (map.TryGetValue(key, out AnchorEntry? current))
             {
                 bool sameState = current.Generation == metadata.Generation
                     && string.Equals(current.JournalHeadHash ?? string.Empty, metadata.JournalHeadHash ?? string.Empty, StringComparison.Ordinal)
-                    && string.Equals(current.OwnerId ?? string.Empty, metadata.OwnerId ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                    && string.Equals(current.OwnerId ?? string.Empty, metadata.OwnerId ?? string.Empty, StringComparison.OrdinalIgnoreCase)
+                    && current.PermissionsSigned == signed;
                 if (sameState && current.Version == version && CryptoService.FixedTimeEqualsBase64(mac, current.MacBase64))
                 {
                     return true; // already current (e.g. a read-only open)
@@ -321,6 +338,11 @@ internal static class VaultAnchorStore
                         return false; // never move an anchor back or onto a fork
                     }
 
+                    if (authentic && current.PermissionsSigned && !signed)
+                    {
+                        return false; // never record that the signature checks went away
+                    }
+
                     if (!authentic && current.Version >= CurrentVersion && version < CurrentVersion)
                     {
                         return false; // a state without the anchor secret must not replace a v3 entry
@@ -334,6 +356,7 @@ internal static class VaultAnchorStore
                 OwnerId = metadata.OwnerId,
                 Generation = metadata.Generation,
                 JournalHeadHash = metadata.JournalHeadHash,
+                PermissionsSigned = signed,
                 MacBase64 = mac,
                 UpdatedUtc = DateTimeOffset.UtcNow.ToString("O")
             };

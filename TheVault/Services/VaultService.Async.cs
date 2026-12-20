@@ -49,7 +49,9 @@ public sealed partial class VaultService
             OwnerPublicPem = publicPem,
             Name = NormalizeOptionalName(cli.Get("name")),
             ContentCompression = cli.Flag("compress"),
-            Kdf = CryptoService.NewKdf()
+            Kdf = CryptoService.NewKdf(),
+            // New vaults sign rights and contents from the start (the anchor pins it).
+            PermissionsSigned = true
         };
 
         // Optional KDF hardening; stored in vault.json so it is reproducible and travels with the vault.
@@ -242,7 +244,7 @@ public sealed partial class VaultService
                 byte[] fileKey = CryptoService.RandomBytes(32);
                 try
                 {
-                    long size = await VaultObjectStorageService.WriteObjectFromFileAsync(
+                    (long size, string sha256) = await VaultObjectStorageService.WriteObjectFromFileAsync(
                         item.SourcePath, objectPath, bindingId, item.DestinationPath, fileKey, ctx.Metadata.ContentCompression,
                         token, progress.CreateFileProgressCallback(item.DestinationPath, item.DestinationPath, "Importing file", item.ProgressUnits),
                         chunkWorkers);
@@ -250,7 +252,7 @@ public sealed partial class VaultService
                     // Resolving inherited grants can load additional index segments.
                     lock (ctx.Index)
                     {
-                        stagedNodes[index] = BuildModernFileNode(ctx, item.DestinationPath, size, objectName, bindingId, fileKey);
+                        stagedNodes[index] = BuildModernFileNode(ctx, item.DestinationPath, size, objectName, bindingId, fileKey, sha256);
                     }
                     progress.MarkItemCompleted(item.DestinationPath, item.DestinationPath, "Imported file", item.ProgressUnits);
                 }
@@ -380,7 +382,8 @@ public sealed partial class VaultService
         if (node?.Type != "file")
             throw new VaultFileConflictException(path, creating: false);
         EnsureRight(vaultContext, path, "write");
-        byte[] current = await ReadVirtualFileAsync(vaultContext, path, cancellationToken, maxWorkers);
+        // Only compared with what the caller saw, never handed out.
+        byte[] current = await ReadVirtualFileAsync(vaultContext, path, cancellationToken, maxWorkers, allowUnverified: true);
         try
         {
             Span<byte> digest = stackalloc byte[32];
@@ -401,7 +404,7 @@ public sealed partial class VaultService
         await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string vpath = VfsPath.Normalize(cli.Need("vpath"));
-        return await ReadVirtualFileAsync(ctx, vpath, cancellationToken, maxWorkers);
+        return await ReadVirtualFileAsync(ctx, vpath, cancellationToken, maxWorkers, cli.Flag("allow-unverified"));
     }
 
     public async Task ExportFileAsync(CommandLine cli, VaultExecutionOptions? options = null)
@@ -413,7 +416,8 @@ public sealed partial class VaultService
         string outputPath = FullPath(cli.Need("out"));
         OperationProgressTracker tracker = new(options, 2, "steps");
         tracker.Report("Preparing export", vpath);
-        await ExportVirtualFileToPathAsync(ctx, vpath, outputPath, cancellationToken, maxWorkers: options?.MaxDegreeOfParallelism);
+        await ExportVirtualFileToPathAsync(ctx, vpath, outputPath, cancellationToken, maxWorkers: options?.MaxDegreeOfParallelism,
+            allowUnverified: cli.Flag("allow-unverified"));
         tracker.Advance("Decrypting and writing file", vpath);
         tracker.Advance("Writing output file", outputPath);
         VaultOutput.Write("Exported: " + vpath + " -> " + outputPath);
@@ -440,6 +444,7 @@ public sealed partial class VaultService
                 }
 
                 EnsureRight(ctx, sourcePath, "read");
+                EnsureTrustedContent(ctx, node, cli.Flag("allow-unverified"));
                 exports.Add(new PreparedBatchFileExport(sourcePath, FullPath(request.OutputPath), node, GetFileKeyForActor(ctx, node)));
             }
 
@@ -519,7 +524,19 @@ public sealed partial class VaultService
 
                 bool directory = source.Type == "dir";
                 EnsureRight(ctx, source.Path, directory ? "list" : "read");
-                VfsNode target = directory ? CloneDirectoryNode(source, path) : CloneFileReferenceNode(source, path);
+                VfsNode target;
+                if (directory)
+                {
+                    target = CloneDirectoryNode(ctx, source, path);
+                }
+                else
+                {
+                    // The copier signs the copy as its writer: content that is not covered by a valid
+                    // signature is not copied (that would make it valid).
+                    EnsureTrustedContent(ctx, source, cli.Flag("allow-unverified"));
+                    target = CloneFileReferenceNode(source, path);
+                    AssignCreatedNodeId(ctx, target);
+                }
                 if (!directory)
                 {
                     target.ObjectName = NewObjectName();
@@ -558,7 +575,12 @@ public sealed partial class VaultService
 
             // Built after all copied folders are in the index, so their (copied) ACLs count as well.
             for (int index = 0; index < files.Count; index++)
-                files[index].Destination.KeySlots = BuildInitialFileKeySlots(ctx, files[index].Destination.Path, copyKeys[index]);
+            {
+                VfsNode copied = files[index].Destination;
+                copied.KeySlots = BuildInitialFileKeySlots(ctx, copied, copyKeys[index]);
+                copied.WrittenUtc = UtcNow.ToString("O");
+                SignContent(ctx, copied, copied.ObjectSha256!);
+            }
 
             foreach (VaultCopyRequest copy in copies)
             {
@@ -678,12 +700,16 @@ public sealed partial class VaultService
             PublicPem = publicPem
         };
 
+        // A grant can also narrow someone's rights (admin -> read): what he signed or wrote stays valid.
+        TrustedState? before = CaptureTrustedState(vaultContext, EnumerateSubtree(vaultContext.Index, value.Path).ToList());
         if (value.Type == "file")
         {
             byte[] fileKeyForActor = GetFileKeyForActor(vaultContext, value);
             try
             {
                 UpsertFileKeySlot(vaultContext.Metadata.CryptoProfile, value.KeySlots, userId, publicPem, rights, fileKeyForActor, KeySlotOrigin.Direct);
+                value.KeySlots[userId].Grant = SignGrant(vaultContext, value, userId, rights);
+                vaultContext.GrantsChanged();
             }
             finally
             {
@@ -696,8 +722,13 @@ public sealed partial class VaultService
             // new ACL: the grantee gets (or loses) inherited slots, and nobody else gains one here.
             ResolveLegacySlotOrigins(vaultContext, EnumerateSubtree(vaultContext.Index, value.Path).Where(n => n.Type == "file"));
             value.Acl[userId] = rights;
+            SignFolderGrant(vaultContext, value, userId);
+            // Before the keys follow the grants: grants the grantee had signed stay valid.
+            KeepTrustedState(vaultContext, before);
             RecomputeInheritedSlotsInSubtree(vaultContext, value.Path, addMissing: true, addOnlyUser: userId);
         }
+        if (value.Type == "file")
+            KeepTrustedState(vaultContext, before);
 
         value.ModifiedUtc = UtcNow.ToString("O");
         AddJournal(vaultContext, "grant", path, new
@@ -732,6 +763,7 @@ public sealed partial class VaultService
         }
 
         string? inheritedFrom = FindInheritingFolder(ctx.Index, path, userId);
+        TrustedState? before = CaptureTrustedState(ctx, EnumerateSubtree(ctx.Index, path).ToList());
         if (node.Type == "dir")
         {
             if (!node.Acl.ContainsKey(userId))
@@ -743,6 +775,10 @@ public sealed partial class VaultService
 
             ResolveLegacySlotOrigins(ctx, EnumerateSubtree(ctx.Index, path).Where(n => n.Type == "file"));
             node.Acl.Remove(userId);
+            node.AclGrants?.Remove(userId);
+            ctx.GrantsChanged();
+            // Before the keys follow the grants: grants the revoked user had signed are signed again.
+            KeepTrustedState(ctx, before);
             RecomputeInheritedSlotsInSubtree(ctx, path, addMissing: false);
         }
         else
@@ -759,11 +795,13 @@ public sealed partial class VaultService
                     $"User {userId} has no direct grant on {path}; the access is inherited from {inheritedFrom ?? "a parent folder"}. Revoke it there.");
             }
 
-            List<string> inherited = GetInheritedDirectoryRightsForUser(ctx.Index, path, userId);
+            List<string> inherited = InheritedFileRights(ctx, path).GetValueOrDefault(userId) ?? [];
+            ctx.GrantsChanged();
             if (RequiresFileKey(inherited))
             {
                 slot.Origin = KeySlotOrigin.Inherited;
                 slot.Rights = inherited;
+                slot.Grant = null;
                 VaultOutput.Write($"Note: user {userId} keeps {string.Join(',', inherited)} on {path}, inherited from {inheritedFrom}.");
             }
             else
@@ -771,6 +809,7 @@ public sealed partial class VaultService
                 node.KeySlots.Remove(userId);
             }
             ConstrainVersionSlots(ctx, node);
+            KeepTrustedState(ctx, before);
         }
 
         node.ModifiedUtc = UtcNow.ToString("O");
@@ -1052,7 +1091,7 @@ public sealed partial class VaultService
         await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
         string vpath = VfsPath.Normalize(cli.Need("vpath"));
-        byte[] bytes = await ReadVirtualFileAsync(ctx, vpath, cancellationToken);
+        byte[] bytes = await ReadVirtualFileAsync(ctx, vpath, cancellationToken, allowUnverified: cli.Flag("allow-unverified"));
         try
         {
             string displayText = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes);
@@ -1124,11 +1163,13 @@ public sealed partial class VaultService
         int authenticated = 0;
         int skipped = 0;
         var nodesById = new Dictionary<string, VfsNode>(StringComparer.Ordinal);
+        var signatures = new SignatureFindings();
         foreach (VfsNode node in nodes)
         {
             cancellationToken.ThrowIfCancellationRequested();
             nodeCount++;
             nodesById[node.Id] = node;
+            CheckSignatures(ctx, node, signatures);
             if (node.Type != "file")
             {
                 continue;
@@ -1144,7 +1185,7 @@ public sealed partial class VaultService
             }
         }
 
-        (int versions, int versionsAuthenticated, int trashItems) = await VerifyRecordsAsync(ctx, nodesById, cancellationToken, maxWorkers, checkContent);
+        (int versions, int versionsAuthenticated, int trashItems) = await VerifyRecordsAsync(ctx, nodesById, cancellationToken, maxWorkers, checkContent, signatures);
 
         bool manifestChecked = IsStateManifestEnabled(ctx.Metadata);
         if (manifestChecked)
@@ -1162,9 +1203,14 @@ public sealed partial class VaultService
         {
             VaultOutput.Write($"Content check partial: {skipped} file(s) checked for presence only (no read permission).");
         }
+        ReportSignatureFindings(ctx, signatures);
 
         return new VaultVerificationReport
         {
+            PermissionsSigned = ctx.Metadata.PermissionsSigned,
+            RejectedGrants = signatures.Grants,
+            RejectedContent = signatures.Contents,
+            RejectedVersions = signatures.Versions,
             Outcome = VaultVerificationOutcome.Verified,
             Generation = ctx.Metadata.Generation,
             StateManifestChecked = manifestChecked,
@@ -1184,7 +1230,8 @@ public sealed partial class VaultService
     /// and versions the actor may read are decrypted and authenticated.
     /// </summary>
     private static async Task<(int Versions, int Authenticated, int TrashItems)> VerifyRecordsAsync(VaultContext ctx,
-        IReadOnlyDictionary<string, VfsNode> nodesById, CancellationToken cancellationToken, int? maxWorkers, bool checkContent = true)
+        IReadOnlyDictionary<string, VfsNode> nodesById, CancellationToken cancellationToken, int? maxWorkers, bool checkContent = true,
+        SignatureFindings? signatures = null)
     {
         int versions = 0, authenticated = 0;
         foreach (FileHistory history in ctx.Index.History.All())
@@ -1197,6 +1244,8 @@ public sealed partial class VaultService
                 versions++;
                 if (await VerifyVersionAsync(ctx, node.Path, version, cancellationToken, maxWorkers, checkContent))
                     authenticated++;
+                if (signatures is not null && ctx.Metadata.PermissionsSigned && !IsTrusted(GetVersionStatus(ctx, node, version)))
+                    signatures.AddVersion(ctx, node);
             }
         }
 
@@ -1228,11 +1277,20 @@ public sealed partial class VaultService
                 ? $"An object of an earlier version of {path} is missing."
                 : "An object of an earlier version of a file without read permission is missing.");
         if (!checkContent || !version.KeySlots.TryGetValue(ctx.ActorId, out KeySlot? slot) || !HasRight(ctx, path, "read"))
+        {
+            if (checkContent)
+                await EnsureFingerprintAsync(ctx, objectPath, version.ObjectSha256, "an earlier version of a file", cancellationToken);
             return false;
+        }
         byte[] fileKey = ctx.Identity.UnwrapFileKey(slot);
         try
         {
-            await VaultObjectStorageService.VerifyObjectAsync(objectPath, version.ObjectBindingId, fileKey, version.Size, cancellationToken, maxWorkers);
+            await VaultObjectStorageService.VerifyObjectAsync(objectPath, version.ObjectBindingId, fileKey, version.Size, cancellationToken, maxWorkers,
+                version.ObjectSha256);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new InvalidDataException($"An earlier version of {path} failed its integrity check. {ex.Message}", ex);
         }
         finally
         {
@@ -1255,6 +1313,9 @@ public sealed partial class VaultService
 
         if (!canRead || !checkContent)
         {
+            // Without the file key the object can still be compared with the fingerprint its writer signed.
+            if (checkContent)
+                await EnsureFingerprintAsync(ctx, GetObjectFilePath(ctx.VaultPath, objectName), node.ObjectSha256, "a file without read permission", cancellationToken);
             return false;
         }
 
@@ -1266,11 +1327,12 @@ public sealed partial class VaultService
                 if (!string.IsNullOrWhiteSpace(node.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
                 {
                     await VaultObjectStorageService.VerifyObjectAsync(
-                        GetObjectFilePath(ctx.VaultPath, objectName), node.ObjectBindingId, fileKey, node.Size, cancellationToken, maxWorkers);
+                        GetObjectFilePath(ctx.VaultPath, objectName), node.ObjectBindingId, fileKey, node.Size, cancellationToken, maxWorkers,
+                        node.ObjectSha256);
                 }
                 else
                 {
-                    EncryptedPacket packet = await LoadLegacyObjectAsync(ctx.VaultPath, objectName, cancellationToken);
+                    EncryptedPacket packet = await LoadLegacyObjectAsync(ctx.VaultPath, objectName, cancellationToken, node.ObjectSha256);
                     byte[] content = VaultCompressionService.ReadDecryptedFilePacket(fileKey, node.Path, packet);
                     long size = content.LongLength;
                     CryptographicOperations.ZeroMemory(content);
@@ -2002,7 +2064,9 @@ public sealed partial class VaultService
         return WriteJsonFileAsync(GetObjectFilePath(vaultPath, objectName), packet, cancellationToken);
     }
 
-    private static async Task<EncryptedPacket> LoadLegacyObjectAsync(string vaultPath, string objectName, CancellationToken cancellationToken)
+    /// <param name="expectedSha256">The fingerprint the content statement names, if any: the object file must match it.</param>
+    private static async Task<EncryptedPacket> LoadLegacyObjectAsync(string vaultPath, string objectName, CancellationToken cancellationToken,
+        string? expectedSha256 = null)
     {
         string path = GetObjectFilePath(vaultPath, objectName);
         if (!File.Exists(path))
@@ -2010,7 +2074,18 @@ public sealed partial class VaultService
             throw new FileNotFoundException("Encrypted object not found.", path);
         }
 
-        return await ReadJsonFileAsync<EncryptedPacket>(path, cancellationToken) ?? throw new InvalidDataException("Invalid encrypted object packet.");
+        if (expectedSha256 is null)
+        {
+            return await ReadJsonFileAsync<EncryptedPacket>(path, cancellationToken) ?? throw new InvalidDataException("Invalid encrypted object packet.");
+        }
+
+        byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken);
+        if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(bytes)), expectedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("The file object does not match the fingerprint its content signature names: it was replaced or damaged.");
+        }
+
+        return JsonSerializer.Deserialize<EncryptedPacket>(bytes, JsonOptions.Pretty) ?? throw new InvalidDataException("Invalid encrypted object packet.");
     }
 
     private static async Task CreateEncryptedFileFromFileAsync(VaultContext ctx, string sourcePath, string vpath, string? journalType,
@@ -2024,10 +2099,10 @@ public sealed partial class VaultService
             string objectName = NewObjectName();
             string bindingId = VaultObjectStorageService.CreateBindingId();
             string objectPath = GetObjectFilePath(ctx.VaultPath, objectName);
-            long size = await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, objectPath, bindingId, vpath,
+            (long size, string sha256) = await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, objectPath, bindingId, vpath,
                 fileKey, ctx.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
 
-            VfsNode value = BuildModernFileNode(ctx, vpath, size, objectName, bindingId, fileKey);
+            VfsNode value = BuildModernFileNode(ctx, vpath, size, objectName, bindingId, fileKey, sha256);
             ctx.Index.Nodes[vpath] = value;
             if (!string.IsNullOrWhiteSpace(journalType))
             {
@@ -2058,10 +2133,10 @@ public sealed partial class VaultService
         {
             string objectName = NewObjectName();
             string bindingId = VaultObjectStorageService.CreateBindingId();
-            await VaultObjectStorageService.WriteObjectFromBytesAsync(data, GetObjectFilePath(ctx.VaultPath, objectName), bindingId,
+            string sha256 = await VaultObjectStorageService.WriteObjectFromBytesAsync(data, GetObjectFilePath(ctx.VaultPath, objectName), bindingId,
                 vpath, fileKey, ctx.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
 
-            VfsNode value = BuildModernFileNode(ctx, vpath, data.LongLength, objectName, bindingId, fileKey);
+            VfsNode value = BuildModernFileNode(ctx, vpath, data.LongLength, objectName, bindingId, fileKey, sha256);
             ctx.Index.Nodes[vpath] = value;
             if (!string.IsNullOrWhiteSpace(journalType))
             {
@@ -2124,10 +2199,11 @@ public sealed partial class VaultService
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
         long size;
+        string sha256;
         try
         {
             Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(vaultContext, value, newFileKey);
-            size = await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, GetObjectFilePath(vaultContext.VaultPath, objectName),
+            (size, sha256) = await VaultObjectStorageService.WriteObjectFromFileAsync(sourcePath, GetObjectFilePath(vaultContext.VaultPath, objectName),
                 bindingId, path, newFileKey, vaultContext.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
             // The content being replaced becomes an earlier version (or an orphan, see the retention rules).
             ArchiveCurrentVersion(vaultContext, value, orphanCandidates);
@@ -2141,7 +2217,7 @@ public sealed partial class VaultService
         value.ObjectBindingId = bindingId;
         value.Size = size;
         value.ModifiedUtc = value.WrittenUtc = UtcNow.ToString("O");
-        value.ModifiedBy = vaultContext.ActorId;
+        SignContent(vaultContext, value, sha256);
 
         AddJournal(vaultContext, "write", path, new
         {
@@ -2179,10 +2255,11 @@ public sealed partial class VaultService
         byte[] newFileKey = CryptoService.RandomBytes(32);
         string objectName = NewObjectName();
         string bindingId = VaultObjectStorageService.CreateBindingId();
+        string sha256;
         try
         {
             Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(vaultContext, value, newFileKey);
-            await VaultObjectStorageService.WriteObjectFromBytesAsync(content, GetObjectFilePath(vaultContext.VaultPath, objectName),
+            sha256 = await VaultObjectStorageService.WriteObjectFromBytesAsync(content, GetObjectFilePath(vaultContext.VaultPath, objectName),
                 bindingId, path, newFileKey, vaultContext.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
             ArchiveCurrentVersion(vaultContext, value, orphanCandidates);
             value.KeySlots = slots;
@@ -2195,7 +2272,7 @@ public sealed partial class VaultService
         value.ObjectBindingId = bindingId;
         value.Size = content.LongLength;
         value.ModifiedUtc = value.WrittenUtc = UtcNow.ToString("O");
-        value.ModifiedBy = vaultContext.ActorId;
+        SignContent(vaultContext, value, sha256);
 
         tracker?.Advance("Encrypting and storing file", path);
         AddJournal(vaultContext, "write", path, new
@@ -2234,6 +2311,7 @@ public sealed partial class VaultService
 
         // Classify pre-origin slots while the files still sit below their old folders.
         ResolveLegacySlotOrigins(ctx, files);
+        TrustedState? before = CaptureTrustedState(ctx, movedNodes.Select(item => item.Node).ToList());
 
         // Everything below only changes the in-memory index (nothing is committed unless the caller saves),
         // except legacy objects re-bound on the way; those are deleted again if the move is refused.
@@ -2262,6 +2340,9 @@ public sealed partial class VaultService
 
             // Access follows the destination: inherited slots from the old folders are dropped, users of
             // the new folders are added (which needs the file key), direct grants stay with the file.
+            // Grants and contents whose justification was the old place are signed again where the mover
+            // may (admin) before the keys follow the valid grants of the new place.
+            KeepTrustedState(ctx, before);
             foreach (VfsNode file in files)
             {
                 RecomputeInheritedSlots(ctx, file, addMissing: true);
@@ -2321,6 +2402,7 @@ public sealed partial class VaultService
         return Task.FromResult(false);
     }
 
+    /// <summary>Copies the content of a file into the new object of its copy; sets the copy's fingerprint.</summary>
     private static async Task CopyFileObjectAsync(VaultContext ctx, PreparedFileCopy file, byte[] destinationKey,
         CancellationToken cancellationToken, Action<long, long> reportProgress, int? chunkWorkers)
     {
@@ -2338,17 +2420,17 @@ public sealed partial class VaultService
         {
             if (!string.IsNullOrWhiteSpace(source.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(sourceObject))
             {
-                await VaultObjectStorageService.CopyObjectAsync(GetObjectFilePath(ctx.VaultPath, sourceObject), outputPath,
+                target.ObjectSha256 = await VaultObjectStorageService.CopyObjectAsync(GetObjectFilePath(ctx.VaultPath, sourceObject), outputPath,
                     source.ObjectBindingId, target.ObjectBindingId!, target.Path, source.Size, fileKey, destinationKey, ctx.Metadata.ContentCompression,
-                    cancellationToken, reportProgress, chunkWorkers);
+                    cancellationToken, reportProgress, chunkWorkers, source.ObjectSha256);
                 return;
             }
 
-            EncryptedPacket packet = await LoadLegacyObjectAsync(ctx.VaultPath, sourceObject, cancellationToken);
+            EncryptedPacket packet = await LoadLegacyObjectAsync(ctx.VaultPath, sourceObject, cancellationToken, source.ObjectSha256);
             byte[] content = VaultCompressionService.ReadDecryptedFilePacket(fileKey, source.Path, packet);
             try
             {
-                await VaultObjectStorageService.WriteObjectFromBytesAsync(content, outputPath, target.ObjectBindingId!, target.Path,
+                target.ObjectSha256 = await VaultObjectStorageService.WriteObjectFromBytesAsync(content, outputPath, target.ObjectBindingId!, target.Path,
                     destinationKey, ctx.Metadata.ContentCompression, cancellationToken, reportProgress, chunkWorkers);
                 target.Size = content.LongLength;
             }
@@ -2363,7 +2445,8 @@ public sealed partial class VaultService
         }
     }
 
-    private static async Task<byte[]> ReadVirtualFileAsync(VaultContext ctx, string vpath, CancellationToken cancellationToken, int? maxWorkers = null)
+    private static async Task<byte[]> ReadVirtualFileAsync(VaultContext ctx, string vpath, CancellationToken cancellationToken, int? maxWorkers = null,
+        bool allowUnverified = false)
     {
         if (!ctx.Index.Nodes.TryGetValue(vpath, out VfsNode? value))
         {
@@ -2376,16 +2459,18 @@ public sealed partial class VaultService
         }
 
         EnsureRight(ctx, vpath, "read");
+        EnsureTrustedContent(ctx, value, allowUnverified);
         byte[] fileKeyForActor = GetFileKeyForActor(ctx, value);
         try
         {
             string objectName = value.ObjectName ?? throw new InvalidDataException("File object missing.");
             if (!string.IsNullOrWhiteSpace(value.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
             {
-                return await VaultObjectStorageService.ReadObjectBytesAsync(GetObjectFilePath(ctx.VaultPath, objectName), value.ObjectBindingId, fileKeyForActor, value.Size, cancellationToken, maxWorkers: maxWorkers);
+                return await VaultObjectStorageService.ReadObjectBytesAsync(GetObjectFilePath(ctx.VaultPath, objectName), value.ObjectBindingId, fileKeyForActor, value.Size, cancellationToken, maxWorkers: maxWorkers,
+                    expectedSha256: value.ObjectSha256);
             }
 
-            EncryptedPacket encryptedPacket = await LoadLegacyObjectAsync(ctx.VaultPath, objectName, cancellationToken);
+            EncryptedPacket encryptedPacket = await LoadLegacyObjectAsync(ctx.VaultPath, objectName, cancellationToken, value.ObjectSha256);
             return VaultCompressionService.ReadDecryptedFilePacket(fileKeyForActor, vpath, encryptedPacket);
         }
         finally
@@ -2394,7 +2479,8 @@ public sealed partial class VaultService
         }
     }
 
-    private static async Task ExportVirtualFileToPathAsync(VaultContext ctx, string vpath, string outputPath, CancellationToken cancellationToken, Action<long, long>? reportProgress = null, int? maxWorkers = null)
+    private static async Task ExportVirtualFileToPathAsync(VaultContext ctx, string vpath, string outputPath, CancellationToken cancellationToken, Action<long, long>? reportProgress = null, int? maxWorkers = null,
+        bool allowUnverified = false)
     {
         if (!ctx.Index.Nodes.TryGetValue(vpath, out VfsNode? value))
         {
@@ -2407,6 +2493,7 @@ public sealed partial class VaultService
         }
 
         EnsureRight(ctx, vpath, "read");
+        EnsureTrustedContent(ctx, value, allowUnverified);
         byte[] fileKeyForActor = GetFileKeyForActor(ctx, value);
         try
         {
@@ -2423,11 +2510,12 @@ public sealed partial class VaultService
         string objectName = fileNode.ObjectName ?? throw new InvalidDataException("File object missing.");
         if (!string.IsNullOrWhiteSpace(fileNode.ObjectBindingId) && !VaultObjectStorageService.IsLegacyObjectName(objectName))
         {
-            await VaultObjectStorageService.ReadObjectToFileAsync(GetObjectFilePath(vaultPath, objectName), outputPath, fileNode.ObjectBindingId, fileKeyForActor, fileNode.Size, cancellationToken, reportProgress, maxWorkers);
+            await VaultObjectStorageService.ReadObjectToFileAsync(GetObjectFilePath(vaultPath, objectName), outputPath, fileNode.ObjectBindingId, fileKeyForActor, fileNode.Size, cancellationToken, reportProgress, maxWorkers,
+                expectedSha256: fileNode.ObjectSha256);
             return;
         }
 
-        EncryptedPacket encryptedPacket = await LoadLegacyObjectAsync(vaultPath, objectName, cancellationToken);
+        EncryptedPacket encryptedPacket = await LoadLegacyObjectAsync(vaultPath, objectName, cancellationToken, fileNode.ObjectSha256);
         byte[] bytes = VaultCompressionService.ReadDecryptedFilePacket(fileKeyForActor, vpath, encryptedPacket);
         await AtomicFile.WriteAsync(outputPath, stream => stream.WriteAsync(bytes, cancellationToken).AsTask(),
             cancellationToken, flushToDisk: false);
@@ -2452,16 +2540,18 @@ public sealed partial class VaultService
             return null;
         }
 
-        byte[] fileContent = await ReadVirtualFileAsync(ctx, node.Path, cancellationToken, maxWorkers);
+        bool trusted = IsTrusted(GetContentStatus(ctx, node));
+        byte[] fileContent = await ReadVirtualFileAsync(ctx, node.Path, cancellationToken, maxWorkers, allowUnverified: true);
         byte[] newFileKey = CryptoService.RandomBytes(32);
         string newObjectName = NewObjectName();
         string newBindingId = VaultObjectStorageService.CreateBindingId();
         try
         {
             Dictionary<string, KeySlot> slots = RewrapSlotsWithNewKey(ctx, node, newFileKey);
-            await VaultObjectStorageService.WriteObjectFromBytesAsync(fileContent, GetObjectFilePath(ctx.VaultPath, newObjectName),
+            string sha256 = await VaultObjectStorageService.WriteObjectFromBytesAsync(fileContent, GetObjectFilePath(ctx.VaultPath, newObjectName),
                 newBindingId, node.Path, newFileKey, ctx.Metadata.ContentCompression, cancellationToken, maxWorkers: maxWorkers);
             node.KeySlots = slots;
+            ResignRewrittenContent(ctx, node, sha256, trusted);
         }
         finally
         {
@@ -2475,9 +2565,12 @@ public sealed partial class VaultService
         return newObjectName;
     }
 
-    private static VfsNode BuildModernFileNode(VaultContext ctx, string vpath, long size, string objectName, string objectBindingId, byte[] fileKey)
+    /// <summary>A new file created by the acting user: its id follows from him, he gets a signed creator
+    /// grant and signs the content.</summary>
+    private static VfsNode BuildModernFileNode(VaultContext ctx, string vpath, long size, string objectName, string objectBindingId, byte[] fileKey,
+        string objectSha256)
     {
-        return new VfsNode
+        VfsNode file = new VfsNode
         {
             Type = "file",
             Name = VfsPath.NameOf(vpath),
@@ -2486,10 +2579,12 @@ public sealed partial class VaultService
             ObjectName = objectName,
             ObjectBindingId = objectBindingId,
             Size = size,
-            ModifiedBy = ctx.ActorId,
-            WrittenUtc = UtcNow.ToString("O"),
-            KeySlots = BuildInitialFileKeySlots(ctx, vpath, fileKey)
+            WrittenUtc = UtcNow.ToString("O")
         };
+        AssignCreatedNodeId(ctx, file);
+        file.KeySlots = BuildInitialFileKeySlots(ctx, file, fileKey);
+        SignContent(ctx, file, objectSha256);
+        return file;
     }
 
     private static VfsNode CloneFileReferenceNode(VfsNode sourceNode, string destinationPath)

@@ -58,6 +58,20 @@ public sealed class VaultContext : IDisposable
         _retentionSource = null;
     }
 
+    // Signed rights: the public keys of signers (imported once per context) and the valid rights per folder,
+    // derived from the folder grants. The folder rights hold while the node tree and the folder grants are
+    // as they were: every change of either bumps the stamp they were computed at.
+    internal Dictionary<string, VaultIdentity?> SignerKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    internal Dictionary<string, Dictionary<string, HashSet<string>>> FolderRights { get; } = new(StringComparer.Ordinal);
+
+    internal (long Nodes, int Grants) FolderRightsStamp { get; set; } = (-1, -1);
+
+    internal int GrantChanges { get; private set; }
+
+    /// <summary>Call after changing a folder grant or a file's direct grant in place.</summary>
+    internal void GrantsChanged() => GrantChanges++;
+
     public VaultContext(string vaultPath, VaultMetadata metadata, VaultIndex index, RSA actorKey, string actorId, byte[] vaultKey)
         : this(vaultPath, metadata, index, new VaultIdentity(actorKey), actorId, vaultKey)
     {
@@ -89,6 +103,9 @@ public sealed class VaultContext : IDisposable
             Identity.Dispose();
         }
 
+        foreach (VaultIdentity? signer in SignerKeys.Values)
+            signer?.Dispose();
+        SignerKeys.Clear();
         CryptographicOperations.ZeroMemory(VaultKey);
     }
 }

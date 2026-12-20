@@ -47,11 +47,14 @@ public sealed partial class VaultService
                     }
                     continue;
                 }
-                UpgradeOutcome outcome = await UpgradeObjectAsync(ctx, node.Path, node.ObjectName!, node.ObjectBindingId, node.Size, node.KeySlots, orphans, written, cancellationToken, maxWorkers);
+                bool trusted = IsTrusted(GetContentStatus(ctx, node));
+                UpgradeOutcome outcome = await UpgradeObjectAsync(ctx, node.Path, node.ObjectName!, node.ObjectBindingId, node.Size, node.KeySlots, orphans, written, cancellationToken, maxWorkers,
+                    node.ObjectSha256);
                 if (outcome.ObjectName is not null)
                 {
                     node.ObjectName = outcome.ObjectName;
                     node.ObjectBindingId = outcome.BindingId;
+                    ResignRewrittenContent(ctx, node, outcome.Sha256!, trusted);
                     upgraded++;
                 }
                 else if (outcome.Skipped)
@@ -60,10 +63,13 @@ public sealed partial class VaultService
                 }
             }
 
+            Dictionary<string, VfsNode> filesById = ctx.Index.Nodes.All().Where(node => node.Type == "file")
+                .GroupBy(node => node.Id, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
             foreach (string nodeId in ctx.Index.History.Keys.ToList())
             {
                 FileHistory history = ctx.Index.History.Get(nodeId)!;
-                (int done, int left) = await UpgradeVersionsAsync(ctx, history, orphans, written, cancellationToken, maxWorkers);
+                VfsNode? file = filesById.GetValueOrDefault(nodeId);
+                (int done, int left) = await UpgradeVersionsAsync(ctx, history, file, orphans, written, cancellationToken, maxWorkers);
                 if (done > 0)
                     ctx.Index.History.Set(history);
                 upgraded += done;
@@ -81,11 +87,15 @@ public sealed partial class VaultService
                         skipped++;
                         continue;
                     }
-                    UpgradeOutcome outcome = await UpgradeObjectAsync(ctx, node.Path, node.ObjectName!, node.ObjectBindingId, node.Size, node.KeySlots, orphans, written, cancellationToken, maxWorkers);
+                    // Items in the trash have no place whose rights could be checked: their signatures are.
+                    bool trusted = IsTrusted(StatusOf(ctx, null, ClaimOf(node)));
+                    UpgradeOutcome outcome = await UpgradeObjectAsync(ctx, node.Path, node.ObjectName!, node.ObjectBindingId, node.Size, node.KeySlots, orphans, written, cancellationToken, maxWorkers,
+                        node.ObjectSha256);
                     if (outcome.ObjectName is not null)
                     {
                         node.ObjectName = outcome.ObjectName;
                         node.ObjectBindingId = outcome.BindingId;
+                        ResignRewrittenContent(ctx, node, outcome.Sha256!, trusted, inTrash: true);
                         changed++;
                     }
                     else if (outcome.Skipped)
@@ -95,7 +105,7 @@ public sealed partial class VaultService
                 }
                 foreach (FileHistory history in item.Histories)
                 {
-                    (int done, int left) = await UpgradeVersionsAsync(ctx, history, orphans, written, cancellationToken, maxWorkers);
+                    (int done, int left) = await UpgradeVersionsAsync(ctx, history, null, orphans, written, cancellationToken, maxWorkers);
                     changed += done;
                     skipped += left;
                 }
@@ -120,17 +130,22 @@ public sealed partial class VaultService
         return new VaultObjectUpgradeResult(upgraded, skipped);
     }
 
-    private static async Task<(int Upgraded, int Skipped)> UpgradeVersionsAsync(VaultContext ctx, FileHistory history, ISet<string> orphans,
+    /// <param name="file">The current file the history belongs to; <c>null</c> for one in the trash (its
+    /// versions are judged by their signatures only).</param>
+    private static async Task<(int Upgraded, int Skipped)> UpgradeVersionsAsync(VaultContext ctx, FileHistory history, VfsNode? file, ISet<string> orphans,
         List<string> written, CancellationToken cancellationToken, int? maxWorkers)
     {
         int upgraded = 0, skipped = 0;
         foreach (FileVersion version in history.Versions)
         {
-            UpgradeOutcome outcome = await UpgradeObjectAsync(ctx, "/", version.ObjectName, version.ObjectBindingId, version.Size, version.KeySlots, orphans, written, cancellationToken, maxWorkers);
+            bool trusted = IsTrusted(StatusOf(ctx, file?.Path, ClaimOf(history.NodeId, version)));
+            UpgradeOutcome outcome = await UpgradeObjectAsync(ctx, "/", version.ObjectName, version.ObjectBindingId, version.Size, version.KeySlots, orphans, written, cancellationToken, maxWorkers,
+                version.ObjectSha256);
             if (outcome.ObjectName is not null)
             {
                 version.ObjectName = outcome.ObjectName;
                 version.ObjectBindingId = outcome.BindingId!;
+                ResignRewrittenVersion(ctx, history.NodeId, version, outcome.Sha256!, trusted);
                 upgraded++;
             }
             else if (outcome.Skipped)
@@ -143,7 +158,7 @@ public sealed partial class VaultService
 
     /// <param name="ObjectName">The new object, or <c>null</c> when nothing was written.</param>
     /// <param name="Skipped">An old-format object the owner holds no slot for.</param>
-    private readonly record struct UpgradeOutcome(string? ObjectName, string? BindingId, bool Skipped);
+    private readonly record struct UpgradeOutcome(string? ObjectName, string? BindingId, bool Skipped, string? Sha256 = null);
 
     /// <summary>
     /// Re-encrypts one bound object as v5 under a new name and binding with the same file key. Writes nothing
@@ -151,7 +166,7 @@ public sealed partial class VaultService
     /// </summary>
     private static async Task<UpgradeOutcome> UpgradeObjectAsync(VaultContext ctx, string virtualPath, string objectName,
         string bindingId, long size, IReadOnlyDictionary<string, KeySlot> slots, ISet<string> orphans, List<string> written,
-        CancellationToken cancellationToken, int? maxWorkers)
+        CancellationToken cancellationToken, int? maxWorkers, string? expectedSha256)
     {
         if (await IsCurrentAsync(ctx, objectName, cancellationToken))
             return default;
@@ -161,18 +176,20 @@ public sealed partial class VaultService
         string newObjectName = NewObjectName();
         string newBindingId = VaultObjectStorageService.CreateBindingId();
         byte[] fileKey = ctx.Identity.UnwrapFileKey(slot);
+        string sha256;
         try
         {
             written.Add(newObjectName);
-            await VaultObjectStorageService.CopyObjectAsync(GetObjectFilePath(ctx.VaultPath, objectName), GetObjectFilePath(ctx.VaultPath, newObjectName),
-                bindingId, newBindingId, virtualPath, size, fileKey, fileKey, ctx.Metadata.ContentCompression, cancellationToken, (_, _) => { }, maxWorkers);
+            sha256 = await VaultObjectStorageService.CopyObjectAsync(GetObjectFilePath(ctx.VaultPath, objectName), GetObjectFilePath(ctx.VaultPath, newObjectName),
+                bindingId, newBindingId, virtualPath, size, fileKey, fileKey, ctx.Metadata.ContentCompression, cancellationToken, (_, _) => { }, maxWorkers,
+                expectedSha256);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(fileKey);
         }
         TrackOrphanCandidate(orphans, objectName);
-        return new UpgradeOutcome(newObjectName, newBindingId, Skipped: false);
+        return new UpgradeOutcome(newObjectName, newBindingId, Skipped: false, sha256);
     }
 
     private static Task<bool> IsCurrentAsync(VaultContext ctx, string objectName, CancellationToken cancellationToken) =>
