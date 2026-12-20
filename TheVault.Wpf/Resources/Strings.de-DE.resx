@@ -2388,7 +2388,7 @@ Der Tresor selbst wird nicht verändert; die Sicherung wird eine eigene Kopie.</
 Verwende ihn nur, wenn du ihm vertraust. Ein Admin kann ihn bestätigen, dann wird er wieder normal herausgegeben.</value>
   </data>
   <data name="UnverifiedContentInvalid" xml:space="preserve">
-    <value>Keine gültige Signatur deckt den Inhalt von {0}. Er kann von jemandem untergeschoben worden sein, der die Datei lesen, aber nicht schreiben darf.
+    <value>Keine gültige Signatur deckt den Inhalt von {0}. Er kann von jemandem stammen, der die Datei nicht schreiben darf, oder nachträglich verändert worden sein.
 
 Verwende ihn nur, wenn du ihm vertraust.</value>
   </data>

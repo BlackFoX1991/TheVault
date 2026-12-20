@@ -100,7 +100,8 @@ the views also tell what the signatures say:
   writer who may write the file), `Endorsed` (confirmed by an admin or the owner), `Unsigned` or
   `Invalid`. `VaultNodeDetails.WrittenBy/WrittenByName` and `ConfirmedBy` name the signers.
 - `VaultPermissionView.GrantedBy/GrantedByName`, `CreatorGrant` and `IsValid` for direct grants; a grant
-  that is not valid is ignored. Inherited permissions list only what valid grants back.
+  that is not valid is ignored. `Rights` lists what a valid grant is worth, so a creator grant shows only
+  `delete`. Inherited permissions list only what valid grants back.
 - `VaultFileHistoryView.CurrentContentStatus` and `VaultVersionView.ContentStatus`.
 
 Reading content that is not `Valid` or `Endorsed` throws `VaultUnverifiedContentException` (with

@@ -70,7 +70,9 @@ internal static partial class VaultDialogs
         tabs.Items.Add(new TabItem { Header = T("General"), Content = overview });
         tabs.Items.Add(new TabItem { Header = T("Permissions"), Content = shares });
         dialog.Body.Children.Add(tabs);
-        var detailsGrid = Table(T("FileProperties"), 318, (T("Property"), nameof(ExplorerInfo.Label), 1), (T("Value"), nameof(ExplorerInfo.Value), 3));
+        // One row more for files in vaults with signed contents (the content signature).
+        var detailsGrid = Table(T("FileProperties"), details.ContentStatus is null ? 318 : 354,
+            (T("Property"), nameof(ExplorerInfo.Label), 1), (T("Value"), nameof(ExplorerInfo.Value), 3));
         overview.Children.Add(detailsGrid);
         var rightsGrid = Table(T("Permissions"), 214, (T("User"), nameof(PermissionRow.Name), 1), (T("KeyId"), nameof(PermissionRow.Id), 1),
             (T("Rights"), nameof(PermissionRow.Rights), 2), (T("Source"), nameof(PermissionRow.Source), 1), (T("GrantedBy"), nameof(PermissionRow.GrantedBy), 1));

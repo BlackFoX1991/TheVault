@@ -517,3 +517,26 @@ public sealed class SignedPermissionApiTests
         Assert.Equal(VaultContentStatus.Endorsed, history.CurrentContentStatus);
     }
 }
+
+/// <summary>What the permission view shows for a right someone gave themselves by creating an item.</summary>
+public sealed class CreatorGrantViewTests
+{
+    [Fact]
+    public async Task CreatorGrant_IsShownWithTheRightItIsWorth()
+    {
+        using TestVault vault = await TestVault.CreateInitializedAsync();
+        TestVault.UserKey bob = await vault.CreateUserKeyAsync("bob");
+        await vault.RunAsync("mkdir", ("vpath", "/root/drop"));
+        await vault.RunAsync("grant", ("vpath", "/root/drop"), ("user-public", bob.PublicKeyPath), ("rights", "create,list"), ("name", "bob"));
+        await vault.RunAsAsync(bob, "write", ("vpath", "/root/drop/from-bob.txt"), ("text", "dropped"));
+
+        using TheVault.Api.VaultClient client = vault.Client();
+        VaultNodeDetails details = await client.GetNodeDetailsAsync("/root/drop/from-bob.txt");
+        VaultPermissionView creator = Assert.Single(details.DirectPermissions, view => view.UserName == "bob");
+        Assert.True(creator.CreatorGrant);
+        Assert.True(creator.IsValid);
+        Assert.Equal(["delete"], creator.Rights);
+        // Bob may not write the file, so the content needs an admin's confirmation.
+        Assert.Equal(VaultContentStatus.Invalid, details.ContentStatus);
+    }
+}

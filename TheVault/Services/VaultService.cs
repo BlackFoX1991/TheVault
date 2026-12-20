@@ -852,17 +852,20 @@ public sealed partial class VaultService : IDisposable
     {
         VaultIndex index = ctx.Index;
         VaultMetadata metadata = ctx.Metadata;
-        // Which grants hold (signed vaults); the owner's always does.
-        HashSet<string>? valid = metadata.PermissionsSigned ? ValidGrantUsers(ctx, node) : null;
+        // Which grants hold and what they are worth (signed vaults: a creator grant only its delete right);
+        // the owner's always holds.
+        Dictionary<string, List<string>>? effective = metadata.PermissionsSigned ? EffectiveGrants(ctx, node) : null;
         VaultPermissionView View(string userId, IEnumerable<string> rights)
         {
             GrantSignature? grant = GrantOf(node, userId);
-            return new VaultPermissionView(userId, ResolveUserName(index, metadata, userId), NormalizeRights(rights), "Direct")
+            bool owner = IsOwner(ctx, userId);
+            List<string>? worth = owner ? null : effective?.GetValueOrDefault(userId);
+            return new VaultPermissionView(userId, ResolveUserName(index, metadata, userId), NormalizeRights(worth ?? rights), "Direct")
             {
                 GrantedBy = grant?.By,
                 GrantedByName = grant is null ? null : ResolveUserName(index, metadata, grant.By),
                 CreatorGrant = grant?.Creator == true,
-                IsValid = valid is null || IsOwner(ctx, userId) || valid.Contains(userId)
+                IsValid = effective is null || owner || worth is not null
             };
         }
 

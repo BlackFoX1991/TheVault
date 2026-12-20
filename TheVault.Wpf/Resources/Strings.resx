@@ -2388,7 +2388,7 @@ The vault itself is not changed; the backup becomes a separate copy.</value>
 Use it only if you trust it. An admin can confirm it so it is handed out normally.</value>
   </data>
   <data name="UnverifiedContentInvalid" xml:space="preserve">
-    <value>No valid signature covers the content of {0}. It may have been slipped in by someone who may read the file but not write it.
+    <value>No valid signature covers the content of {0}. It may come from someone who may not write the file, or it was changed afterwards.
 
 Use it only if you trust it.</value>
   </data>
