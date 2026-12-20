@@ -422,4 +422,21 @@ public sealed class WorkspaceSyncTests
         Assert.Equal("deep", f.Read(deep["/root/ws/".Length..]));
         Assert.Empty(Directory.GetFileSystemEntries(f.Local, "*.tmp-*", SearchOption.AllDirectories));
     }
+
+    [Fact]
+    public async Task UnverifiedContent_IsNotPulled_AndTheRestSyncs()
+    {
+        using Fixture f = await CreateAsync();
+        await f.Vault.WriteTextAsync("/root/ws/readme.md", "# changed");
+        await f.Vault.WriteTextAsync("/root/ws/src/main.cs", "class Changed {}");
+        // Someone strips the writer's signature from one file: it is not handed out.
+        await TheVault.Services.VaultService.MutateStateAsInsiderAsync(f.Vault.VaultPath, TestVault.Password,
+            (_, index) => index.Nodes["/root/ws/src/main.cs"].ContentSignature = null);
+
+        WorkspaceSyncReport report = await f.SyncAsync();
+
+        Assert.Equal("# changed", f.Read("readme.md"));
+        Assert.Equal("class Main {}", f.Read("src/main.cs"));
+        Assert.Contains(report.Failed, failed => failed.Path == "src/main.cs");
+    }
 }

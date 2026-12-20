@@ -2,13 +2,14 @@ namespace TheVault.Wpf;
 
 internal static partial class VaultDialogs
 {
-    private sealed record VersionRow(VaultVersionView Version)
+    private sealed record VersionRow(VaultVersionView Version, bool Signed)
     {
         public string Number => Version.Number.ToString(Culture);
         public string When => ExplorerEntry.FormatTimestamp(Version.WrittenUtc);
         public string By => Version.WrittenByName ?? Version.WrittenBy ?? "—";
         public string Size => ExplorerEntry.FormatBytes(Version.Size);
         public string Access => Version.CanRead ? "" : T("VersionNotReadable");
+        public string Signature => Signed ? DescribeContent(Version.ContentStatus) : "—";
     }
 
     /// <summary>
@@ -23,7 +24,8 @@ internal static partial class VaultDialogs
         TextBlock current = ExplorerDialog.Note("");
         dialog.Body.Children.Add(current);
         DataGrid table = Table(T("Versions"), 300, (T("VersionColumn"), nameof(VersionRow.Number), 0.5), (T("Modified"), nameof(VersionRow.When), 1.3),
-            (T("ModifiedBy"), nameof(VersionRow.By), 1), (T("Size"), nameof(VersionRow.Size), 0.8), (T("Access"), nameof(VersionRow.Access), 1.2));
+            (T("ModifiedBy"), nameof(VersionRow.By), 1), (T("Size"), nameof(VersionRow.Size), 0.8), (T("Access"), nameof(VersionRow.Access), 1.2),
+            (T("SignatureColumn"), nameof(VersionRow.Signature), 1.1));
         dialog.Body.Children.Add(table);
         TextBlock empty = ExplorerDialog.Note(T("NoVersions"));
         dialog.Body.Children.Add(empty);
@@ -32,8 +34,9 @@ internal static partial class VaultDialogs
         void Populate()
         {
             current.Text = T("CurrentVersion", ExplorerEntry.FormatTimestamp(history.CurrentWrittenUtc),
-                history.CurrentWrittenByName ?? history.CurrentWrittenBy ?? "—", ExplorerEntry.FormatBytes(history.CurrentSize));
-            table.ItemsSource = history.Versions.Select(version => new VersionRow(version)).ToList();
+                history.CurrentWrittenByName ?? history.CurrentWrittenBy ?? "—", ExplorerEntry.FormatBytes(history.CurrentSize))
+                + (history.PermissionsSigned ? " — " + DescribeContent(history.CurrentContentStatus) : "");
+            table.ItemsSource = history.Versions.Select(version => new VersionRow(version, history.PermissionsSigned)).ToList();
             if (history.Versions.Count > 0)
                 table.SelectedIndex = 0;
             empty.Visibility = history.Versions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

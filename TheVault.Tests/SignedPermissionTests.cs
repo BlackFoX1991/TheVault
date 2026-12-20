@@ -8,8 +8,8 @@ namespace TheVault.Tests;
 
 /// <summary>
 /// Signed rights and contents: every member knows the vault password and can rewrite the state, so these
-/// tests play such a member (<see cref="VaultService.MutateStateAsInsiderAsync"/>) and check that what he
-/// forges is ignored or refused.
+/// tests play such a member (<see cref="VaultService.MutateStateAsInsiderAsync"/>) and check that what they
+/// forge is ignored or refused.
 /// </summary>
 public sealed class SignedPermissionTests
 {
@@ -94,7 +94,7 @@ public sealed class SignedPermissionTests
         TestVault.UserKey carol = await vault.CreateUserKeyAsync("carol");
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => GrantAsync(vault, "/root/secret", carol, "read", by: bob));
 
-        // What is written there afterwards gets no key for him.
+        // What is written there afterwards gets no key for Bob.
         await vault.WriteTextAsync("/root/secret/plan.txt", "plan");
         Assert.False(await Peek(vault, (_, index) => index.Nodes["/root/secret/plan.txt"].KeySlots.ContainsKey(bobId)));
         Assert.Equal(1, (await VerifyAsync(vault)).RejectedGrants);
@@ -110,7 +110,7 @@ public sealed class SignedPermissionTests
         string bobId = await GrantAsync(vault, "/root", bob, "create");
         using VaultIdentity bobKey = Load(bob);
 
-        // A grant he signs himself, without being admin.
+        // A grant Bob signs for themselves, without being admin.
         await Insider(vault, (metadata, index) =>
         {
             VfsNode secret = index.Nodes["/root/secret"];
@@ -119,7 +119,7 @@ public sealed class SignedPermissionTests
         });
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => vault.RunAsAsync(bob, "ls", ("vpath", "/root/secret")));
 
-        // Rewriting the folder as one he created (its id derived from him) is worth the delete right only.
+        // Rewriting the folder as one Bob created (its id derived from Bob) is worth the delete right only.
         await Insider(vault, (metadata, index) =>
         {
             VfsNode secret = index.Nodes["/root/secret"];
@@ -148,7 +148,7 @@ public sealed class SignedPermissionTests
         Assert.Equal("by bob", await vault.ReadTextAsAsync(bob, "/root/team/mine/note.txt"));
         Assert.Equal("by bob", await vault.ReadTextAsync("/root/team/mine/note.txt"));
 
-        // Sharing needs admin from above; creating the folder does not make him its admin.
+        // Sharing needs admin from above; creating the folder does not make Bob its admin.
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => GrantAsync(vault, "/root/team/mine", carol, "read", by: bob));
         await vault.RunAsAsync(bob, "delete", ("vpath", "/root/team/mine"));
     }
@@ -200,9 +200,9 @@ public sealed class SignedPermissionTests
         Assert.Equal(2, (await VerifyAsync(vault)).RejectedGrants);
     }
 
-    /// <summary>Bob, who may only read, encrypts other content under the file key he knows and points the
+    /// <summary>Bob, who may only read, encrypts other content under the file key Bob knows and points the
     /// file at it.</summary>
-    private static async Task SlipInContentAsync(TestVault vault, TestVault.UserKey bob, string vpath, string text, bool signAsHimself)
+    private static async Task SlipInContentAsync(TestVault vault, TestVault.UserKey bob, string vpath, string text, bool signAsReader)
     {
         string bobId = IdOf(bob);
         using VaultIdentity bobKey = Load(bob);
@@ -220,7 +220,7 @@ public sealed class SignedPermissionTests
             file.ObjectName = objectName;
             file.ObjectBindingId = bindingId;
             file.Size = content.LongLength;
-            if (signAsHimself)
+            if (signAsReader)
             {
                 file.ObjectSha256 = sha;
                 file.ModifiedBy = bobId;
@@ -240,7 +240,7 @@ public sealed class SignedPermissionTests
         await vault.WriteTextAsync("/root/shared/doc.txt", "original");
 
         // Same length, so the size in the signed statement still fits: only the fingerprint tells.
-        await SlipInContentAsync(vault, bob, "/root/shared/doc.txt", "FORGED!!", signAsHimself: false);
+        await SlipInContentAsync(vault, bob, "/root/shared/doc.txt", "FORGED!!", signAsReader: false);
 
         InvalidDataException ex = await Assert.ThrowsAsync<InvalidDataException>(() => vault.ReadTextAsync("/root/shared/doc.txt"));
         Assert.Contains("fingerprint", ex.Message, StringComparison.Ordinal);
@@ -248,7 +248,7 @@ public sealed class SignedPermissionTests
     }
 
     [Fact]
-    public async Task ContentSlippedInByAReader_SignedByHimself_IsRefused_UnlessAllowed()
+    public async Task ContentSlippedInByAReader_SignedByTheReader_IsRefused_UnlessAllowed()
     {
         using TestVault vault = await TestVault.CreateInitializedAsync();
         TestVault.UserKey bob = await vault.CreateUserKeyAsync("bob");
@@ -256,7 +256,7 @@ public sealed class SignedPermissionTests
         await GrantAsync(vault, "/root/shared", bob, "read,list");
         await vault.WriteTextAsync("/root/shared/doc.txt", "original");
 
-        await SlipInContentAsync(vault, bob, "/root/shared/doc.txt", "forged", signAsHimself: true);
+        await SlipInContentAsync(vault, bob, "/root/shared/doc.txt", "forged", signAsReader: true);
 
         VaultUnverifiedContentException ex = await Assert.ThrowsAsync<VaultUnverifiedContentException>(() => vault.ReadTextAsync("/root/shared/doc.txt"));
         Assert.Equal(VaultContentStatus.Invalid, ex.Status);
@@ -432,5 +432,88 @@ public sealed class SignatureCacheTests
         long before = VaultService.SignatureChecks;
         await vault.RunAsAsync(bob, "ls", ("vpath", "/root/team"));
         Assert.Equal(before, VaultService.SignatureChecks);
+    }
+}
+
+/// <summary>Signed rights through the API: what the views tell and how a client chooses to read anyway.</summary>
+public sealed class SignedPermissionApiTests
+{
+    private static string IdOf(TestVault.UserKey user) => CryptoService.Sha256Hex(File.ReadAllText(user.PublicKeyPath));
+
+    [Fact]
+    public async Task Views_TellWhoSignedWhat()
+    {
+        using TestVault vault = await TestVault.CreateInitializedAsync();
+        TestVault.UserKey bob = await vault.CreateUserKeyAsync("bob");
+        await vault.RunAsync("mkdir", ("vpath", "/root/team"));
+        await vault.RunAsync("grant", ("vpath", "/root/team"), ("user-public", bob.PublicKeyPath), ("rights", "read,write,list"), ("name", "bob"));
+        string bobId = IdOf(bob);
+        using (TheVault.Api.VaultClient asBob = vault.Client(bob))
+            await asBob.WriteTextAsync("/root/team/a.txt", "by bob");
+        // A grant nobody signed, for a made-up user.
+        await VaultService.MutateStateAsInsiderAsync(vault.VaultPath, TestVault.Password,
+            (_, index) => index.Nodes["/root/team"].Acl[new string('0', 64)] = ["read"]);
+
+        using TheVault.Api.VaultClient client = vault.Client();
+        Assert.True((await client.GetSessionInfoAsync()).PermissionsSigned);
+        Assert.True((await client.GetOverviewAsync()).PermissionsSigned);
+
+        VaultNodeDetails file = await client.GetNodeDetailsAsync("/root/team/a.txt");
+        Assert.Equal(VaultContentStatus.Valid, file.ContentStatus);
+        Assert.Equal("bob", file.WrittenByName);
+
+        VaultNodeDetails folder = await client.GetNodeDetailsAsync("/root/team");
+        VaultPermissionView bobGrant = Assert.Single(folder.DirectPermissions, view => view.UserId == bobId);
+        Assert.True(bobGrant.IsValid);
+        Assert.Equal("owner", bobGrant.GrantedByName);
+        Assert.False(Assert.Single(folder.DirectPermissions, view => view.UserId.StartsWith("0000", StringComparison.Ordinal)).IsValid);
+
+        VaultDirectoryView listing = await client.BrowseDirectoryAsync("/root/team");
+        Assert.Equal(VaultContentStatus.Valid, Assert.Single(listing.Entries).ContentStatus);
+    }
+
+    [Fact]
+    public async Task UnsignedContent_IsReadOnlyWhenTheClientAllowsIt_AndAnAdminCanConfirmIt()
+    {
+        using TestVault vault = await TestVault.CreateInitializedAsync();
+        await vault.WriteTextAsync("/root/a.txt", "a");
+        await VaultService.MutateStateAsInsiderAsync(vault.VaultPath, TestVault.Password,
+            (_, index) => index.Nodes["/root/a.txt"].ContentSignature = null);
+
+        using TheVault.Api.VaultClient client = vault.Client();
+        Assert.Equal(VaultContentStatus.Unsigned, Assert.Single((await client.BrowseDirectoryAsync("/root")).Entries).ContentStatus);
+        await Assert.ThrowsAsync<VaultUnverifiedContentException>(() => client.ReadFileBytesAsync("/root/a.txt"));
+        byte[] allowed = await client.ReadFileBytesAsync("/root/a.txt", new VaultExecutionOptions { AllowUnverifiedContent = true });
+        Assert.Equal("a", System.Text.Encoding.UTF8.GetString(allowed));
+        string output = Path.Combine(vault.Root, "out.txt");
+        await Assert.ThrowsAsync<VaultUnverifiedContentException>(() => client.ExportFileAsync("/root/a.txt", output));
+        Assert.False(File.Exists(output));
+        await client.ExportFileAsync("/root/a.txt", output, new VaultExecutionOptions { AllowUnverifiedContent = true });
+        Assert.Equal("a", await File.ReadAllTextAsync(output));
+
+        VaultSignatureResult result = await client.ConfirmContentAsync("/root");
+        Assert.Equal(1, result.Contents);
+        VaultNodeDetails details = await client.GetNodeDetailsAsync("/root/a.txt");
+        Assert.Equal(VaultContentStatus.Endorsed, details.ContentStatus);
+        Assert.Equal(["owner"], details.ConfirmedBy);
+        Assert.Equal("a", System.Text.Encoding.UTF8.GetString(await client.ReadFileBytesAsync("/root/a.txt")));
+    }
+
+    [Fact]
+    public async Task OlderVault_IsSwitchedThroughTheClient()
+    {
+        using TestVault vault = TestVault.CreateFromFixture("v0.8");
+        using TheVault.Api.VaultClient client = vault.Client();
+        Assert.False((await client.GetSessionInfoAsync()).PermissionsSigned);
+        Assert.Null(Assert.Single((await client.BrowseDirectoryAsync("/root/private")).Entries).ContentStatus);
+
+        VaultSignatureResult result = await client.SignPermissionsAsync();
+
+        Assert.Equal(3, result.Contents);
+        Assert.True((await client.GetSessionInfoAsync()).PermissionsSigned);
+        Assert.Equal(VaultContentStatus.Endorsed, Assert.Single((await client.BrowseDirectoryAsync("/root/private")).Entries).ContentStatus);
+        VaultFileHistoryView history = await client.GetHistoryAsync("/root/private/secret.txt");
+        Assert.True(history.PermissionsSigned);
+        Assert.Equal(VaultContentStatus.Endorsed, history.CurrentContentStatus);
     }
 }

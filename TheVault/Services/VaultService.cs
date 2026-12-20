@@ -58,6 +58,9 @@ public sealed partial class VaultService : IDisposable
                 VerifyMetadataMac(vaultMetadata, vaultKey);
                 VaultOutput.Write("CreatedUtc: " + vaultMetadata.CreatedUtc);
                 VaultOutput.Write("OwnerId: " + vaultMetadata.OwnerId);
+                VaultOutput.Write("Signed rights: " + (vaultMetadata.PermissionsSigned
+                    ? "enforced"
+                    : "not enforced (the owner turns them on with 'sign-permissions')"));
                 if (!string.IsNullOrWhiteSpace(vaultMetadata.Name))
                 {
                     VaultOutput.Write("Name: " + vaultMetadata.Name);
@@ -142,7 +145,9 @@ public sealed partial class VaultService : IDisposable
                                   orderby n.Type
                                   select n).ThenBy<VfsNode, string>((VfsNode n) => n.Name, StringComparer.OrdinalIgnoreCase).ToList())
         {
-            VaultOutput.Write(((item.Type == "dir") ? "<DIR>" : item.Size.ToString().PadLeft(8)) + "  " + item.Name);
+            VaultContentStatus? status = ContentStatusForView(vaultContext, item);
+            VaultOutput.Write(((item.Type == "dir") ? "<DIR>" : item.Size.ToString().PadLeft(8)) + "  " + item.Name
+                + (status is VaultContentStatus.Invalid or VaultContentStatus.Unsigned ? "  [unverified]" : string.Empty));
         }
     }
 
@@ -843,17 +848,33 @@ public sealed partial class VaultService : IDisposable
         return userId;
     }
 
-    private static List<VaultPermissionView> BuildDirectPermissionViews(VaultIndex index, VaultMetadata metadata, VfsNode node)
+    private static List<VaultPermissionView> BuildDirectPermissionViews(VaultContext ctx, VfsNode node)
     {
+        VaultIndex index = ctx.Index;
+        VaultMetadata metadata = ctx.Metadata;
+        // Which grants hold (signed vaults); the owner's always does.
+        HashSet<string>? valid = metadata.PermissionsSigned ? ValidGrantUsers(ctx, node) : null;
+        VaultPermissionView View(string userId, IEnumerable<string> rights)
+        {
+            GrantSignature? grant = GrantOf(node, userId);
+            return new VaultPermissionView(userId, ResolveUserName(index, metadata, userId), NormalizeRights(rights), "Direct")
+            {
+                GrantedBy = grant?.By,
+                GrantedByName = grant is null ? null : ResolveUserName(index, metadata, grant.By),
+                CreatorGrant = grant?.Creator == true,
+                IsValid = valid is null || IsOwner(ctx, userId) || valid.Contains(userId)
+            };
+        }
+
         if (node.Type == "file")
         {
             // Only grants made on the file itself; inherited slots are listed via the folder ACLs.
             return (from pair in node.KeySlots.OrderBy<KeyValuePair<string, KeySlot>, string>((KeyValuePair<string, KeySlot> pair) => ResolveUserName(index, metadata, pair.Key), StringComparer.OrdinalIgnoreCase)
                     where IsDirectSlot(index, node, pair.Key, pair.Value)
-                    select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value.Rights), "Direct")).ToList();
+                    select View(pair.Key, pair.Value.Rights)).ToList();
         }
         return (from pair in node.Acl.OrderBy<KeyValuePair<string, List<string>>, string>((KeyValuePair<string, List<string>> pair) => ResolveUserName(index, metadata, pair.Key), StringComparer.OrdinalIgnoreCase)
-                select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value), "Direct")).ToList();
+                select View(pair.Key, pair.Value)).ToList();
     }
 
     /// <summary>Whether a slot is a direct grant; legacy slots are judged like <see cref="ResolveLegacySlotOrigins"/>.</summary>
@@ -862,8 +883,19 @@ public sealed partial class VaultService : IDisposable
             ? !RequiresFileKey(GetInheritedDirectoryRightsForUser(index, file.Path, userId))
             : slot.Origin == KeySlotOrigin.Direct;
 
-    private static List<VaultPermissionView> BuildInheritedPermissionViews(VaultIndex index, VaultMetadata metadata, string path)
+    /// <summary>The rights inherited from the folders above <paramref name="path"/>; in a vault with signed rights
+    /// only those valid grants back.</summary>
+    private static List<VaultPermissionView> BuildInheritedPermissionViews(VaultContext ctx, string path)
     {
+        VaultIndex index = ctx.Index;
+        VaultMetadata metadata = ctx.Metadata;
+        if (metadata.PermissionsSigned)
+        {
+            return (from pair in ValidRightsAt(ctx, VfsPath.ParentOf(path)).OrderBy(pair => ResolveUserName(index, metadata, pair.Key), StringComparer.OrdinalIgnoreCase)
+                    where pair.Value.Count > 0
+                    select new VaultPermissionView(pair.Key, ResolveUserName(index, metadata, pair.Key), NormalizeRights(pair.Value), "Inherited")).ToList();
+        }
+
         string text = VfsPath.ParentOf(path);
         Dictionary<string, HashSet<string>> dictionary = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         while (true)

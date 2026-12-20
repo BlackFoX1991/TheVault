@@ -79,6 +79,7 @@ public partial class MainWindow
             [
                 new("Properties", T("Properties"), "Info", T("KeyAltEnter")),
                 new("Permissions", T("Permissions"), "Key"),
+                new("ConfirmContent", T("ConfirmContentAction"), "Shield"),
                 new("ItemJournal", T("JournalMenu"), "Journal")
             ]);
             AddMenuGroup(menu,

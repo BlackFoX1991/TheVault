@@ -33,6 +33,9 @@
                 <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
                 <Image Source="{DynamicResource WorkspaceIcon}" Width="15" Height="15" Margin="7,0,0,0" VerticalAlignment="Center"
                        ToolTip="{local:Tr WorkspaceMarker}" Visibility="{Binding IsWorkspace, Converter={StaticResource VisibleWhen}}"/>
+                <Image Source="{DynamicResource WarningIcon}" Width="15" Height="15" Margin="7,0,0,0" VerticalAlignment="Center"
+                       ToolTip="{Binding UnverifiedTooltip}" AutomationProperties.Name="{Binding UnverifiedTooltip}"
+                       Visibility="{Binding IsUnverified, Converter={StaticResource VisibleWhen}}"/>
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="TileEntry">
@@ -42,7 +45,12 @@
                     <Image Source="{Binding Icon}" Height="27" Width="27" HorizontalAlignment="Left"/>
                     <StackPanel Grid.Column="1">
                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
-                        <TextBlock Text="{Binding SizeLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Image Source="{DynamicResource WarningIcon}" Width="12" Height="12" Margin="0,0,4,0" VerticalAlignment="Center"
+                                   ToolTip="{Binding UnverifiedTooltip}" AutomationProperties.Name="{Binding UnverifiedTooltip}"
+                                   Visibility="{Binding IsUnverified, Converter={StaticResource VisibleWhen}}"/>
+                            <TextBlock Text="{Binding SizeLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </Border>

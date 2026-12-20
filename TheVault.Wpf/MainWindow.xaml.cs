@@ -343,7 +343,33 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         };
         try
         {
-            await work(options);
+            VaultUnverifiedContentException? unverified = null;
+            try
+            {
+                await work(options);
+            }
+            catch (VaultUnverifiedContentException ex) when (!options.AllowUnverifiedContent && epoch == _sessionEpoch)
+            {
+                unverified = ex;
+            }
+            if (unverified is not null)
+            {
+                // Content no valid signature covers: the user decides whether to trust it this once.
+                if (!ConfirmUnverifiedContent(errorOwner is { IsVisible: true } ? errorOwner : this, status, unverified))
+                {
+                    if (timed) FinishFileTiming(FileOperationResult.Canceled);
+                    UpdateProgress(T("OperationCanceled"), null);
+                    return;
+                }
+                options = new VaultExecutionOptions
+                {
+                    CancellationToken = options.CancellationToken,
+                    MaxDegreeOfParallelism = options.MaxDegreeOfParallelism,
+                    Progress = options.Progress,
+                    AllowUnverifiedContent = true
+                };
+                await work(options);
+            }
             CheckIdle();
             if (epoch != _sessionEpoch) return;
             if (timed) FinishFileTiming(FileOperationResult.Completed);
@@ -371,6 +397,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             ShowPendingWarnings();
         }
     }
+
+    /// <summary>Asks whether to use content that no valid signature covers anyway.</summary>
+    private static bool ConfirmUnverifiedContent(Window owner, string title, VaultUnverifiedContentException unverified) =>
+        ExplorerDialog.Message(owner, title,
+            T(unverified.Status == VaultContentStatus.Unsigned ? "UnverifiedContentUnsigned" : "UnverifiedContentInvalid", unverified.Path),
+            T("UseAnyway"), warning: true);
 
     private void FinishFileTiming(FileOperationResult result)
     {

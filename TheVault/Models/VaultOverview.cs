@@ -11,4 +11,7 @@ public sealed record VaultOverview(string VaultPath, string ActorId, string Acto
     public VaultStateStamp? StateStamp => MetadataMac is null ? null : new VaultStateStamp(Generation, MetadataMac);
 
     public VaultCryptoProfile CryptoProfile => VaultMetadata.GetCryptoProfile(Version);
+
+    /// <summary>The vault enforces signed rights and contents.</summary>
+    public bool PermissionsSigned { get; init; }
 }

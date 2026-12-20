@@ -72,6 +72,8 @@ public partial class MainWindow
         commands.Add("BackupNow", new ExplorerCommand(_ => ExecuteCommandAsync(BackupNowAsync), _ => CanBackUp));
         commands.Add("Backups", new ExplorerCommand(_ => ExecuteCommandAsync(ShowBackupsAsync), _ => CanBackUp));
         Add("Versions", ShowVersionsAsync, () => Browsing && SingleSelected() is { IsDirectory: false, Source.CanRead: true });
+        Add("ConfirmContent", ConfirmContentAsync, () => Browsing && SelectedEntries() is { Count: > 0 } entries
+            && entries.Any(entry => entry.IsUnverified) && entries.All(entry => entry.Source.CanGrant));
         AddAction("Cut", () => CaptureClipboard(move: true), CanDeleteSelection);
         AddAction("Copy", () => CaptureClipboard(move: false), CanCopySelection);
         Add("Paste", () => PasteAsync(_currentPath), () => CanCreate() && CanPasteTo(_currentPath));
@@ -392,6 +394,27 @@ public partial class MainWindow
             await RunAsync(T("OpeningFolder"), options => NavigateAsync(entry.Path, options));
         else
             await OpenExternalAsync(entry, usePicker: false);
+    }
+
+    /// <summary>An admin vouches for the content of the selected files that no valid signature covers.</summary>
+    private async Task ConfirmContentAsync()
+    {
+        List<ExplorerEntry> unverified = SelectedEntries().Where(entry => entry.IsUnverified).ToList();
+        if (unverified.Count == 0 || !ExplorerDialog.Message(this, T("ConfirmContentAction"),
+                T("ConfirmContentQuestion", unverified.Count == 1 ? unverified[0].DisplayName : T("SelectedItemsMenu", unverified.Count)),
+                T("ConfirmContentAction"), warning: true))
+            return;
+        VaultSignatureResult total = new(0, 0, 0, 0);
+        await MutateAsync(T("ConfirmingContent"), async options =>
+        {
+            foreach (ExplorerEntry entry in unverified)
+            {
+                VaultSignatureResult result = await Client.ConfirmContentAsync(entry.Path, options);
+                total = new VaultSignatureResult(0, total.Contents + result.Contents, total.Versions + result.Versions, total.Mismatches + result.Mismatches);
+            }
+        });
+        if (total.Mismatches > 0)
+            ExplorerDialog.Message(this, T("ConfirmContentAction"), T("ConfirmContentMismatch", total.Mismatches), warning: true);
     }
 
     private async Task RunPathActionAsync(PathOperationMode mode)

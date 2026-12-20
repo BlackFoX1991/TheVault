@@ -77,6 +77,12 @@ internal static class Program
                 case "upgrade-objects":
                     vaultService.UpgradeObjects(commandLine);
                     return;
+                case "sign-permissions":
+                    vaultService.SignPermissions(commandLine);
+                    return;
+                case "confirm":
+                    vaultService.Confirm(commandLine);
+                    return;
                 case "backup":
                     vaultService.Backup(commandLine);
                     return;

@@ -10,9 +10,9 @@ namespace TheVault.Services;
 /// <list type="bullet">
 /// <item>A grant is valid when its granter signed it and was entitled to give it: the owner always; an
 /// admin of the node through valid grants above it or other valid grants on it (no grant justifies
-/// itself). The creator of a node (who signs a creator grant to himself where he may create) gains only
-/// the delete right by it: everything else he holds there comes from the folders above. A creator claim
-/// cannot be told from a member who rewrites an existing node as his own, so it must not be worth more
+/// itself). The creator of a node (who signs a creator grant to themselves where they may create) gains only
+/// the delete right by it: everything else they hold there comes from the folders above. A creator claim
+/// cannot be told from a member who rewrites an existing node as their own, so it must not be worth more
 /// than what a member can do to the state anyway. Inherited key slots are not signed: their rights come
 /// from the valid folder grants.</item>
 /// <item>Content is valid when its writer signed the content statement (with the SHA-256 of the object
@@ -51,7 +51,7 @@ public sealed partial class VaultService
 
     // --- Signing ------------------------------------------------------------------------------
 
-    /// <summary>Makes the acting user the creator of a new <paramref name="node"/>: its id follows from him.</summary>
+    /// <summary>Makes the acting user the creator of a new <paramref name="node"/>: its id follows from them.</summary>
     private static void AssignCreatedNodeId(VaultContext ctx, VfsNode node)
     {
         node.CreatedBy = ctx.ActorId;
@@ -101,7 +101,7 @@ public sealed partial class VaultService
     // --- Verifying ----------------------------------------------------------------------------
 
     // Verified signatures of this process, by hash of signer, statement and signature. A result depends on
-    // nothing else (the signer id is the hash of his public key), so it can be kept across operations.
+    // nothing else (the signer id is the hash of their public key), so it can be kept across operations.
     private static readonly ConcurrentDictionary<string, bool> SignatureResults = new(StringComparer.Ordinal);
     private const int SignatureResultLimit = 200_000;
     private static long _signatureChecks;
@@ -117,7 +117,7 @@ public sealed partial class VaultService
         if (SignatureResults.TryGetValue(key, out bool known))
             return known;
 
-        // An unknown signer is not remembered: he may become known (a grant adds him to the users).
+        // An unknown signer is not remembered: they may become known (a grant adds them to the users).
         if (SignerKey(ctx, signer) is not { } identity)
             return false;
 
@@ -298,13 +298,13 @@ public sealed partial class VaultService
             : GrantBasis.None;
     }
 
-    /// <summary>What a creator grant is worth: the delete right on what he created, nothing more (see the
+    /// <summary>What a creator grant is worth: the delete right on what they created, nothing more (see the
     /// class remarks).</summary>
     private static List<string> CreatorRights(List<string> granted) =>
         ContainsRight(granted, "delete") ? ["delete"] : [];
 
-    /// <summary>A creator grant: given by the user to himself, on a node whose id follows from him as its
-    /// creator, in a folder where he may create.</summary>
+    /// <summary>A creator grant: given by the user to themselves, on a node whose id follows from them as its
+    /// creator, in a folder where they may create.</summary>
     private static bool IsCreatorGrant(VaultContext ctx, VfsNode node, string user, GrantSignature grant, IReadOnlyDictionary<string, HashSet<string>> above) =>
         grant.By.Equals(user, StringComparison.OrdinalIgnoreCase)
         && user.Equals(node.CreatedBy, StringComparison.OrdinalIgnoreCase)
@@ -374,7 +374,7 @@ public sealed partial class VaultService
     /// <summary>
     /// What the signatures say about an earlier version of <paramref name="file"/>: the same rule as for
     /// the current content (its writer may write the file, or an admin confirmed it). Rights a writer had
-    /// back then cannot be told apart from forged ones, so when he loses them his versions are confirmed
+    /// back then cannot be told apart from forged ones, so when the writer loses them, their versions are confirmed
     /// by the admin who changes the rights.
     /// </summary>
     internal static VaultContentStatus GetVersionStatus(VaultContext ctx, VfsNode file, FileVersion version) =>
@@ -416,7 +416,7 @@ public sealed partial class VaultService
     /// <summary>
     /// The same content of <paramref name="file"/> was written into a new object (re-encrypted on a move or by
     /// upgrade-objects): the fingerprint changes, the writer stays. When the content was trusted before, the
-    /// acting user signs it again if he is its writer and confirms it otherwise (when he may: admin). Content
+    /// acting user signs it again if they are its writer and confirms it otherwise (when they may: admin). Content
     /// that was not trusted stays unsigned: re-encrypting must not make it valid.
     /// </summary>
     private static void ResignRewrittenContent(VaultContext ctx, VfsNode file, string objectSha256, bool wasTrusted, bool inTrash = false)
@@ -493,7 +493,7 @@ public sealed partial class VaultService
     /// <summary>
     /// After a change of rights, keeps what was valid before valid: a grant whose granter lost the right to
     /// give it, or content whose writer may no longer write it, is signed again (grants) or confirmed
-    /// (content) by the acting user where he is admin. Otherwise the user is told. Grants and contents that
+    /// (content) by the acting user where they are admin. Otherwise the user is told. Grants and contents that
     /// the change itself took away (the revoked entry) are no longer there and stay away.
     /// </summary>
     private static void KeepTrustedState(VaultContext ctx, TrustedState? before)
@@ -696,7 +696,7 @@ public sealed partial class VaultService
         foreach (VfsNode node in nodes)
             counts.Grants += SignAllGrants(ctx, node);
 
-        // The grants are signed first, so content whose writer may write it is valid by his own signature.
+        // The grants are signed first, so content whose writer may write it is valid by their own signature.
         foreach (VfsNode file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -737,7 +737,7 @@ public sealed partial class VaultService
     /// <summary>
     /// The acting user confirms the content of the file <c>--vpath</c>, or of every file below the folder
     /// <c>--vpath</c>, that no valid signature covers (its writer lost the write right, or it predates
-    /// signatures), with its earlier versions. Only files he administers; the owner everywhere. An object that
+    /// signatures), with its earlier versions. Only files they administer; the owner everywhere. An object that
     /// no longer matches the fingerprint its writer signed is not confirmed: it was replaced.
     /// </summary>
     public async Task<VaultSignatureResult> ConfirmAsync(CommandLine cli, VaultExecutionOptions? options = null)
@@ -874,5 +874,37 @@ public sealed partial class VaultService
         int untrusted = EnumerateSubtree(ctx.Index, path).Count(node => node.Type == "file" && !IsTrusted(GetContentStatus(ctx, node)));
         if (untrusted > 0)
             VaultOutput.Warn($"{untrusted} restored file(s) are not covered by a valid signature in their new place and are not handed out. An admin there can confirm them ('confirm --vpath {path}').");
+    }
+
+    // --- Views --------------------------------------------------------------------------------
+
+    /// <summary>Whether a read with this command line and these options may hand out unverified content.</summary>
+    private static bool AllowUnverified(CommandLine cli, VaultExecutionOptions? options) =>
+        cli.Flag("allow-unverified") || options?.AllowUnverifiedContent == true;
+
+    /// <summary>The content status shown for an entry: files in vaults that enforce signatures.</summary>
+    private static VaultContentStatus? ContentStatusForView(VaultContext ctx, VfsNode node) =>
+        ctx.Metadata.PermissionsSigned && node.Type == "file" ? GetContentStatus(ctx, node) : null;
+
+    /// <summary>Adds what the signatures say to the details of <paramref name="node"/> (files in vaults that
+    /// enforce signatures).</summary>
+    private static VaultNodeDetails WithSignatures(VaultContext ctx, VfsNode node, VaultNodeDetails details)
+    {
+        if (node.Type != "file" || !ctx.Metadata.PermissionsSigned)
+            return details with { PermissionsSigned = ctx.Metadata.PermissionsSigned };
+        string statement = ContentStatement(ctx, node);
+        List<string> confirmedBy = (node.ContentEndorsements ?? [])
+            .Where(endorsement => VerifySignature(ctx, endorsement.By, EndorseStatement(endorsement.By, endorsement.Utc, statement), endorsement.Signature))
+            .Select(endorsement => ResolveUserName(ctx.Index, ctx.Metadata, endorsement.By))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return details with
+        {
+            PermissionsSigned = ctx.Metadata.PermissionsSigned,
+            ContentStatus = GetContentStatus(ctx, node),
+            WrittenBy = node.ModifiedBy,
+            WrittenByName = node.ModifiedBy is null ? null : ResolveUserName(ctx.Index, ctx.Metadata, node.ModifiedBy),
+            ConfirmedBy = confirmedBy
+        };
     }
 }

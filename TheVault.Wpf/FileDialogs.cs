@@ -73,7 +73,7 @@ internal static partial class VaultDialogs
         var detailsGrid = Table(T("FileProperties"), 318, (T("Property"), nameof(ExplorerInfo.Label), 1), (T("Value"), nameof(ExplorerInfo.Value), 3));
         overview.Children.Add(detailsGrid);
         var rightsGrid = Table(T("Permissions"), 214, (T("User"), nameof(PermissionRow.Name), 1), (T("KeyId"), nameof(PermissionRow.Id), 1),
-            (T("Rights"), nameof(PermissionRow.Rights), 2), (T("Source"), nameof(PermissionRow.Source), 1));
+            (T("Rights"), nameof(PermissionRow.Rights), 2), (T("Source"), nameof(PermissionRow.Source), 1), (T("GrantedBy"), nameof(PermissionRow.GrantedBy), 1));
         shares.Children.Add(rightsGrid);
         bool changed = false;
         VaultNodeDetails current = details;
@@ -128,7 +128,9 @@ internal static partial class VaultDialogs
                     (current.CanList, T("ListContents")), (current.CanRead, T("Read")), (current.CanWrite, T("Write")),
                     (current.CanGrant, T("Grant")), (current.CanDelete, T("Delete"))
                 }.Where(right => right.Enabled).Select(right => right.Name)))
-            };
+            }.Concat(current.ContentStatus is { } status
+                ? [new ExplorerInfo(T("ContentSignature"), DescribeContent(current, status))]
+                : []).ToArray();
             var userNames = StringComparer.Create(Culture, ignoreCase: true);
             rightsGrid.ItemsSource = current.DirectPermissions.OrderBy(right => right.UserName, userNames)
                 .Select(right => new PermissionRow(right, T("Direct"), IsDirect: true))
@@ -172,8 +174,28 @@ internal static partial class VaultDialogs
     {
         public string Name => Permission.UserName;
         public string Id => Permission.UserId;
-        public string Rights => string.Join(", ", Permission.Rights.Select(RightName));
+        public string Rights => string.Join(", ", Permission.Rights.Select(RightName))
+            + (Permission.IsValid ? "" : " — " + T("GrantInvalid"));
+        public string GrantedBy => Permission.GrantedByName is not { } by ? "—"
+            : Permission.CreatorGrant ? T("GrantedByCreator", by) : by;
     }
+
+    /// <summary>"Signed by Bob", "Confirmed by owner", "Not signed", "Signature invalid".</summary>
+    internal static string DescribeContent(VaultNodeDetails details, VaultContentStatus status) => status switch
+    {
+        VaultContentStatus.Valid => T("ContentSignedBy", details.WrittenByName ?? details.WrittenBy ?? "—"),
+        VaultContentStatus.Endorsed => T("ContentConfirmedBy", details.ConfirmedBy.Count > 0 ? string.Join(", ", details.ConfirmedBy) : "—"),
+        VaultContentStatus.Unsigned => T("ContentUnsigned"),
+        _ => T("ContentInvalid")
+    };
+
+    internal static string DescribeContent(VaultContentStatus status) => status switch
+    {
+        VaultContentStatus.Valid => T("ContentSigned"),
+        VaultContentStatus.Endorsed => T("ContentConfirmed"),
+        VaultContentStatus.Unsigned => T("ContentUnsigned"),
+        _ => T("ContentInvalid")
+    };
 
     internal static string RightName(string right) => right switch
     {

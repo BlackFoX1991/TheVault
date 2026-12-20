@@ -57,7 +57,7 @@ public sealed partial class VaultService
         }
 
         EnsureRight(ctx, vpath, "read");
-        EnsureTrustedContent(ctx, node, cli.Flag("allow-unverified"));
+        EnsureTrustedContent(ctx, node, AllowUnverified(cli, options));
         byte[] fileKey = GetFileKeyForActor(ctx, node);
         try
         {

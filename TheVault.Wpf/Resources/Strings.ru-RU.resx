@@ -2376,4 +2376,105 @@
   <data name="BackupKeyFileOptional" xml:space="preserve">
     <value>Файл ключа (оставьте поле пустым для ключа владельца из резервной копии)</value>
   </data>
+  <data name="ContentUnsignedTooltip" xml:space="preserve">
+    <value>Содержимое этого файла не подписано. Администратор может его подтвердить.</value>
+  </data>
+  <data name="ContentInvalidTooltip" xml:space="preserve">
+    <value>Содержимое этого файла не покрыто действительной подписью: его мог записать кто-то без права записи.</value>
+  </data>
+  <data name="UnverifiedContentUnsigned" xml:space="preserve">
+    <value>Содержимое {0} не подписано.
+
+Используйте его, только если доверяете ему. Администратор может подтвердить его, и тогда оно будет выдаваться как обычно.</value>
+  </data>
+  <data name="UnverifiedContentInvalid" xml:space="preserve">
+    <value>Содержимое {0} не покрыто действительной подписью. Его мог подложить тот, кто может читать файл, но не записывать его.
+
+Используйте его, только если доверяете ему.</value>
+  </data>
+  <data name="ConfirmContentAction" xml:space="preserve">
+    <value>Подтвердить содержимое</value>
+  </data>
+  <data name="ConfirmContentQuestion" xml:space="preserve">
+    <value>Подтвердить содержимое {0} своей подписью?
+
+После этого оно будет выдаваться всем, кто может читать файл. Подтверждайте только проверенное содержимое.</value>
+  </data>
+  <data name="ConfirmingContent" xml:space="preserve">
+    <value>Подтверждение содержимого…</value>
+  </data>
+  <data name="ConfirmContentMismatch" xml:space="preserve">
+    <value>Объектов, не совпадающих с сохранённым отпечатком (заменены или повреждены), не подтверждено: {0}.</value>
+  </data>
+  <data name="GrantedBy" xml:space="preserve">
+    <value>Кем выдано</value>
+  </data>
+  <data name="GrantInvalid" xml:space="preserve">
+    <value>недействительно (нет действительной подписи)</value>
+  </data>
+  <data name="GrantedByCreator" xml:space="preserve">
+    <value>{0} (создатель)</value>
+  </data>
+  <data name="ContentSignature" xml:space="preserve">
+    <value>Содержимое</value>
+  </data>
+  <data name="ContentSignedBy" xml:space="preserve">
+    <value>Подписано: {0}</value>
+  </data>
+  <data name="ContentConfirmedBy" xml:space="preserve">
+    <value>Подтверждено: {0}</value>
+  </data>
+  <data name="ContentSigned" xml:space="preserve">
+    <value>Подписано</value>
+  </data>
+  <data name="ContentConfirmed" xml:space="preserve">
+    <value>Подтверждено</value>
+  </data>
+  <data name="ContentUnsigned" xml:space="preserve">
+    <value>Не подписано</value>
+  </data>
+  <data name="ContentInvalid" xml:space="preserve">
+    <value>Подпись недействительна</value>
+  </data>
+  <data name="SignatureColumn" xml:space="preserve">
+    <value>Подпись</value>
+  </data>
+  <data name="ReportSignaturesOk" xml:space="preserve">
+    <value>Подписи в порядке: каждое право и каждое содержимое подтверждены действительной подписью.</value>
+  </data>
+  <data name="ReportSignaturesRejected" xml:space="preserve">
+    <value>Подписи: прав без действительной подписи (игнорируются): {0}; не выдаются содержимое файлов: {1}, прежние версии: {2}.</value>
+  </data>
+  <data name="SignedRightsState" xml:space="preserve">
+    <value>Подписанные права и содержимое: {0}</value>
+  </data>
+  <data name="SignedRightsOn" xml:space="preserve">
+    <value>включены</value>
+  </data>
+  <data name="SignedRightsOff" xml:space="preserve">
+    <value>выключены</value>
+  </data>
+  <data name="SignedRightsOnHint" xml:space="preserve">
+    <value>Права и содержимое файлов подписываются собственными ключами участников. Права без действительной подписи игнорируются, а содержимое без неё выдаётся только с вашего согласия.</value>
+  </data>
+  <data name="SignedRightsOffOwnerHint" xml:space="preserve">
+    <value>Этот сейф старше подписанных прав: тот, кто знает пароль сейфа, может подделать права или подложить содержимое. При включении вы подписываете все права и подтверждаете всё содержимое в текущем виде, поэтому включайте, когда сейф в порядке. Выключить это нельзя.</value>
+  </data>
+  <data name="SignedRightsOffHint" xml:space="preserve">
+    <value>Этот сейф старше подписанных прав. Владелец может их включить.</value>
+  </data>
+  <data name="SignPermissionsAction" xml:space="preserve">
+    <value>Включить подписанные права</value>
+  </data>
+  <data name="SignPermissionsConfirm" xml:space="preserve">
+    <value>Подписать все права и подтвердить всё содержимое файлов в текущем виде?
+
+За всё, что кто-то мог подделать до сих пор, поручитесь вы. После этого поддельные права игнорируются, а неподтверждённое содержимое отклоняется. Отменить это нельзя.</value>
+  </data>
+  <data name="SigningPermissions" xml:space="preserve">
+    <value>Подписание прав и содержимого…</value>
+  </data>
+  <data name="SignPermissionsDone" xml:space="preserve">
+    <value>Подписанные права включены: подписано прав: {0}, подтверждено содержимого файлов: {1}, прежних версий: {2}.</value>
+  </data>
 </root>

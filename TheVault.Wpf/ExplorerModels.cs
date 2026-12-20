@@ -50,6 +50,12 @@ public sealed class ExplorerEntry : NotifyModel
         internal set => Set(ref _isWorkspace, value);
     }
     public bool IsDirectory => Source.Type == "dir";
+
+    /// <summary>No valid signature covers this file's content (vaults with signed contents): it is only
+    /// handed out after the user agrees.</summary>
+    public bool IsUnverified => Source.ContentStatus is VaultContentStatus.Invalid or VaultContentStatus.Unsigned;
+
+    public string UnverifiedTooltip => Source.ContentStatus == VaultContentStatus.Unsigned ? T("ContentUnsignedTooltip") : T("ContentInvalidTooltip");
     public string Type => IsDirectory ? T("Folder") : T("File");
     public string Modified => FormatTimestamp(Source.ModifiedUtc);
     public string Access

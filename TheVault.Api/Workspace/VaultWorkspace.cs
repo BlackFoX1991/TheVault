@@ -877,7 +877,9 @@ public sealed class VaultWorkspace
     private async Task<string> RemoteHashAsync(IVaultClient client, string relative, CancellationToken cancellationToken)
     {
         using var hashing = new HashingStream();
-        await client.ExportToStreamAsync(ToVaultPath(relative), hashing, new VaultExecutionOptions { CancellationToken = cancellationToken });
+        // Only compared with the local file, never handed out: content no valid signature covers counts too.
+        await client.ExportToStreamAsync(ToVaultPath(relative), hashing,
+            new VaultExecutionOptions { CancellationToken = cancellationToken, AllowUnverifiedContent = true });
         return hashing.Finish();
     }
 

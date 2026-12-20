@@ -24,8 +24,7 @@ public partial class MainWindow
         try
         {
             await RunAsync(T("DecryptingTextFile"), async options =>
-                content = await Task.Run(() => session.Client.ReadFileBytesAsync(entry.Path,
-                    options.CancellationToken, options.MaxDegreeOfParallelism), options.CancellationToken),
+                content = await Task.Run(() => session.Client.ReadFileBytesAsync(entry.Path, options), options.CancellationToken),
                 fileOperation: FileOperationKind.Decrypt);
             if (content is not null && !CheckIdle() && ReferenceEquals(session, _session))
                 GetEditor(session).AddFile(entry.Path, content, entry.Source.CanWrite);

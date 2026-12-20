@@ -24,7 +24,7 @@ public sealed class KeySlot
 /// <summary>
 /// Who granted a set of rights to a user on a node, and when, signed by the granter over
 /// <c>TheVault.Grant:v1|vaultId|nodeId|user|rights|creator|by|utc</c>. A creator grant is the one a user
-/// gives himself for a node he created.
+/// gives themselves for a node they created.
 /// </summary>
 public sealed class GrantSignature
 {

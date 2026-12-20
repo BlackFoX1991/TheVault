@@ -417,7 +417,7 @@ public sealed partial class VaultService
         OperationProgressTracker tracker = new(options, 2, "steps");
         tracker.Report("Preparing export", vpath);
         await ExportVirtualFileToPathAsync(ctx, vpath, outputPath, cancellationToken, maxWorkers: options?.MaxDegreeOfParallelism,
-            allowUnverified: cli.Flag("allow-unverified"));
+            allowUnverified: AllowUnverified(cli, options));
         tracker.Advance("Decrypting and writing file", vpath);
         tracker.Advance("Writing output file", outputPath);
         VaultOutput.Write("Exported: " + vpath + " -> " + outputPath);
@@ -444,7 +444,7 @@ public sealed partial class VaultService
                 }
 
                 EnsureRight(ctx, sourcePath, "read");
-                EnsureTrustedContent(ctx, node, cli.Flag("allow-unverified"));
+                EnsureTrustedContent(ctx, node, AllowUnverified(cli, options));
                 exports.Add(new PreparedBatchFileExport(sourcePath, FullPath(request.OutputPath), node, GetFileKeyForActor(ctx, node)));
             }
 
@@ -533,7 +533,7 @@ public sealed partial class VaultService
                 {
                     // The copier signs the copy as its writer: content that is not covered by a valid
                     // signature is not copied (that would make it valid).
-                    EnsureTrustedContent(ctx, source, cli.Flag("allow-unverified"));
+                    EnsureTrustedContent(ctx, source, AllowUnverified(cli, options));
                     target = CloneFileReferenceNode(source, path);
                     AssignCreatedNodeId(ctx, target);
                 }
@@ -944,7 +944,10 @@ public sealed partial class VaultService
         using VaultContext vaultContext = await LoadContextAsync(cli, cancellationToken);
         UserEntry? value;
         string actorName = ((vaultContext.Index.Users.TryGetValue(vaultContext.ActorId, out value) && !string.IsNullOrWhiteSpace(value.Name)) ? value.Name : Path.GetFileNameWithoutExtension(GetKeyPath(cli, vaultContext.VaultPath)));
-        return new VaultSessionInfo(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)));
+        return new VaultSessionInfo(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)))
+        {
+            PermissionsSigned = vaultContext.Metadata.PermissionsSigned
+        };
     }
 
     public async Task<VaultOverview> GetOverviewAsync(CommandLine cli, CancellationToken cancellationToken = default)
@@ -954,7 +957,10 @@ public sealed partial class VaultService
         string actorName = ResolveUserName(vaultContext.Index, vaultContext.Metadata, vaultContext.ActorId);
         int journalCount = await CountJournalEntriesAsync(vaultContext, cancellationToken);
         return new VaultOverview(vaultContext.VaultPath, vaultContext.ActorId, actorName, vaultContext.Metadata.OwnerId, FullPath(GetKeyPath(cli, vaultContext.VaultPath)), vaultContext.Metadata.Format, vaultContext.Metadata.Version, DescribeContentCompression(vaultContext.Metadata), vaultContext.Metadata.VaultId, vaultContext.Metadata.CreatedUtc, vaultContext.Index.Nodes.Count, vaultContext.Index.Users.Count, journalCount, vaultContext.Metadata.Name,
-            vaultContext.Index.Trash.Count(entry => CanSeeTrash(vaultContext, entry)), GetRetention(vaultContext).TrashDays, vaultContext.Metadata.Generation, vaultContext.Metadata.MetadataMacBase64);
+            vaultContext.Index.Trash.Count(entry => CanSeeTrash(vaultContext, entry)), GetRetention(vaultContext).TrashDays, vaultContext.Metadata.Generation, vaultContext.Metadata.MetadataMacBase64)
+        {
+            PermissionsSigned = vaultContext.Metadata.PermissionsSigned
+        };
     }
 
     public async Task<string> GetPreferredStartDirectoryAsync(CommandLine cli, CancellationToken cancellationToken = default)
@@ -984,7 +990,8 @@ public sealed partial class VaultService
                                                    select n).ThenBy((VfsNode n) => n.Name, StringComparer.OrdinalIgnoreCase)
                                         select new VaultEntryView(n.Path, n.Name, n.Type, n.Size, n.ModifiedUtc, n.Type == "file" && HasRight(ctx, n.Path, "read"), n.Type == "file" && HasRight(ctx, n.Path, "write"), n.Type == "dir" && HasRight(ctx, n.Path, "list"), HasRight(ctx, n.Path, "admin"), HasRight(ctx, n.Path, "delete"))
                                         {
-                                            CanCreate = n.Type == "dir" && HasRight(ctx, n.Path, "create")
+                                            CanCreate = n.Type == "dir" && HasRight(ctx, n.Path, "create"),
+                                            ContentStatus = ContentStatusForView(ctx, n)
                                         }).ToList();
         return new VaultDirectoryView(path, entries, HasRight(ctx, path, "create"), HasRight(ctx, path, "admin"), HasRight(ctx, path, "delete"));
     }
@@ -1073,9 +1080,9 @@ public sealed partial class VaultService
             throw new InvalidOperationException("Virtual path not found: " + path);
         }
 
-        List<VaultPermissionView> directPermissions = BuildDirectPermissionViews(vaultContext.Index, vaultContext.Metadata, value);
-        List<VaultPermissionView> inheritedPermissions = BuildInheritedPermissionViews(vaultContext.Index, vaultContext.Metadata, path);
-        return new VaultNodeDetails(value.Path, value.Name, value.Type, value.ParentPath, value.Size, value.CreatedUtc, value.ModifiedUtc, directPermissions, inheritedPermissions, (value.Type == "file") ? HasRight(vaultContext, path, "read") : HasRight(vaultContext, path, "list"), (value.Type == "file") ? HasRight(vaultContext, path, "write") : HasRight(vaultContext, path, "create"), value.Type == "dir" && HasRight(vaultContext, path, "list"), HasRight(vaultContext, path, "admin"), HasRight(vaultContext, path, "delete"));
+        List<VaultPermissionView> directPermissions = BuildDirectPermissionViews(vaultContext, value);
+        List<VaultPermissionView> inheritedPermissions = BuildInheritedPermissionViews(vaultContext, path);
+        return WithSignatures(vaultContext, value, new VaultNodeDetails(value.Path, value.Name, value.Type, value.ParentPath, value.Size, value.CreatedUtc, value.ModifiedUtc, directPermissions, inheritedPermissions, (value.Type == "file") ? HasRight(vaultContext, path, "read") : HasRight(vaultContext, path, "list"), (value.Type == "file") ? HasRight(vaultContext, path, "write") : HasRight(vaultContext, path, "create"), value.Type == "dir" && HasRight(vaultContext, path, "list"), HasRight(vaultContext, path, "admin"), HasRight(vaultContext, path, "delete")));
     }
 
     public async Task<List<VaultUserView>> GetUsersViewAsync(CommandLine cli, CancellationToken cancellationToken = default)

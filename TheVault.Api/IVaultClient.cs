@@ -34,6 +34,14 @@ public interface IVaultClient : IDisposable
     Task<byte[]> ReadFileBytesAsync(string vpath, CancellationToken cancellationToken = default);
     Task<byte[]> ReadFileBytesAsync(string vpath, CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
         ReadFileBytesAsync(vpath, cancellationToken);
+    /// <summary>Like <see cref="ReadFileBytesAsync(string, CancellationToken)"/>; with
+    /// <see cref="VaultExecutionOptions.AllowUnverifiedContent"/> also content no valid signature covers.</summary>
+    Task<byte[]> ReadFileBytesAsync(string vpath, VaultExecutionOptions options) =>
+        ReadFileBytesAsync(vpath, options.CancellationToken, options.MaxDegreeOfParallelism);
+    /// <summary>Like <see cref="ReadFileContentAsync(string, CancellationToken)"/>; with
+    /// <see cref="VaultExecutionOptions.AllowUnverifiedContent"/> also content no valid signature covers.</summary>
+    Task<VaultFileContent> ReadFileContentAsync(string vpath, VaultExecutionOptions options) =>
+        ReadFileContentAsync(vpath, options.CancellationToken);
     IReadOnlyList<VaultUserView> GetUsers();
     Task<IReadOnlyList<VaultUserView>> GetUsersAsync(CancellationToken cancellationToken = default);
     VaultNodeDetails CreateDirectory(string vpath, VaultExecutionOptions? options = null);
@@ -81,6 +89,12 @@ public interface IVaultClient : IDisposable
     /// <summary>Owner only. Re-encrypts file objects written before the current object format (which hides
     /// file sizes) in that format: current files, earlier versions and trash items. Keys and versions stay.</summary>
     Task<VaultObjectUpgradeResult> UpgradeObjectsAsync(VaultExecutionOptions? options = null);
+    /// <summary>Owner only, once: turns on signed rights and contents for a vault from before them. The owner
+    /// signs every grant and confirms every content as it is now, so run it when the vault is in order.</summary>
+    Task<VaultSignatureResult> SignPermissionsAsync(VaultExecutionOptions? options = null) => throw new NotSupportedException();
+    /// <summary>Confirms the file contents at or below <paramref name="vpath"/> that no valid signature covers
+    /// (needs the admin right on them).</summary>
+    Task<VaultSignatureResult> ConfirmContentAsync(string vpath, VaultExecutionOptions? options = null) => throw new NotSupportedException();
     /// <summary>Applies a batch of changes with one commit. Changes whose revision, rights or destination do
     /// not fit are reported (Conflict, Denied, Failed) and skipped; the others are applied.</summary>
     Task<IReadOnlyList<VaultChangeResult>> ApplyChangesAsync(IReadOnlyList<VaultChange> changes, VaultExecutionOptions? options = null);

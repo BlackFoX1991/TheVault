@@ -10,15 +10,26 @@ public sealed partial class VaultService
     public void History(CommandLine cli)
     {
         VaultFileHistoryView view = GetHistoryAsync(cli).GetAwaiter().GetResult();
-        VaultOutput.Write($"{view.Path}: current {view.CurrentSize} bytes, written {view.CurrentWrittenUtc} by {view.CurrentWrittenByName ?? view.CurrentWrittenBy ?? "?"}");
+        VaultOutput.Write($"{view.Path}: current {view.CurrentSize} bytes, written {view.CurrentWrittenUtc} by {view.CurrentWrittenByName ?? view.CurrentWrittenBy ?? "?"}"
+            + (view.PermissionsSigned ? $" [{DescribeStatus(view.CurrentContentStatus)}]" : string.Empty));
         if (view.Versions.Count == 0)
         {
             VaultOutput.Write("No earlier versions.");
             return;
         }
         foreach (VaultVersionView version in view.Versions)
-            VaultOutput.Write($"{version.Number,3}  {version.WrittenUtc}  {version.Size,10}  {version.WrittenByName ?? version.WrittenBy ?? "?"}{(version.CanRead ? "" : "  (not readable for this key)")}");
+            VaultOutput.Write($"{version.Number,3}  {version.WrittenUtc}  {version.Size,10}  {version.WrittenByName ?? version.WrittenBy ?? "?"}"
+                + (view.PermissionsSigned ? $"  [{DescribeStatus(version.ContentStatus)}]" : string.Empty)
+                + (version.CanRead ? "" : "  (not readable for this key)"));
     }
+
+    private static string DescribeStatus(VaultContentStatus status) => status switch
+    {
+        VaultContentStatus.Valid => "signed",
+        VaultContentStatus.Endorsed => "confirmed",
+        VaultContentStatus.Unsigned => "unsigned",
+        _ => "signature invalid"
+    };
 
     public void ExportVersion(CommandLine cli) => ExportVersionAsync(cli).GetAwaiter().GetResult();
 
@@ -239,9 +250,16 @@ public sealed partial class VaultService
         {
             FileVersion version = versions[^number];
             views.Add(new VaultVersionView(number, version.ModifiedUtc, version.ModifiedBy, UserName(ctx, version.ModifiedBy), version.Size,
-                version.KeySlots.ContainsKey(ctx.ActorId)));
+                version.KeySlots.ContainsKey(ctx.ActorId))
+            {
+                ContentStatus = GetVersionStatus(ctx, node, version)
+            });
         }
-        return new VaultFileHistoryView(node.Path, node.Size, node.WrittenUtc ?? node.ModifiedUtc, node.ModifiedBy, UserName(ctx, node.ModifiedBy), views);
+        return new VaultFileHistoryView(node.Path, node.Size, node.WrittenUtc ?? node.ModifiedUtc, node.ModifiedBy, UserName(ctx, node.ModifiedBy), views)
+        {
+            CurrentContentStatus = GetContentStatus(ctx, node),
+            PermissionsSigned = ctx.Metadata.PermissionsSigned
+        };
     }
 
     /// <summary>Decrypts version <c>--version</c> of <c>--vpath</c> into the file <c>--out</c>.</summary>
@@ -250,7 +268,7 @@ public sealed partial class VaultService
         CancellationToken cancellationToken = GetCancellationToken(options);
         await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
-        (VfsNode node, FileVersion version) = GetReadableVersion(ctx, cli);
+        (VfsNode node, FileVersion version) = GetReadableVersion(ctx, cli, options);
         string outputPath = FullPath(cli.Need("out"));
         byte[] fileKey = ctx.Identity.UnwrapFileKey(version.KeySlots[ctx.ActorId]);
         try
@@ -272,7 +290,7 @@ public sealed partial class VaultService
         CancellationToken cancellationToken = GetCancellationToken(options);
         await using IAsyncDisposable access = await AcquireReadAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
-        (_, FileVersion version) = GetReadableVersion(ctx, cli);
+        (_, FileVersion version) = GetReadableVersion(ctx, cli, options);
         byte[] fileKey = ctx.Identity.UnwrapFileKey(version.KeySlots[ctx.ActorId]);
         try
         {
@@ -295,7 +313,7 @@ public sealed partial class VaultService
         CancellationToken cancellationToken = GetCancellationToken(options);
         await using IAsyncDisposable access = await AcquireWriteAccessAsync(cli, cancellationToken);
         using VaultContext ctx = await LoadContextAsync(cli, cancellationToken);
-        (VfsNode node, FileVersion version) = GetReadableVersion(ctx, cli);
+        (VfsNode node, FileVersion version) = GetReadableVersion(ctx, cli, options);
         EnsureRight(ctx, node.Path, "write");
 
         ISet<string> orphans = ctx.ObjectsToDeleteAfterCommit;
@@ -352,7 +370,7 @@ public sealed partial class VaultService
         VaultOutput.Write($"Deleted version {cli.Need("version")} of {node.Path}.");
     }
 
-    private static (VfsNode Node, FileVersion Version) GetReadableVersion(VaultContext ctx, CommandLine cli)
+    private static (VfsNode Node, FileVersion Version) GetReadableVersion(VaultContext ctx, CommandLine cli, VaultExecutionOptions? options)
     {
         VfsNode node = GetExistingFile(ctx, VfsPath.Normalize(cli.Need("vpath")));
         EnsureRight(ctx, node.Path, "read");
@@ -360,7 +378,7 @@ public sealed partial class VaultService
         FileVersion version = history.Versions[VersionIndex(history, cli)];
         if (!version.KeySlots.ContainsKey(ctx.ActorId))
             throw new UnauthorizedAccessException("This version was not readable for your key when it was written.");
-        EnsureTrustedVersion(ctx, node, version, cli.Flag("allow-unverified"));
+        EnsureTrustedVersion(ctx, node, version, AllowUnverified(cli, options));
         return (node, version);
     }
 

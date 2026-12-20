@@ -129,6 +129,22 @@ public sealed class VaultClient : IVaultClient
     public Task<byte[]> ReadFileBytesAsync(string vpath, CancellationToken cancellationToken, int? maxDegreeOfParallelism) =>
         _service.ReadFileBytesAsync(BuildCli("cat", ("vpath", vpath)), cancellationToken, maxDegreeOfParallelism);
 
+    public Task<byte[]> ReadFileBytesAsync(string vpath, VaultExecutionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return _service.ReadFileBytesAsync(BuildCli("cat", ("vpath", vpath), Unverified(options)), options.CancellationToken, options.MaxDegreeOfParallelism);
+    }
+
+    public Task<VaultFileContent> ReadFileContentAsync(string vpath, VaultExecutionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return _service.ReadFileContentAsync(BuildCli("cat", ("vpath", vpath), Unverified(options)), options.CancellationToken);
+    }
+
+    /// <summary>The command-line form of <see cref="VaultExecutionOptions.AllowUnverifiedContent"/>.</summary>
+    private static (string Key, string? Value) Unverified(VaultExecutionOptions? options) =>
+        ("allow-unverified", options?.AllowUnverifiedContent == true ? "true" : null);
+
     public IReadOnlyList<VaultUserView> GetUsers()
     {
         return _service.GetUsersView(BuildCli("users"));
@@ -281,6 +297,12 @@ public sealed class VaultClient : IVaultClient
 
     public async Task<VaultObjectUpgradeResult> UpgradeObjectsAsync(VaultExecutionOptions? options = null) =>
         (await ConsoleCapture.CaptureAsync(() => _service.UpgradeObjectsAsync(BuildCli("upgrade-objects"), options))).Result;
+
+    public async Task<VaultSignatureResult> SignPermissionsAsync(VaultExecutionOptions? options = null) =>
+        (await ConsoleCapture.CaptureAsync(() => _service.SignPermissionsAsync(BuildCli("sign-permissions"), options))).Result;
+
+    public async Task<VaultSignatureResult> ConfirmContentAsync(string vpath, VaultExecutionOptions? options = null) =>
+        (await ConsoleCapture.CaptureAsync(() => _service.ConfirmAsync(BuildCli("confirm", ("vpath", VfsPath.Normalize(vpath))), options))).Result;
 
     public Task ExportToStreamAsync(string vpath, Stream destination, VaultExecutionOptions? options = null)
     {

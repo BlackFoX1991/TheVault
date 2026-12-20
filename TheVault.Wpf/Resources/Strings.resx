@@ -2376,4 +2376,105 @@ The vault itself is not changed; the backup becomes a separate copy.</value>
   <data name="BackupKeyFileOptional" xml:space="preserve">
     <value>Key file (leave empty to use the owner key from the backup)</value>
   </data>
+  <data name="ContentUnsignedTooltip" xml:space="preserve">
+    <value>The content of this file is not signed. Ask an admin to confirm it.</value>
+  </data>
+  <data name="ContentInvalidTooltip" xml:space="preserve">
+    <value>No valid signature covers the content of this file: it may have been written by someone without the write right.</value>
+  </data>
+  <data name="UnverifiedContentUnsigned" xml:space="preserve">
+    <value>The content of {0} is not signed.
+
+Use it only if you trust it. An admin can confirm it so it is handed out normally.</value>
+  </data>
+  <data name="UnverifiedContentInvalid" xml:space="preserve">
+    <value>No valid signature covers the content of {0}. It may have been slipped in by someone who may read the file but not write it.
+
+Use it only if you trust it.</value>
+  </data>
+  <data name="ConfirmContentAction" xml:space="preserve">
+    <value>Confirm content</value>
+  </data>
+  <data name="ConfirmContentQuestion" xml:space="preserve">
+    <value>Confirm the content of {0} with your signature?
+
+From then on it is handed out to everyone who may read it. Only confirm content you have checked.</value>
+  </data>
+  <data name="ConfirmingContent" xml:space="preserve">
+    <value>Confirming content…</value>
+  </data>
+  <data name="ConfirmContentMismatch" xml:space="preserve">
+    <value>{0} object(s) do not match the fingerprint recorded for them (replaced or damaged) and were not confirmed.</value>
+  </data>
+  <data name="GrantedBy" xml:space="preserve">
+    <value>Granted by</value>
+  </data>
+  <data name="GrantInvalid" xml:space="preserve">
+    <value>not valid (no valid signature)</value>
+  </data>
+  <data name="GrantedByCreator" xml:space="preserve">
+    <value>{0} (creator)</value>
+  </data>
+  <data name="ContentSignature" xml:space="preserve">
+    <value>Content</value>
+  </data>
+  <data name="ContentSignedBy" xml:space="preserve">
+    <value>Signed by {0}</value>
+  </data>
+  <data name="ContentConfirmedBy" xml:space="preserve">
+    <value>Confirmed by {0}</value>
+  </data>
+  <data name="ContentSigned" xml:space="preserve">
+    <value>Signed</value>
+  </data>
+  <data name="ContentConfirmed" xml:space="preserve">
+    <value>Confirmed</value>
+  </data>
+  <data name="ContentUnsigned" xml:space="preserve">
+    <value>Not signed</value>
+  </data>
+  <data name="ContentInvalid" xml:space="preserve">
+    <value>Signature not valid</value>
+  </data>
+  <data name="SignatureColumn" xml:space="preserve">
+    <value>Signature</value>
+  </data>
+  <data name="ReportSignaturesOk" xml:space="preserve">
+    <value>Signatures OK: every grant and every content is backed by a valid signature.</value>
+  </data>
+  <data name="ReportSignaturesRejected" xml:space="preserve">
+    <value>Signatures: {0} grant(s) without a valid signature are ignored; {1} file content(s) and {2} earlier version(s) are not handed out.</value>
+  </data>
+  <data name="SignedRightsState" xml:space="preserve">
+    <value>Signed rights and contents: {0}</value>
+  </data>
+  <data name="SignedRightsOn" xml:space="preserve">
+    <value>on</value>
+  </data>
+  <data name="SignedRightsOff" xml:space="preserve">
+    <value>off</value>
+  </data>
+  <data name="SignedRightsOnHint" xml:space="preserve">
+    <value>Grants and file contents are signed by the members' own keys. Grants without a valid signature are ignored, and content without one is only handed out after you agree.</value>
+  </data>
+  <data name="SignedRightsOffOwnerHint" xml:space="preserve">
+    <value>This vault is older than signed rights: anyone with the vault password could forge grants or slip in content. Turning them on signs every grant and confirms every content as they are now, so do it when the vault is in order. It cannot be turned off.</value>
+  </data>
+  <data name="SignedRightsOffHint" xml:space="preserve">
+    <value>This vault is older than signed rights. The owner can turn them on.</value>
+  </data>
+  <data name="SignPermissionsAction" xml:space="preserve">
+    <value>Turn on signed rights</value>
+  </data>
+  <data name="SignPermissionsConfirm" xml:space="preserve">
+    <value>Sign every grant and confirm every file content as they are now?
+
+Anything someone may have forged so far is vouched for by you. From then on forged grants are ignored and unverified content is refused. This cannot be undone.</value>
+  </data>
+  <data name="SigningPermissions" xml:space="preserve">
+    <value>Signing rights and contents…</value>
+  </data>
+  <data name="SignPermissionsDone" xml:space="preserve">
+    <value>Signed rights are on: {0} grant(s) signed, {1} file content(s) and {2} earlier version(s) confirmed.</value>
+  </data>
 </root>

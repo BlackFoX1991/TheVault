@@ -69,6 +69,33 @@ internal static partial class VaultDialogs
                 return Task.CompletedTask;
             });
         }
+        // Signed rights and contents: on for new vaults; the owner turns them on for older ones, once.
+        bool signed = session.SessionInfo.PermissionsSigned;
+        bool isOwner = string.Equals(session.SessionInfo.ActorId, session.Overview.OwnerId, StringComparison.OrdinalIgnoreCase);
+        TextBlock signedState = ExplorerDialog.Note(T("SignedRightsState", T(signed ? "SignedRightsOn" : "SignedRightsOff")));
+        security.Children.Add(signedState);
+        security.Children.Add(ExplorerDialog.Note(T(signed ? "SignedRightsOnHint" : isOwner ? "SignedRightsOffOwnerHint" : "SignedRightsOffHint")));
+        if (!signed && isOwner)
+        {
+            Button? turnOn = null;
+            turnOn = dialog.Action(security, T("SignPermissionsAction"), async () =>
+            {
+                if (!ExplorerDialog.Message(dialog, T("SignPermissionsAction"), T("SignPermissionsConfirm"), T("SignPermissionsAction"), warning: true))
+                    return;
+                VaultSignatureResult? result = null;
+                await dialog.RunAsync(T("SigningPermissions"), async token =>
+                    result = await Task.Run(() => session.Client.SignPermissionsAsync(new VaultExecutionOptions { CancellationToken = token }), token),
+                    canCancel: false);
+                if (result is null) return;
+                needsReload = true;
+                signedState.Text = T("SignedRightsState", T("SignedRightsOn"));
+                if (turnOn is not null) turnOn.IsEnabled = false;
+                ExplorerDialog.Message(dialog, T("SignPermissionsAction"), T("SignPermissionsDone", result.Grants, result.Contents, result.Versions)
+                    + (result.Mismatches > 0 ? Environment.NewLine + T("ConfirmContentMismatch", result.Mismatches) : ""),
+                    warning: result.Mismatches > 0);
+            });
+        }
+
         // Versions and trash: how much is kept. Owner only; signed by the owner, so every client honors it.
         var maxVersions = dialog.TextField(T("RetentionVersions"), retention.Policy.MaxVersions.ToString(Culture), readOnly: !retention.CanChange, panel: keeping);
         var interval = dialog.TextField(T("RetentionInterval"), retention.Policy.VersionIntervalMinutes.ToString(Culture), readOnly: !retention.CanChange, panel: keeping);
@@ -439,6 +466,10 @@ internal static partial class VaultDialogs
                 lines.Add(T("ReportContent", report.FilesAuthenticated));
                 if (report.FilesPresenceOnly > 0)
                     lines.Add(T("ReportPartial", report.FilesPresenceOnly));
+                if (report.PermissionsSigned)
+                    lines.Add(report.RejectedGrants + report.RejectedContent + report.RejectedVersions == 0
+                        ? T("ReportSignaturesOk")
+                        : T("ReportSignaturesRejected", report.RejectedGrants, report.RejectedContent, report.RejectedVersions));
                 break;
             case VaultVerificationOutcome.ManifestRebuilt:
                 lines.Add(T("ReportRepairWarning"));

@@ -2376,4 +2376,105 @@ Der Tresor selbst wird nicht verändert; die Sicherung wird eine eigene Kopie.</
   <data name="BackupKeyFileOptional" xml:space="preserve">
     <value>Schlüsseldatei (leer lassen für den Eigentümerschlüssel aus der Sicherung)</value>
   </data>
+  <data name="ContentUnsignedTooltip" xml:space="preserve">
+    <value>Der Inhalt dieser Datei ist nicht signiert. Ein Admin kann ihn bestätigen.</value>
+  </data>
+  <data name="ContentInvalidTooltip" xml:space="preserve">
+    <value>Keine gültige Signatur deckt den Inhalt dieser Datei: Er kann von jemandem ohne Schreibrecht stammen.</value>
+  </data>
+  <data name="UnverifiedContentUnsigned" xml:space="preserve">
+    <value>Der Inhalt von {0} ist nicht signiert.
+
+Verwende ihn nur, wenn du ihm vertraust. Ein Admin kann ihn bestätigen, dann wird er wieder normal herausgegeben.</value>
+  </data>
+  <data name="UnverifiedContentInvalid" xml:space="preserve">
+    <value>Keine gültige Signatur deckt den Inhalt von {0}. Er kann von jemandem untergeschoben worden sein, der die Datei lesen, aber nicht schreiben darf.
+
+Verwende ihn nur, wenn du ihm vertraust.</value>
+  </data>
+  <data name="ConfirmContentAction" xml:space="preserve">
+    <value>Inhalt bestätigen</value>
+  </data>
+  <data name="ConfirmContentQuestion" xml:space="preserve">
+    <value>Den Inhalt von {0} mit deiner Signatur bestätigen?
+
+Danach wird er an alle herausgegeben, die die Datei lesen dürfen. Bestätige nur Inhalte, die du geprüft hast.</value>
+  </data>
+  <data name="ConfirmingContent" xml:space="preserve">
+    <value>Inhalt wird bestätigt…</value>
+  </data>
+  <data name="ConfirmContentMismatch" xml:space="preserve">
+    <value>{0} Objekt(e) passen nicht zu ihrem gespeicherten Fingerabdruck (ersetzt oder beschädigt) und wurden nicht bestätigt.</value>
+  </data>
+  <data name="GrantedBy" xml:space="preserve">
+    <value>Vergeben von</value>
+  </data>
+  <data name="GrantInvalid" xml:space="preserve">
+    <value>ungültig (keine gültige Signatur)</value>
+  </data>
+  <data name="GrantedByCreator" xml:space="preserve">
+    <value>{0} (Ersteller)</value>
+  </data>
+  <data name="ContentSignature" xml:space="preserve">
+    <value>Inhalt</value>
+  </data>
+  <data name="ContentSignedBy" xml:space="preserve">
+    <value>Signiert von {0}</value>
+  </data>
+  <data name="ContentConfirmedBy" xml:space="preserve">
+    <value>Bestätigt von {0}</value>
+  </data>
+  <data name="ContentSigned" xml:space="preserve">
+    <value>Signiert</value>
+  </data>
+  <data name="ContentConfirmed" xml:space="preserve">
+    <value>Bestätigt</value>
+  </data>
+  <data name="ContentUnsigned" xml:space="preserve">
+    <value>Nicht signiert</value>
+  </data>
+  <data name="ContentInvalid" xml:space="preserve">
+    <value>Signatur ungültig</value>
+  </data>
+  <data name="SignatureColumn" xml:space="preserve">
+    <value>Signatur</value>
+  </data>
+  <data name="ReportSignaturesOk" xml:space="preserve">
+    <value>Signaturen in Ordnung: Jede Freigabe und jeder Inhalt ist durch eine gültige Signatur gedeckt.</value>
+  </data>
+  <data name="ReportSignaturesRejected" xml:space="preserve">
+    <value>Signaturen: {0} Freigabe(n) ohne gültige Signatur werden ignoriert; {1} Dateiinhalt(e) und {2} ältere Version(en) werden nicht herausgegeben.</value>
+  </data>
+  <data name="SignedRightsState" xml:space="preserve">
+    <value>Signierte Rechte und Inhalte: {0}</value>
+  </data>
+  <data name="SignedRightsOn" xml:space="preserve">
+    <value>aktiv</value>
+  </data>
+  <data name="SignedRightsOff" xml:space="preserve">
+    <value>nicht aktiv</value>
+  </data>
+  <data name="SignedRightsOnHint" xml:space="preserve">
+    <value>Freigaben und Dateiinhalte werden mit den eigenen Schlüsseln der Mitglieder signiert. Freigaben ohne gültige Signatur werden ignoriert, Inhalte ohne gültige Signatur nur nach deiner Zustimmung herausgegeben.</value>
+  </data>
+  <data name="SignedRightsOffOwnerHint" xml:space="preserve">
+    <value>Dieser Tresor ist älter als die signierten Rechte: Wer das Tresorpasswort kennt, könnte Freigaben fälschen oder Inhalte unterschieben. Beim Einschalten signierst du alle Freigaben und bestätigst alle Inhalte so, wie sie jetzt sind. Schalte sie also ein, wenn der Tresor in Ordnung ist. Ausschalten lässt es sich nicht.</value>
+  </data>
+  <data name="SignedRightsOffHint" xml:space="preserve">
+    <value>Dieser Tresor ist älter als die signierten Rechte. Der Besitzer kann sie einschalten.</value>
+  </data>
+  <data name="SignPermissionsAction" xml:space="preserve">
+    <value>Signierte Rechte einschalten</value>
+  </data>
+  <data name="SignPermissionsConfirm" xml:space="preserve">
+    <value>Alle Freigaben signieren und alle Dateiinhalte so bestätigen, wie sie jetzt sind?
+
+Für alles, was bisher jemand gefälscht haben könnte, bürgst dann du. Danach werden gefälschte Freigaben ignoriert und unbestätigte Inhalte abgelehnt. Das lässt sich nicht rückgängig machen.</value>
+  </data>
+  <data name="SigningPermissions" xml:space="preserve">
+    <value>Rechte und Inhalte werden signiert…</value>
+  </data>
+  <data name="SignPermissionsDone" xml:space="preserve">
+    <value>Signierte Rechte sind aktiv: {0} Freigabe(n) signiert, {1} Dateiinhalt(e) und {2} ältere Version(en) bestätigt.</value>
+  </data>
 </root>
