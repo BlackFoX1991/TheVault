@@ -218,6 +218,26 @@ and verifies the vault, writes a signed journal entry, then publishes it in a ne
   with the same crypto profile as the vault you want to share.
 - **Verify integrity** on the **Vault** tab checks journal and freshness records and referenced
   file objects. It authenticates readable files and reports presence-only checks for restricted files.
+
+## Signed rights and contents
+
+Grants and file contents are signed with the members' own keys, so a member who knows the vault
+password cannot hand themselves rights or slip in content (see
+[ARCHITECTURE.md](ARCHITECTURE.md#signed-rights-and-contents)).
+
+- **Vault settings → Security** shows whether signed rights are on. New vaults have them from the
+  start. For an older vault the owner chooses **Turn on signed rights**: this signs every grant and
+  confirms every content as it is, so do it while the vault is in order. It cannot be turned off.
+- A **warning sign** next to a file name means that no valid signature covers its content: it is not
+  signed yet, or someone without the write right may have changed it. Opening, editing, exporting or
+  copying it asks first; **Use anyway** goes on for this one time.
+- An admin of such a file can choose **Confirm content** in its context menu after checking it. From
+  then on it is handed out normally.
+- **Properties** shows under **Content** who signed or confirmed the current content, and under
+  **Permissions** who granted each right (**Granted by**; "(creator)" marks the right a user gave
+  themselves by creating the item, which is worth only deleting it). A grant without a valid
+  signature is marked **not valid** and has no effect.
+- **Versions…** shows a **Signature** column for each earlier version.
 - Select the **ⓘ** icon in the quick access toolbar to see the TheVault version and author details.
 
 ---

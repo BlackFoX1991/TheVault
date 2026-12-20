@@ -55,7 +55,8 @@ cryptographic container: **confidentiality, integrity, authenticity, and freshne
   delete, list, and print a tree. Binary and any text encoding round-trip **byte-for-byte**.
 - **Multi-user access control** - grant and revoke fine-grained rights (read, write, create,
   delete, list, admin, owner) to other people by their public key, with directory ACL inheritance.
-  Access follows the location when items are moved or copied.
+  Access follows the location when items are moved or copied. Rights and file contents are
+  **signed**, so members who share the vault password cannot forge grants or slip in content.
 - **Versions & trash** - saving keeps earlier versions of a file, deleting goes to a trash for 30
   days; restore either in the GUI, CLI or API. Old versions follow access: whoever loses access to a
   file loses its old versions too.
@@ -118,6 +119,8 @@ See the [CLI reference](docs/CLI.md) for every command and option.
 | **[API reference](docs/API.md)** | The `TheVault.Api` toolkit/client for embedding the vault in your own .NET app. |
 | **[Architecture & core](docs/ARCHITECTURE.md)** | How it works internally: on-disk layout, crypto, the integrity/rollback model, and crash safety. |
 | **[GUI guide](docs/GUI.md)** | Using the Windows desktop application. |
+| **[Vault format](docs/FORMAT.md)** | What is on disk, precisely enough to review it or read a vault without TheVault. |
+| **[Security](SECURITY.md)** | What TheVault protects against, its limits, and how to report a vulnerability. |
 
 ---
 
@@ -145,9 +148,12 @@ The solution contains:
   sharing never reveals the vault password.
 - **Integrity** is enforced by authenticated encryption, a MAC over the metadata, a
   signed hash-chained journal, a per-file freshness manifest, and a portable anti-rollback anchor.
+- **Insiders:** every member knows the vault password, so grants and contents are signed with the
+  members' own keys; forged ones are ignored or refused.
 - **Best practice:** keep a backup of the **private key container** (`keys/owner.key.json`) and its
   password - without the key you cannot decrypt shared files; without the password you cannot open
   the vault. Losing them is unrecoverable by design.
 
-See [Architecture & core](docs/ARCHITECTURE.md#threat-model--guarantees) for the full threat model
-and the documented residual risks.
+See [SECURITY.md](SECURITY.md) for what TheVault protects against, what it does not, and how to report
+a vulnerability, [Architecture & core](docs/ARCHITECTURE.md#threat-model--guarantees) for the details,
+and [FORMAT.md](docs/FORMAT.md) for the on-disk format.

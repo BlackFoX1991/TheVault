@@ -93,6 +93,21 @@ IReadOnlyList<VaultUserView> users = await client.GetUsersAsync();
 directory; each `VaultEntryView` carries its own per-entry permission flags. `VaultNodeDetails`
 includes direct and inherited permission lists.
 
+In a vault with signed rights (`VaultSessionInfo.PermissionsSigned`, `VaultOverview.PermissionsSigned`)
+the views also tell what the signatures say:
+
+- `VaultEntryView.ContentStatus` and `VaultNodeDetails.ContentStatus` (files): `Valid` (signed by a
+  writer who may write the file), `Endorsed` (confirmed by an admin or the owner), `Unsigned` or
+  `Invalid`. `VaultNodeDetails.WrittenBy/WrittenByName` and `ConfirmedBy` name the signers.
+- `VaultPermissionView.GrantedBy/GrantedByName`, `CreatorGrant` and `IsValid` for direct grants; a grant
+  that is not valid is ignored. Inherited permissions list only what valid grants back.
+- `VaultFileHistoryView.CurrentContentStatus` and `VaultVersionView.ContentStatus`.
+
+Reading content that is not `Valid` or `Endorsed` throws `VaultUnverifiedContentException` (with
+`Path` and `Status`). To read it anyway, pass `VaultExecutionOptions { AllowUnverifiedContent = true }`
+to the read, export or copy call (`ReadFileBytesAsync(vpath, options)` and
+`ReadFileContentAsync(vpath, options)` for the calls without options).
+
 ```csharp
 VaultSnapshot snapshot = await client.GetSnapshotAsync("/root/project");  // whole subtree, one read
 foreach (VaultSnapshotEntry entry in snapshot.Entries)
@@ -222,12 +237,21 @@ node = await client.RevokeAsync("/root/docs/report.txt", user: "Bob");
 Revoking cannot take back what was already read. Every write of a file uses a fresh file key, so
 later versions are unreadable for revoked users; their key slots also leave the earlier versions.
 
+```csharp
+// Owner, once, for vaults created before 0.12: signs every grant and confirms every content as it is.
+VaultSignatureResult signed = await client.SignPermissionsAsync();
+// Admin: confirms content below a path that no valid signature covers.
+VaultSignatureResult confirmed = await client.ConfirmContentAsync("/root/docs");
+// signed.Grants, Contents, Versions, Mismatches (objects that no longer match their fingerprint)
+```
+
 ### Verifying
 
 ```csharp
 VaultVerificationReport report = await client.VerifyReportAsync();   // throws if an integrity check fails
 // report.Generation, JournalEntries, FilesAuthenticated, FilesPresenceOnly, IsComplete,
 // report.VersionsChecked, VersionsAuthenticated, TrashItems,
+// report.PermissionsSigned, RejectedGrants, RejectedContent, RejectedVersions,
 // report.Warnings (security warnings), report.Messages (the status lines)
 IReadOnlyList<string> messages = await client.VerifyAsync();         // status lines only
 ```
@@ -328,6 +352,9 @@ VaultWarnings.Raised += message => logger.LogWarning("{Message}", message);   //
 
 - Wrong vault password / tampered metadata -> `InvalidDataException`.
 - Missing rights -> `UnauthorizedAccessException`.
+- Content no valid signature covers (vaults with signed rights) -> `VaultUnverifiedContentException`
+  (an `InvalidOperationException`); see *Reading & browsing*. An object that does not match the
+  fingerprint its writer signed -> `InvalidDataException`.
 - A wrong AES-GCM tag (tampered content/key) -> `AuthenticationTagMismatchException`.
 - Integrity failures (journal chain, freshness manifest, rollback, owner key changed) ->
   `InvalidDataException` with a descriptive message. For a layout-1 vault a manifest mismatch after a

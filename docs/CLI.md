@@ -61,7 +61,7 @@ TheVault -p init --path C:\Vault --pass "secret" --name "Personal" --compress
 
 ### `info` - show vault information
 Prints format/version/vault id/KDF. With `--pass`, additionally verifies the metadata MAC and shows
-owner, name, node/user/journal counts.
+owner, whether signed rights are enforced, name, node/user/journal counts.
 
 ```
 TheVault -p info --path C:\Vault --pass "secret"
@@ -70,7 +70,9 @@ TheVault -p info --path C:\Vault --pass "secret"
 ### `verify` - check integrity
 Verifies the journal chain, signatures, and freshness manifest (index and all segments).
 It checks that all referenced file objects are present and authenticates files readable by
-the current key. The summary reports how many files received a presence check only.
+the current key. Files you cannot read are compared with the fingerprint their writer signed. The
+summary reports how many files received a presence check only, and, in vaults with signed rights,
+how many grants, file contents and earlier versions no valid signature covers.
 Verification reads readable file contents and can take time on large vaults.
 
 `--repair` behaves differently by storage layout:
@@ -114,10 +116,15 @@ TheVault -p write --path C:\Vault --pass "secret" --vpath /root/note.txt --text 
 ```
 
 ### `cat` - print a virtual text file
-`--path --pass --vpath`
+`--path --pass --vpath [--allow-unverified]`
 
 ### `export` - decrypt a virtual file to disk
-`--path --pass --vpath --out <file>`. The output is byte-for-byte identical to the original.
+`--path --pass --vpath --out <file> [--allow-unverified]`. The output is byte-for-byte identical to the
+original.
+
+In a vault with signed rights, `cat`, `export`, `export --version` and `copy` refuse content that no
+valid signature covers (someone who may not write the file may have slipped it in). `--allow-unverified`
+hands it out anyway; use it only for content you trust. `ls` marks such files `[unverified]`.
 
 ### `copy` / `move` - copy or move/rename
 `--path --pass --from <vpath> --to <vpath>`. Works on files and directories (recursively).
@@ -150,7 +157,8 @@ Writing a file keeps its previous content as an earlier version (at most one per
 version interval; the oldest go beyond the limit).
 
 - `history --vpath <file>` lists them, newest first: number (1 = the one before the current
-  content), time, size, author, and whether you can read it.
+  content), time, size, author, whether you can read it and, in vaults with signed rights, the state
+  of its signature (`signed`, `confirmed`, `unsigned`, `signature invalid`).
 - `export --vpath <file> --version <n> --out <file>` decrypts version n.
 - `restore-version --vpath <file> --version <n>` makes it current again (needs `write`); the current
   content becomes a version.
@@ -175,7 +183,8 @@ TheVault -p log --path C:\Vault --pass "secret" --vpath /root/docs --since 2026-
 ```
 
 ### `ls` - list a directory
-`--path --pass [--vpath]` (defaults to `/`).
+`--path --pass [--vpath]` (defaults to `/`). Files whose content no valid signature covers are marked
+`[unverified]`.
 
 ### `tree` - print the virtual tree
 `--path --pass [--vpath]`
@@ -218,6 +227,24 @@ TheVault -p revoke --path C:\Vault --pass "secret" --vpath /root/docs --user Bob
 
 ### `users` - list known users
 `--path --pass`
+
+### `sign-permissions` - turn on signed rights (owner)
+`--path --pass`. For vaults created before 0.12: the owner signs every grant and confirms every file
+content and earlier version as they are now, then the vault enforces the signatures (see
+[ARCHITECTURE.md](ARCHITECTURE.md#signed-rights-and-contents)). Run it once, when the vault is in
+order: whatever is in it then is vouched for. It cannot be turned off; the anchor next to each key
+reports a vault that has the checks switched off again. New vaults have them from the start.
+
+### `confirm` - vouch for content (admin)
+`--path --pass --vpath <file or folder>`. Confirms the content of the file, or of every file below the
+folder, that no valid signature covers, with its earlier versions; only files you administer. Use it
+for content whose writer can no longer write it (and which nobody confirmed when the rights changed),
+or that was written by someone with only the `create` right. An object that no longer matches the
+fingerprint its writer signed is not confirmed.
+
+### `upgrade-objects` - re-encrypt older file objects (owner)
+`--path --pass`. Rewrites file objects from before format v5 (current files, earlier versions, trash)
+in the current format, which hides file sizes. Keys and versions stay.
 
 ### `keygen` - create an encrypted key container
 `--key <file>` `--pass`/`--key-pass` `[--profile rsa|post-quantum]`. For RSA, `--bits <n>`

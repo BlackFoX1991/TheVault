@@ -162,9 +162,15 @@ File bytes are stored in `objects/<guid>.blob`, independent of the node metadata
   (lossless; skipped below 8 KiB and for already-compressed extensions), then AES-256-GCM-SIV
   encrypted. Version 3+ objects derive a key from the file key and their fresh binding identifier.
   Older version 1 and 2 objects retain their original GCM encoding.
-- The header records the magic, format version, chunk count, and uncompressed size; each chunk's
-  AAD binds it to the object binding id, its index, **and** the total chunk count (so dropping a
-  trailing chunk to truncate the file makes the remaining chunks fail authentication). Version 4
+- **Sizes are hidden (format v5).** The content is padded to its Padmé size class (at least 1 KiB;
+  at most about 12 % larger), and the header carries only the chunk count. Each chunk keeps its
+  compression id and lengths inside the ciphertext, so the object file reveals only the size class;
+  the exact size is in the encrypted node. Encrypted JSON documents (index, segments, records, journal
+  lines) are padded the same way with trailing spaces (at least 256 bytes). `upgrade-objects` rewrites
+  older objects as v5 under the same file key.
+- The header records the magic, format version and chunk count (formats up to 4 also the size); each
+  chunk's AAD binds it to the object binding id, its index, **and** the total chunk count (so dropping
+  a trailing chunk to truncate the file makes the remaining chunks fail authentication). Version 4
   objects also bind the chunk's compression id and plaintext length into the AAD.
 - Every chunk must have exactly the plaintext length implied by the object size, and the object size
   must match the size in the authenticated index. For older objects, whose chunk headers are outside
@@ -172,6 +178,9 @@ File bytes are stored in `objects/<guid>.blob`, independent of the node metadata
 - Reading and writing stream chunk-by-chunk; chunk length fields are validated before allocation to
   reject corrupt/tampered objects safely.
 - File content round-trips **byte-for-byte** (any encoding, any binary).
+- Every object written gets a **fingerprint**: the SHA-256 of the object file, hashed while it is
+  written and checked whenever it is read. It is part of the content statement the writer signs (see
+  *Signed rights and contents*).
 
 ## Versions and trash
 
@@ -224,6 +233,38 @@ segments, so listing a folder never loads them:
 - `verify` walks the chain, checks the anchor, and verifies every signature.
 - It checks for every file object referenced by the authenticated index. For files readable by
   the current key, it also authenticates the contents and checks their decoded size.
+
+## Signed rights and contents
+
+Every member of a shared vault knows the vault password and could rewrite the state, so grants and
+contents are signed with the members' own keys. The statements and rules are in
+[FORMAT.md](FORMAT.md#signatures); in short:
+
+- **Grants** carry the signature of their granter. A grant is valid when the granter is the owner or
+  holds `admin` through valid grants above it or on the same node (a grant never justifies itself, so
+  two members cannot make each other admin). Folder rights are computed from the root down; inherited
+  key slots carry no signature and count only while the folder grants back them. Grants that are not
+  valid are ignored, and the slots they would back get no new file key on the next write.
+- **Creating** something does not make its creator its admin. New nodes get an id derived from their
+  creator and a creator grant, but that grant is worth only the delete right: a member with the create
+  right could otherwise rewrite an existing folder as one they created and become its admin, and that
+  cannot be told apart from a real creation.
+- **Content** carries a statement signed by its writer: node id, size, time, writer and the fingerprint
+  of the object file. It is valid while the writer may write the file, or when an admin or the owner
+  confirmed it. A member who may only read knows the file key and could encrypt other content under
+  it; that content is refused (no valid signature), and a replaced object fails the fingerprint check.
+  Versions keep the statement they had and are judged the same way.
+- **Changes of rights keep what was valid.** When a grant is revoked or narrowed, or a subtree is moved,
+  the acting admin signs again the grants that lost their justification (an admin who leaves does not
+  take everyone they invited with them) and confirms content whose writer may no longer write it. A
+  copy carries only grants that are valid on the source, and only content that is.
+- **Enforcement** is on for vaults created with 0.12. Older vaults switch once with `sign-permissions`:
+  the owner signs every grant and confirms every content as it is then. The anchor next to each key pins
+  the switch, so turning the checks off again is reported like a rollback. Unverified content is handed
+  out only on explicit request (`--allow-unverified`, or after a prompt in the GUI); an admin can
+  confirm it (`confirm`).
+- Signature checks are cached per process by signer, statement and signature, and the valid rights of
+  each folder per operation, so listing a large folder does not verify the same signature twice.
 
 ## Integrity, freshness & anti-rollback
 
@@ -288,6 +329,19 @@ Three complementary layers, all opt-in-by-presence so older vaults keep loading:
   new key as new files, then commits the metadata with the new KDF. Until that write the old password
   works; afterwards the new one does. The old files are removed with the next commit. A rotation that
   v0.8 left interrupted (`.rotatebak/` with a marker) is still rolled back on the next open.
+
+## Backups
+
+`backup` copies the encrypted vault files into `<target>/TheVault-Backup/<vault id>/` and needs no
+password: a backup is exactly as confidential as the vault. It is incremental: file contents are stored
+once by their SHA-256 (`store/`), journals as growing copies (`journal/`), and each backup is a set file
+(`sets/<time>.json`) that lists every vault file with its hash and is written last. The vault's read lock
+is held while it copies, so the set is a consistent state. Files the previous backup saw unchanged are
+taken over without being read again, and each backup also re-reads a share of the stored copies, so a
+copy damaged on the backup medium is replaced within a few backups. Older sets are thinned out (all of
+the last 7 days, then weekly for 4 weeks and monthly for 12 months; the newest is always kept).
+`backup-verify` checks a set without the vault; `--deep` also restores it into a temporary folder and
+verifies it. A restore goes into a new folder and starts a new line of states (see the anchor above).
 
 ## Concurrency
 
@@ -362,13 +416,16 @@ user table, node layout). The format therefore distinguishes:
   vault folder but does not know the vault password. A member knows it, and with it the anchor
   secret: they can write metadata with any generation, so a rollback that a member prepares is not
   reliably detected.
-- **Enforced by the honest client only: rights other than read.** `list`, `create`, `write`,
-  `delete` and `admin` are checked by TheVault itself. A member who edits the encrypted metadata
-  directly can bypass them, e.g. delete nodes or change ACLs. Such edits cannot grant read access to
-  content they could not already decrypt.
-
-Owner-signed ACLs, which would make metadata edits by non-owners detectable, are a possible future
-extension.
+- **Enforced by signatures: rights and contents** (vaults with signed rights). A forged grant is
+  ignored by every client, so it neither appears as a right nor gets a file key; content slipped in by
+  someone who may not write the file is refused. See *Signed rights and contents*. Turning the checks
+  off is reported by the anchor of every member who has seen the vault with them.
+- **Not prevented: destroying.** A member who edits the encrypted state directly can still delete
+  nodes, drop grants or damage records. TheVault then refuses forged data rather than serving it, but
+  only backups bring the lost state back.
+- In vaults from before 0.12 that have not been switched with `sign-permissions`, rights other than
+  read are checked by the honest client only. Such edits cannot grant read access to content a member
+  could not already decrypt.
 
 See the inline source comments in `Services/` and `Security/` for the precise rationale behind each
 of these choices.

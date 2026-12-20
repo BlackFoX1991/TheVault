@@ -38,6 +38,9 @@ A complete, categorized list of what TheVault does.
 - Revoke on files and folders (owner protected); later versions use new file keys, earlier versions lose the revoked user's slots
 - Earlier versions are readable only by users who could read them then and can read the file now
 - Owner has implicit full access; rights checked on every operation
+- Signed rights: every grant is signed by its granter and counts only if the granter may give it; forged grants are ignored and get no file keys (new vaults; older ones switch with `sign-permissions`)
+- Signed contents: the writer signs the SHA-256 fingerprint of each object; content without a valid signature (e.g. slipped in by a reader under the file key) is refused unless explicitly allowed; admins can `confirm` content
+- Revoking or narrowing a right keeps what the user signed valid (the acting admin signs it again)
 
 ## Integrity & anti-tampering
 - Append-only encrypted audit journal (JSONL), each entry RSA-PSS signed by its actor
@@ -48,6 +51,8 @@ A complete, categorized list of what TheVault does.
 - On-demand `verify` command; full per-segment freshness sweep; structured verification report in the API
 - Journal view (CLI `log`, API, GUI) with filters, per-entry signature status, chain status and CSV export
 - Object format v4: chunk index, count, compression and length bound into the AAD; exact chunk and file lengths enforced on read
+- Object format v5: sizes hidden by Padmé padding (only the size class is visible); `upgrade-objects` rewrites older objects
+- Object fingerprints checked on every read; the anchor also pins that a vault enforces signatures
 
 ## Crash safety & recovery
 - Shadow paging (layout 2): state files are never overwritten; `vault.json` is the single commit point, so a crash leaves the old or the new state, never a mix
